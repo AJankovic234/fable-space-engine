@@ -98,7 +98,7 @@ test("the delivery gate has a distinct crate while other gates retain their norm
   hud.Height = 540;
   const sector = sectorByIndex(0);
   const view = createMatrix();
-  view[0] = view[5] = 0.001;
+  view[0] = view[5] = 0.0003;
   hud.FreightGate = sector.Gates[0].TargetSectorId;
   hud.InCombat = true;
   drawGates(hud, view, sector, sector.Outpost.Position);

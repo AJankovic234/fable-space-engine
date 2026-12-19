@@ -3,7 +3,7 @@ namespace SpaceEngine
 open Browser.Dom
 open Browser.Types
 
-type HullCard = { Hold: HTMLElement; Cruise: HTMLElement; Laser: HTMLElement; Action: HTMLButtonElement }
+type HullCard = { Hold: HTMLElement; Cruise: HTMLElement; Laser: HTMLElement; Feel: HTMLElement; Action: HTMLButtonElement }
 type ShipyardUi = { Hulls: HullCard[]; Kits: HTMLButtonElement[]; mutable Request: RefitOrder option }
 
 [<RequireQualifiedAccess>]
@@ -48,11 +48,12 @@ module ShipyardUi =
                 card.innerHTML <-
                     "<div class='hull-art'><img loading='lazy' src='/assets/ships/" + hull.Art + ".webp' alt=''></div>" +
                     "<div class='hull-copy'><p class='eyebrow'>" + hull.Role + "</p><h3>" + hull.Name + "</h3>" +
-                    "<dl><div><dt>Laderaum</dt><dd></dd></div><div><dt>Reisetempo</dt><dd></dd></div><div><dt>Laser</dt><dd></dd></div></dl>" +
+                    "<dl><div><dt>Laderaum</dt><dd></dd></div><div><dt>Reisetempo</dt><dd></dd></div><div><dt>Laser</dt><dd></dd></div></dl><p class='yard-caption'></p>" +
                     "<button class='hangar-action' type='button'></button></div>"
                 hullGrid.appendChild card |> ignore
                 let values = card.querySelectorAll "dd"
                 { Hold = unbox (values.item 0); Cruise = unbox (values.item 1); Laser = unbox (values.item 2)
+                  Feel = card.querySelector ".hull-copy > p:not(.eyebrow)" :?> HTMLElement
                   Action = card.querySelector "button" :?> HTMLButtonElement })
         let kitGrid = get "ship-kits"
         let kits =
@@ -88,7 +89,7 @@ module ShipyardUi =
                 match ShipCatalog.quote fleet cargo credits canRefit order with
                 | Error reason ->
                     b.disabled <- true
-                    if active then reason
+                    if active || order = Hull ShipCatalog.Daa && not owned then reason
                     elif owned then "Im Besitz · " + reason
                     else sprintf "%d CR · %s" price reason
                 | Ok cost ->
@@ -102,7 +103,8 @@ module ShipyardUi =
             card.Hold.textContent <- sprintf "%d t" (ShipCatalog.capacityFor fleet cargo i)
             card.Cruise.textContent <- sprintf "%g m/s" (ShipCatalog.cruise hull fleet.Kit trained)
             let damage = System.Math.Round(ShipCatalog.laser hull fleet.Kit laserLevel trained, 2)
-            card.Laser.textContent <- (string damage).Replace(".", ",")
+            card.Laser.textContent <- ShipCatalog.laserPrefix i + (string damage).Replace(".", ",")
+            card.Feel.textContent <- ShipCatalog.flightFeel i (ShipCatalog.cruise hull fleet.Kit trained) trained
             button card.Action (Hull i) (i = fleet.Active) hull.Price (ShipCatalog.owns fleet.Owned i) hull.Name
         (get "ship-kit-stock").hidden <- not trading
         if trading then

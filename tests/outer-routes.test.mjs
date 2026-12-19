@@ -60,7 +60,7 @@ test('the raider and the counterfeit beacon can be identified and bypassed for t
   for (const i of [0,1,2,3,4,6]) assert.equal(triggers(i,0,sites[i].Origin,empty),false);
 });
 
-test('traffic poses survive time jumps; the dust banks in Schleierpass have clear gaps', () => {
+test('traffic poses survive time jumps; the dust banks in Bielefehlt have clear gaps', () => {
   for (const [i,s] of sites.entries()) {
     const first=guidePose(i,0)[0];
     const excursion = Math.max(...[20,40,60,80,100,120,140,160].map(t=>distance(first,guidePose(i,t)[0])));

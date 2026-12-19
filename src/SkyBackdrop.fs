@@ -261,7 +261,7 @@ vec4 eclipse(vec2 p) {
     return vec4(mix(radiance,night,cover),max(cover,photosphere));
 }
 
-// Kaltstrom: blasser Eisriese, dicht vor dem Fenster, mit schmalem Ring und dessen Schatten.
+// Eissen: blasser Eisriese, dicht vor dem Fenster, mit schmalem Ring und dessen Schatten.
 vec4 iceGiant(vec3 d, vec3 sun) {
     vec3 center=normalize(vec3(-0.50,0.06,-1.0))*9.0;
     float radius=3.05;
@@ -309,7 +309,7 @@ vec4 iceGiant(vec3 d, vec3 sun) {
     return vec4(color,coverage);
 }
 
-// Wracksaum: aufgebrochener Mond mit glühender Wunde, darum ein Bogen aus Trümmern.
+// Dortmond: aufgebrochener Mond mit glühender Wunde, darum ein Bogen aus Trümmern.
 vec4 brokenMoon(vec3 d, vec3 sun) {
     vec3 center=normalize(vec3(0.50,0.26,-1.0))*11.0;
     float radius=1.9;
@@ -345,7 +345,7 @@ vec4 brokenMoon(vec3 d, vec3 sun) {
     return body;
 }
 
-// Schleierpass: leuchtender Nebelvorhang mit dunklen Staubbahnen, dahinter ein roter Zwerg.
+// Bielefehlt: leuchtender Nebelvorhang mit dunklen Staubbahnen, dahinter ein roter Zwerg.
 vec4 veil(vec2 p) {
     vec2 q=p-vec2(-0.25,0.05);
     float warp=fbm(vec3(q*1.6,3.0));

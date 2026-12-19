@@ -11,17 +11,17 @@ module SectorPoi =
           Position = Universe.sectors.[sector].Outpost.Position + Vec3(x,y,z) }
 
     let sites =
-        [| site 0 0 (Depot (CommodityId.FuelCells,3)) "Vorratslager Sieben" 1260. 260. 810. 85 "Drei Zellen aus der alten Schichtreserve sind verladen."
-           site 1 0 CalibrationRing "Haldens Eichbogen" -1600. 610. 3460. 270 "Die Flugzeit zwischen den Lichtschranken stimmt wieder mit Haldens Erzkarte überein."
-           site 2 1 Maintenance "Kühlpumpwerk Süd" 1150. -375. -1060. 175 "Die zweite Pumpe läuft. Der Nachtdienst kann den Kühlkreis wieder unter Druck setzen."
-           site 3 1 (Depot (CommodityId.PlasmaCores,2)) "Schmelzreserve 12" 3190. 470. 1790. 160 "Zwei abgekühlte Kerne aus der letzten Ofencharge sind verladen."
+        [| site 0 0 (Depot (CommodityId.FuelCells,3)) "Zellenbunker Sieben" 1100. 1300. -700. 85 "Drei Zellen aus der alten Schichtreserve sind verladen. Auf dem Schott steht noch die Kreidezahl der letzten Inventur."
+           site 1 0 CalibrationRing "Haldens Eichbogen" -2600. -1900. 2200. 270 "Die Flugzeit zwischen den Lichtschranken stimmt wieder mit Haldens Erzkarte überein."
+           site 2 1 Maintenance "Pumpwerk »Dicke Luft«" 1150. -375. -1060. 175 "Die zweite Pumpe läuft. Der Nachtdienst kann den Kühlkreis wieder unter Druck setzen, und in Schacht neun wird die Luft ein wenig dünner vom Ruß."
+           site 3 1 (Depot (CommodityId.PlasmaCores,2)) "Schmelzreserve »Nachschicht«" 3190. 470. 1790. 160 "Zwei abgekühlte Kerne aus der letzten Ofencharge sind verladen. Jemand hat mit Kreide »Schicht im Schacht« an die Klappe geschrieben."
            site 4 2 ReceiverPair "Schwesternfunk" -940. 320. 1390. 205 "Aus den beiden Empfangsspuren lässt sich die Anflugliste der verschollenen Lazarettfähre lesen."
            site 5 2 Maintenance "Quarantänefähre Edda" -2690. -540. -2760. 305 "Eddas Luftschleuse hält wieder Druck. Die Krankenbucht hat ihren Heimathafen gerufen."
            site 6 3 CalibrationRing "Keplers Nullmaß" -1330. 420. -730. 180 "Mit der neuen Referenzzeit kann die Werft die Schubregler ihrer Schlepper abgleichen."
            site 7 3 (Depot (CommodityId.TitaniumScrap,6)) "Materialprahm Marga" 3260. -490. 2170. 195 "Sechs Titanbündel sind vom stillgelegten Materialprahm übernommen."
            site 8 4 Maintenance "Uhrmacherplattform" 1210. -360. 980. 190 "Die Atomuhr hält ihren Takt. Das Horchgitter empfängt seine Zeitmarke wieder."
            site 9 4 ReceiverPair "Das stumme Doppelauge" 3130. 820. -2240. 365 "Die beiden fremden Spiegel zeigen denselben Puls mit genau einem Umlauf Abstand."
-           site 10 5 (Depot (CommodityId.MedSupplies,3)) "Sanitätsreserve C" 1450. 310. 590. 135 "Drei versiegelte Med-Module aus dem äußeren Sanitätslager sind an Bord."
+           site 10 5 (Depot (CommodityId.MedSupplies,3)) "Sanitätsreserve »Gnadenfrist«" 1450. 310. 590. 135 "Drei versiegelte Med-Module aus dem äußeren Sanitätslager sind an Bord. Laut Etikett waren sie für Platin-Kennungen reserviert."
            site 11 5 CalibrationRing "Eklipsenlinie" 2210. -630. -3220. 330 "Der Durchflug bestimmt den Eintritt des nächsten Schattens für den Lotsendienst."
            site 12 6 CalibrationRing "Eislot" -1320. -300. 1020. 160 "Die Destille hat die Driftmessung und kann die nächste Eisernte ansetzen."
            site 13 6 ReceiverPair "Frostharfe" -2410. 760. -2890. 340 "Zwei Echos ergeben das Profil eines Hohlraums unter der Eisrinde."

@@ -22,6 +22,15 @@ type SightPart =
     | CometCore = 5
     | CruiserHalf = 6
     | Pylon = 7
+    | Planetoid = 8
+    | Headframe = 9
+    | OreCamp = 10
+    | RingBuoy = 11
+    | Cable = 12
+    | ShaftHead = 13
+    | CruiserStern = 14
+    | Debris = 15
+    | Container = 16
 
 type Beacon =
     { Offset: Vec3
@@ -95,32 +104,192 @@ module SectorSights =
                     center + v (cos lat * cos lon * r) (sin lat * r) (cos lat * sin lon * r)))
         b.Loft(rings, true, true, color)
 
+    /// Bohrturm auf einem Felsbrocken: Bohrdeck mit Warnkante, Gittermast mit Kreuzverbänden,
+    /// Kronenblock und hängendem Flaschenzug, Rohrlager, Spülungstanks, Hebewerkhaus, Kran und Fackelausleger.
     let private rig () =
         let b = MeshBuilder()
+        let warn = MeshColor.rgb 0.62 0.48 0.06
+        let tank = MeshColor.rgb 0.30 0.32 0.30
+        let window = MeshColor.glow 1.0 0.78 0.45 0.7
         lump b (v 0.0 -24.0 0.0) 26.0 4411 rock
+        lump b (v 9.0 -36.0 7.0) 15.0 4417 rock
+        // Deck und Warnkante; vier Ankerbeine greifen schräg in den Fels.
         b.Box(v 0.0 0.0 0.0, v 22.0 2.5 22.0, steel)
         b.Box(v 0.0 2.8 0.0, v 20.0 0.4 20.0, darkSteel)
-        let corner sx sz h inset = v (sx * (8.0 - inset * h / 65.0)) (3.0 + h) (sz * (8.0 - inset * h / 65.0))
+        for k in 0 .. 9 do
+            let t = -19.0 + float k * 4.2
+            for edge in [ -21.6; 21.6 ] do
+                let c = if k % 2 = 0 then warn else darkSteel
+                b.Box(v t 2.9 edge, v 1.05 0.35 0.45, c)
+                b.Box(v edge 2.9 t, v 0.45 0.35 1.05, c)
         for sx in [ -1.0; 1.0 ] do
             for sz in [ -1.0; 1.0 ] do
-                beam b (corner sx sz 0.0 5.0) (corner sx sz 62.0 5.0) 0.9 rust
-        for h in [ 10.0; 22.0; 34.0; 46.0; 58.0 ] do
-            let c sx sz = corner sx sz h 5.0
-            beam b (c -1.0 -1.0) (c 1.0 -1.0) 0.5 rust
-            beam b (c 1.0 -1.0) (c 1.0 1.0) 0.5 rust
-            beam b (c 1.0 1.0) (c -1.0 1.0) 0.5 rust
-            beam b (c -1.0 1.0) (c -1.0 -1.0) 0.5 rust
-            beam b (c -1.0 -1.0) (corner 1.0 1.0 (h + 12.0) 5.0) 0.35 steel
-        tube b (v 0.0 70.0 0.0) (v 0.0 -48.0 0.0) 1.6 8 steel
+                beam b (v (sx * 20.0) -2.0 (sz * 20.0)) (v (sx * 13.0) -22.0 (sz * 13.0)) 0.9 rust
+        // Bohrbühne als Unterbau unter dem Mast, mit Treppe.
+        b.Box(v 0.0 6.5 0.0, v 9.5 3.5 9.5, darkSteel)
+        for k in 0 .. 5 do b.Box(v (10.6 + float k * 1.3) (9.0 - float k * 1.1) 4.0, v 0.65 0.15 1.4, steel)
+        // Gittermast: Eckstiele, Riegel und Kreuzverbände auf allen vier Seiten.
+        let corner sx sz h = v (sx * (8.0 - 5.0 * h / 65.0)) (10.0 + h) (sz * (8.0 - 5.0 * h / 65.0))
+        let sides = [ (-1.0, -1.0), (1.0, -1.0); (1.0, -1.0), (1.0, 1.0); (1.0, 1.0), (-1.0, 1.0); (-1.0, 1.0), (-1.0, -1.0) ]
+        for sx in [ -1.0; 1.0 ] do
+            for sz in [ -1.0; 1.0 ] do
+                beam b (corner sx sz 0.0) (corner sx sz 56.0) 0.85 rust
+        let levels = [| 0.0; 11.0; 22.0; 33.0; 44.0; 56.0 |]
+        for k in 1 .. levels.Length - 1 do
+            let lo, hi = levels.[k - 1], levels.[k]
+            for (ax, az), (bx, bz) in sides do
+                beam b (corner ax az hi) (corner bx bz hi) 0.45 rust
+                beam b (corner ax az lo) (corner bx bz hi) 0.22 steel
+                beam b (corner bx bz lo) (corner ax az hi) 0.22 steel
+        // Kronenblock mit Seilscheibe und Arbeitsbühne.
+        b.Box(v 0.0 67.0 0.0, v 4.6 1.2 4.6, darkSteel)
+        b.Box(v 0.0 69.0 0.0, v 2.4 1.0 2.4, paint)
+        tube b (v -1.2 70.6 0.0) (v 1.2 70.6 0.0) 2.0 12 steel
+        // Flaschenzug auf halber Höhe, Seile nach oben, Haken nach unten.
+        for dx in [ -0.7; 0.7 ] do beam b (v dx 68.0 0.0) (v dx 41.0 0.0) 0.08 darkSteel
+        b.Box(v 0.0 39.0 0.0, v 1.6 2.4 1.2, warn)
+        beam b (v 0.0 36.6 0.0) (v 0.0 34.0 0.0) 0.35 darkSteel
+        b.Box(v 0.6 33.4 0.0, v 0.7 0.35 0.3, darkSteel)
+        // Bohrgestänge vom Drehtisch bis in den Fels.
+        tube b (v 0.0 33.0 0.0) (v 0.0 -48.0 0.0) 1.2 8 steel
+        tube b (v 0.0 11.0 0.0) (v 0.0 9.6 0.0) 3.4 10 paint
         tube b (v 0.0 -40.0 0.0) (v 0.0 -50.0 0.0) 3.2 8 paint
+        // Rohrlager: gestapelte Bohrrohre zwischen Rungen.
+        for row in 0 .. 2 do
+            for k in 0 .. 3 - row do
+                let y = 3.9 + float row * 1.4
+                let z = -16.0 + float k * 1.45 + float row * 0.72
+                tube b (v 6.0 y z) (v 19.0 y z) 0.65 6 (if (row + k) % 3 = 0 then rust else steel)
+        for x in [ 7.0; 12.5; 18.0 ] do
+            beam b (v x 3.0 -17.2) (v x 8.2 -17.2) 0.25 paint
+            beam b (v x 3.0 -10.0) (v x 8.2 -10.0) 0.25 paint
+        // Spülungstanks.
+        for x, z in [ 12.0, 13.0; 17.5, 13.0 ] do
+            tube b (v x 3.0 z) (v x 11.0 z) 2.4 10 tank
+            tube b (v x 11.0 z) (v x 11.6 z) 1.6 10 darkSteel
+        beam b (v 12.0 10.0 13.0) (v 3.0 9.0 3.0) 0.3 steel
+        // Hebewerkhaus mit Fensterband und Dachaufbau.
+        b.Box(v -13.0 8.0 -11.0, v 6.0 5.0 6.0, ivory)
+        b.Box(v -13.0 13.4 -11.0, v 6.4 0.4 6.4, darkSteel)
+        b.Box(v -13.0 9.5 -4.9, v 4.5 0.8 0.15, window)
+        b.Box(v -6.9 9.5 -11.0, v 0.15 0.8 3.5, window)
+        b.Box(v -15.0 15.0 -12.0, v 1.5 1.2 1.5, steel)
+        tube b (v -10.0 13.8 -14.0) (v -10.0 20.0 -14.0) 0.5 6 darkSteel
+        // Kran mit Ausleger und Last.
         beam b (v 0.0 52.0 0.0) (v 36.0 54.0 0.0) 1.0 paint
         beam b (v -12.0 52.0 0.0) (v 0.0 52.0 0.0) 1.0 paint
         b.Box(v -14.0 52.0 0.0, v 3.0 3.0 3.0, darkSteel)
         beam b (v 34.0 53.0 0.0) (v 34.0 30.0 0.0) 0.2 darkSteel
         b.Box(v 34.0 28.0 0.0, v 3.0 2.5 3.0, ivory)
-        b.Box(v -13.0 8.0 -11.0, v 6.0 5.0 6.0, ivory)
-        b.Box(v -13.0 9.5 -4.9, v 4.5 0.8 0.15, lamp)
-        b.Box(v 0.0 71.0 0.0, v 1.3 1.3 1.3, lamp)
+        // Fackelausleger: Gitterträger schräg hinaus, an der Spitze der Brennerkopf.
+        let root, tip = v -18.0 4.0 17.0, v -31.0 13.0 28.0
+        for dy, dz in [ 0.0, -1.2; 0.0, 1.2; 1.8, 0.0 ] do beam b (root + v 0.0 dy dz) (tip + v 0.0 dy dz) 0.28 rust
+        for k in 1 .. 5 do
+            let p = Vec3.lerp root tip (float k / 6.0)
+            beam b (p + v 0.0 0.0 -1.2) (p + v 0.0 1.8 0.0) 0.14 steel
+            beam b (p + v 0.0 1.8 0.0) (p + v 0.0 0.0 1.2) 0.14 steel
+        tube b (tip + v 0.0 0.9 0.0) (tip + v -1.0 3.2 0.9) 0.7 8 darkSteel
+        // Flutlichter am Mast und das Topplicht.
+        for sx, sz, h in [ 1.0, 1.0, 22.0; -1.0, -1.0, 22.0; 1.0, -1.0, 44.0; -1.0, 1.0, 44.0 ] do
+            b.Box(corner sx sz h + v (sx * 1.0) 0.0 (sz * 1.0), v 0.9 0.6 0.9, lamp)
+        b.Box(v 0.0 72.0 0.0, v 1.3 1.3 1.3, lamp)
+        b.Build()
+
+    /// Große Markierungsboje (Endmaßstab, rund 15 m): Schwimmkörper mit Warnstreifen, Ballastspiere,
+    /// Mast mit Radarreflektor und Solarflügeln, Laternenkäfig und Toppzeichen.
+    let private ringBuoy () =
+        let b = MeshBuilder()
+        let warn = MeshColor.rgb 0.62 0.32 0.05
+        let solar = MeshColor.metal 0.05 0.09 0.16
+        let glass = MeshColor.glow 1.0 0.92 0.75 0.9
+        let ring y r = ProceduralMeshes.ring (12, 0.0, 0.0, 0.0, r, r) |> Array.map (fun p -> v p.X y p.Y)
+        b.Loft([| ring -2.4 1.0; ring -1.4 2.6; ring 1.2 2.6; ring 2.2 1.3 |], true, true, warn)
+        b.Loft([| ring -0.4 2.66; ring 0.5 2.66 |], false, false, ivory)
+        b.Loft([| ring 1.0 2.62; ring 1.25 2.62 |], false, false, darkSteel)
+        tube b (v 0.0 -2.2 0.0) (v 0.0 -9.0 0.0) 0.38 6 steel
+        b.Box(v 0.0 -9.6 0.0, v 0.9 0.7 0.9, darkSteel)
+        tube b (v 0.0 2.0 0.0) (v 0.0 11.2 0.0) 0.3 6 steel
+        for k in 0 .. 2 do
+            let a = tau * float k / 3.0
+            beam b (v (cos a * 1.1) 2.0 (sin a * 1.1)) (v 0.0 7.0 0.0) 0.1 steel
+        // Radarreflektor aus drei gekreuzten Platten.
+        b.Box(v 0.0 8.4 0.0, v 0.9 0.9 0.05, steel)
+        b.Box(v 0.0 8.4 0.0, v 0.05 0.9 0.9, steel)
+        b.Box(v 0.0 8.4 0.0, v 0.9 0.05 0.9, steel)
+        for side in [ -1.0; 1.0 ] do
+            b.Slab([| v (side * 0.3) 5.0 -0.8; v (side * 2.6) 5.6 -0.8; v (side * 2.6) 5.6 0.8; v (side * 0.3) 5.0 0.8 |],
+                [| 0.05; 0.05; 0.05; 0.05 |], Vec3.normalize (v (-side * 0.25) 1.0 0.0), solar)
+        // Laternenkäfig und doppeltes Toppzeichen.
+        b.Box(v 0.0 11.4 0.0, v 0.9 0.2 0.9, darkSteel)
+        b.Loft([| ring 11.6 0.55; ring 12.6 0.55 |], false, false, glass)
+        b.Box(v 0.0 12.8 0.0, v 0.8 0.2 0.8, darkSteel)
+        for dx, dz in [ -0.75, -0.75; 0.75, -0.75; 0.75, 0.75; -0.75, 0.75 ] do beam b (v dx 11.6 dz) (v dx 12.6 dz) 0.06 darkSteel
+        tube b (v 0.0 13.0 0.0) (v 0.0 13.8 0.0) 0.12 5 steel
+        b.Loft([| ring 13.8 0.1; ring 14.6 1.0; ring 15.4 0.1 |], true, true, warn)
+        b.Loft([| ring 15.4 0.1; ring 16.2 1.0; ring 17.0 0.1 |], true, true, darkSteel)
+        b.Build()
+
+    [<Literal>]
+    let private CableLength = 57.0
+
+    /// Sperrkette zwischen zwei Bojen, entlang -Z, durchhängend und mit Schwimmern besetzt.
+    let private cable () =
+        let b = MeshBuilder()
+        let point t = v 0.0 (-4.5 * 4.0 * t * (1.0 - t)) (-CableLength * t)
+        let links = 14
+        for k in 0 .. links - 1 do
+            beam b (point (float k / float links)) (point (float (k + 1) / float links)) 0.16 darkSteel
+            if k % 2 = 1 then b.Box(point (float k / float links) + v 0.0 0.2 0.0, v 0.55 0.55 0.75, (if k % 4 = 1 then paint else ivory))
+        b.Build()
+
+    /// Schachtkopf »Sohle Dreizehn«: ein Felspfropfen mit gemauertem Kragen, halb weggerissenem Gitterdeckel,
+    /// Glut aus der Tiefe und einer Leuchttafel mit der Dreizehn.
+    let private shaftHead () =
+        let b = MeshBuilder()
+        let warn = MeshColor.rgb 0.62 0.48 0.06
+        let deep = MeshColor.glow 1.0 0.48 0.12 0.75
+        let sign = MeshColor.glow 1.0 0.18 0.06 0.95
+        let ring y r = ProceduralMeshes.ring (20, 0.0, 0.0, 0.0, r, r) |> Array.map (fun p -> v p.X y p.Y)
+        lump b (v 0.0 -20.0 0.0) 31.0 6131 rock
+        b.Loft([| ring -3.0 27.0; ring 4.0 26.0; ring 4.0 20.0; ring -9.0 20.0 |], false, false, steel)
+        b.Loft([| ring -9.0 20.0; ring -9.0 0.5 |], false, false, darkSteel)
+        b.Loft([| ring -8.6 18.0; ring -8.6 0.5 |], false, false, deep)
+        for k in 0 .. 19 do
+            if k % 2 = 0 then
+                let a = tau * (float k + 0.5) / 20.0
+                b.Box(v (cos a * 23.0) 4.2 (sin a * 23.0), v 1.6 0.25 1.6, warn)
+        // Gitterdeckel: einige Träger fehlen, zwei hängen schräg in den Schacht.
+        for k in -4 .. 4 do
+            let x = float k * 4.2
+            let half = sqrt (max 0.0 (400.0 - x * x))
+            if k = -1 || k = 2 then beam b (v x 3.6 -half) (v (x + 2.0) -5.0 (half * 0.2)) 0.4 rust
+            elif k <> 0 then beam b (v x 3.6 -half) (v x 3.6 half) 0.4 rust
+        beam b (v -20.0 3.9 0.0) (v 20.0 3.9 0.0) 0.5 rust
+        // Laternenmasten auf dem Kragen.
+        for k in 0 .. 3 do
+            let a = tau * float k / 4.0 + 0.4
+            let p = v (cos a * 23.0) 4.0 (sin a * 23.0)
+            beam b p (p + v 0.0 12.0 0.0) 0.3 steel
+            b.Box(p + v 0.0 12.6 0.0, v 0.9 0.6 0.9, lamp)
+        // Leuchttafel »13« auf zwei Stützen, beidseitig beschriftet.
+        for x in [ -7.0; 7.0 ] do beam b (v x 4.0 -23.0) (v x 9.0 -23.0) 0.4 steel
+        b.Box(v 0.0 13.5 -23.0, v 9.5 5.0 0.3, darkSteel)
+        let seg (cx: float) (cy: float) (horizontal: bool) =
+            for z in [ -23.5; -22.5 ] do
+                b.Box(v cx cy z, (if horizontal then v 1.6 0.35 0.2 else v 0.35 1.4 0.2), sign)
+        let digit cx (on: string) =
+            let cy = 13.5
+            for ch in on do
+                match ch with
+                | 'a' -> seg cx (cy + 3.0) true
+                | 'b' -> seg (cx + 1.9) (cy + 1.5) false
+                | 'c' -> seg (cx + 1.9) (cy - 1.5) false
+                | 'd' -> seg cx (cy - 3.0) true
+                | 'e' -> seg (cx - 1.9) (cy - 1.5) false
+                | 'f' -> seg (cx - 1.9) (cy + 1.5) false
+                | _ -> seg cx cy true
+        digit -3.4 "bc"
+        digit 3.4 "abcdg"
         b.Build()
 
     let private dish () =
@@ -137,28 +306,95 @@ module SectorSights =
         b.Box(v 0.0 13.5 0.0, v 0.9 0.9 0.9, ion)
         b.Build()
 
+    /// Rumpfgerippe eines Erzleichters: Kiel mit Steven, Spanten in Rumpfform mit Decksbalken und
+    /// Längsstringern, beplanktes Heck mit Lücken, zwei Laderaumschotten, leere Triebwerksrahmen,
+    /// Gerüst an der Flanke und ein Portalkran mit Laufkatze und hängender Platte.
     let private skeleton () =
         let b = MeshBuilder()
-        b.Box(v 0.0 -15.0 0.0, v 3.0 3.0 72.0, steel)
-        for k in 0 .. 8 do
-            let z = -60.0 + float k * 15.0
-            let points =
-                Array.init 9 (fun i ->
-                    let a = Math.PI * (1.08 + 0.84 * float i / 8.0)
-                    v (cos a * 22.0) (sin a * 18.0) z)
-            for i in 0 .. points.Length - 2 do beam b points.[i] points.[i + 1] 0.9 (if k % 3 = 0 then paint else rust)
-            beam b points.[0] (v -22.0 6.0 z) 0.7 rust
-            beam b points.[8] (v 22.0 6.0 z) 0.7 rust
-        // Ein halbes Stück Außenhaut, damit man erkennt, was hier entsteht.
-        for k in 0 .. 2 do
-            let z = 30.0 + float k * 10.0
-            b.Box(v 0.0 -18.4 z, v 12.0 0.4 4.6, ivory)
-        // Portalkran über dem Bug.
-        beam b (v -30.0 -20.0 -55.0) (v -30.0 26.0 -55.0) 1.2 paint
-        beam b (v 30.0 -20.0 -55.0) (v 30.0 26.0 -55.0) 1.2 paint
-        beam b (v -31.0 26.0 -55.0) (v 31.0 26.0 -55.0) 1.4 paint
-        b.Box(v 8.0 24.0 -55.0, v 4.0 2.0 3.0, darkSteel)
-        b.Box(v 0.0 -11.5 -66.0, v 1.0 1.0 1.0, lamp)
+        let warn = MeshColor.rgb 0.62 0.48 0.06
+        let hull = MeshColor.rgb 0.3 0.29 0.26
+        // Breite des Spants bei z: spitz am Bug, leicht eingezogen am Heck.
+        let width (z: float) =
+            let s = (z + 62.0) / 122.0
+            22.0 * min 1.0 (Math.Pow(max 0.05 (s / 0.32), 0.6)) * (1.0 - 0.12 * max 0.0 (s - 0.75) / 0.25)
+        let arc = 10
+        let point (z: float) i =
+            let a = Math.PI * (1.0 + float i / float arc)
+            let w = width z
+            v (cos a * w) (sin a * 18.0) z
+        let top (z: float) side = v (side * width z * 0.94) 8.0 z
+        let ribs = [| for k in 0 .. 11 -> -55.0 + float k * 10.0 |]
+        // Kiel als Kastenträger mit zwei Gurten, Vorsteven bis über die Decksebene.
+        b.Box(v 0.0 -19.2 0.0, v 1.6 1.4 58.0, steel)
+        for x in [ -2.4; 2.4 ] do beam b (v x -18.0 -56.0) (v x -18.0 58.0) 0.35 darkSteel
+        let stem = [| v 0.0 -19.0 -57.0; v 0.0 -14.0 -64.0; v 0.0 -5.0 -69.0; v 0.0 4.0 -71.5; v 0.0 9.0 -72.0 |]
+        for i in 0 .. stem.Length - 2 do beam b stem.[i] stem.[i + 1] 1.0 paint
+        for k, z in Array.indexed ribs do
+            let c = if k % 3 = 0 then paint else rust
+            // Spant 6 ist nur halb gesetzt.
+            let last = if k = 6 then arc / 2 else arc
+            for i in 0 .. last - 1 do beam b (point z i) (point z (i + 1)) 0.85 c
+            beam b (point z 0) (top z -1.0) 0.7 c
+            if k <> 6 then beam b (point z arc) (top z 1.0) 0.7 c
+            if k % 2 = 0 && k <> 6 then
+                beam b (top z -1.0) (top z 1.0) 0.5 steel
+                b.Box(v 0.0 8.0 z, v 1.2 0.8 1.2, darkSteel)
+            // Bodenwrange zwischen Spant und Kiel.
+            beam b (point z (arc / 2 - 2)) (point z (arc / 2 + 2)) 0.4 darkSteel
+        // Längsstringer und Schergang.
+        for k in 0 .. ribs.Length - 2 do
+            let z0, z1 = ribs.[k], ribs.[k + 1]
+            for i in [ 1; 3; 7; 9 ] do beam b (point z0 i) (point z1 i) 0.35 steel
+            for side in [ -1.0; 1.0 ] do beam b (top z0 side) (top z1 side) 0.45 rust
+        // Außenhaut am Heck (Spanten 8 bis 11), mit herausgefallenen Platten.
+        for k in 8 .. ribs.Length - 2 do
+            let z0, z1 = ribs.[k], ribs.[k + 1]
+            for i in 0 .. arc - 1 do
+                if (k * 7 + i * 3) % 5 <> 0 then
+                    let p = [| point z0 i; point z1 i; point z1 (i + 1); point z0 (i + 1) |]
+                    let mid = (p.[0] + p.[2]) * 0.5
+                    let n = Vec3.normalize (v mid.X (mid.Y + 2.0) 0.0)
+                    b.Slab(p |> Array.map (fun q -> q + n * 0.6), [| 0.2; 0.2; 0.2; 0.2 |], n, (if (i + k) % 4 = 0 then darkSteel else hull))
+        // Zwei Laderaumschotte aus Plattenstreifen, mit offener Luke.
+        for z in [ -15.0; 15.0 ] do
+            for j in 0 .. 7 do
+                let y = -16.5 + float j * 3.0
+                if j <> 4 then
+                    let hw = width z * (if y < 0.0 then sqrt (max 0.0 (1.0 - (y / 18.0) ** 2.0)) else 0.94) - 0.8
+                    b.Box(v 0.0 y z, v hw 1.3 0.25, if j % 3 = 0 then warn else hull)
+        // Heckspiegel mit zwei leeren Triebwerksrahmen.
+        for side in [ -1.0; 1.0 ] do
+            let c = v (side * 8.0) -5.0 59.0
+            let ring = Array.init 8 (fun i -> let a = tau * float i / 8.0 in c + v (cos a * 5.0) (sin a * 5.0) 0.0)
+            for i in 0 .. 7 do
+                beam b ring.[i] ring.[(i + 1) % 8] 0.5 darkSteel
+                if i % 2 = 0 then beam b ring.[i] (ring.[i] + v 0.0 0.0 -6.0) 0.3 steel
+        // Gerüst an der Backbordflanke: Stiele, Laufstege, Leitern.
+        for k in 0 .. 4 do
+            let z = -32.0 + float k * 10.0
+            beam b (v -27.0 -20.0 z) (v -27.0 12.0 z) 0.3 steel
+            beam b (v -24.0 -20.0 z) (v -24.0 12.0 z) 0.3 steel
+            if k < 4 then
+                for y in [ -10.0; 0.0; 10.0 ] do
+                    b.Box(v -25.5 y (z + 5.0), v 1.6 0.15 5.0, warn)
+                beam b (v -27.0 -20.0 z) (v -27.0 12.0 (z + 10.0)) 0.12 rust
+        // Portalkran über dem Bug: Gitterstützen, doppelter Brückenträger, Laufkatze, Seil und Platte.
+        for x in [ -31.0; 31.0 ] do
+            for dz in [ -2.0; 2.0 ] do beam b (v x -22.0 (-55.0 + dz)) (v x 26.0 (-55.0 + dz)) 0.8 paint
+            for j in 0 .. 5 do
+                let y = -22.0 + float j * 8.0
+                beam b (v x y -57.0) (v x (y + 8.0) -53.0) 0.25 paint
+            b.Box(v x -22.5 -55.0, v 2.0 1.0 4.0, darkSteel)
+        for dz in [ -1.6; 1.6 ] do beam b (v -32.0 26.0 (-55.0 + dz)) (v 32.0 26.0 (-55.0 + dz)) 1.0 paint
+        for k in 0 .. 7 do b.Box(v (-28.0 + float k * 8.0) 27.2 -55.0, v 0.6 0.2 1.8, warn)
+        b.Box(v 8.0 24.4 -55.0, v 3.0 1.6 2.6, darkSteel)
+        for dx in [ -0.8; 0.8 ] do beam b (v (8.0 + dx) 23.0 -55.0) (v (8.0 + dx) 4.0 -55.0) 0.08 darkSteel
+        b.Box(v 8.0 3.4 -55.0, v 1.2 0.6 1.2, warn)
+        b.Box(v 8.0 1.4 -55.0, v 9.0 0.4 5.0, hull)
+        // Lampen: Stevenkopf, Heck, Gerüstköpfe.
+        b.Box(v 0.0 10.0 -72.0, v 0.9 0.9 0.9, lamp)
+        b.Box(v 0.0 -12.0 61.0, v 1.0 1.0 0.6, lamp)
+        for z in [ -32.0; 8.0 ] do b.Box(v -27.0 12.8 z, v 0.8 0.8 0.8, lamp)
         b.Build()
 
     let private platform () =
@@ -183,35 +419,527 @@ module SectorSights =
         lump b (v -14.0 -12.0 10.0) 14.0 7705 (MeshColor.rgb 0.5 0.56 0.64)
         b.Build()
 
+    /// Rumpfquerschnitt eines Kreuzers: Achteck mit flachem Deck und Kiel; `jag` > 0 reißt den Rand auf.
+    let private cruiserSection (z: float) r jag =
+        Array.init 8 (fun i ->
+            let a = tau * (float i + 0.5) / 8.0
+            let rr = if jag > 0 then r * (1.0 + (float ((i * 7 + (jag - 1) * 3) % 5) - 2.0) * 0.12) else r
+            v (cos a * rr) (sin a * rr * 0.62) z)
+
+    /// Bruchkante bei `z`: Glut im Inneren, herausragende Decks, abgerissene Spanten, hängende Kabel.
+    let private cruiserBreak (b: MeshBuilder) (z: float) r =
+        b.Loft([| cruiserSection (z - 1.0) (r * 0.95) 1; cruiserSection (z - 6.0) (r * 0.63) 1 |], false, true, ember)
+        for y, len in [ -6.0, 7.0; 2.0, 12.0; 8.5, 4.0 ] do
+            let w = r * 0.85 * sqrt (max 0.1 (1.0 - (y / (r * 0.62)) ** 2.0))
+            b.Box(v 0.0 y (z + len * 0.5 - 2.0), v w 0.35 (len * 0.5), darkSteel)
+        for k in 0 .. 1 do
+            let s = cruiserSection (z + 3.0 + float k * 5.0) (r * 0.97) 0
+            let first, until = if k = 0 then 0, 6 else 2, 5
+            for i in first .. until - 1 do beam b s.[i] s.[i + 1] 0.8 rust
+        for x, l in [ -8.0, 14.0; 3.0, 22.0; 11.0, 9.0 ] do
+            beam b (v x -4.0 (z + 2.0)) (v (x + 2.0) (-4.0 - l) (z + 6.0)) 0.25 darkSteel
+
+    /// Bullaugen und Panzerplatten an beiden Flanken; ein paar Fenster glimmen noch im Notlicht.
+    let private cruiserFlanks (b: MeshBuilder) (z0: float) (z1: float) r =
+        let porthole = MeshColor.glow 1.0 0.25 0.12 0.5
+        let dark = MeshColor.rgb 0.03 0.035 0.04
+        let side = r * 0.924
+        let mutable k = 0
+        let mutable z = z0
+        while z < z1 do
+            for sx in [ -1.0; 1.0 ] do
+                b.Box(v (sx * (side + 0.1)) 5.2 z, v 0.2 0.55 0.9, (if (k * 5 + int sx) % 7 = 2 then porthole else dark))
+            k <- k + 1
+            z <- z + 5.0
+        let mutable z = z0 + 4.0
+        let mutable j = 0
+        while z < z1 - 6.0 do
+            if j % 4 <> 3 then
+                for sx in [ -1.0; 1.0 ] do b.Box(v (sx * (side + 0.35)) -1.2 z, v 0.45 3.0 5.2, (if (j + int sx) % 3 = 0 then rust else steel))
+            j <- j + 1
+            z <- z + 11.5
+
+    /// Bughälfte eines zerbrochenen Kreuzers: Rammsporn, Turm mit Notlicht hinter der Brücke,
+    /// Geschütztürme (ein Rohr verbogen), Kennungsband, Panzerplatten, Hangarluke und die aufgerissene Bruchkante.
     let private cruiserHalf () =
         let b = MeshBuilder()
-        let section z r jag =
-            Array.init 8 (fun i ->
-                let a = tau * (float i + 0.5) / 8.0
-                let rr = r * (1.0 + (if jag then (float ((i * 7) % 5) - 2.0) * 0.12 else 0.0))
-                v (cos a * rr) (sin a * rr * 0.62) z)
-        b.Loft([| section -10.0 9.0 false; section 10.0 21.0 false; section 70.0 23.0 false; section 112.0 19.0 true |], true, false, darkSteel)
-        b.Loft([| section 111.0 18.0 true; section 106.0 12.0 true |], false, true, ember)
+        let emergency = MeshColor.glow 1.0 0.2 0.08 0.7
+        let glass = MeshColor.rgb 0.04 0.05 0.06
+        b.Loft([| cruiserSection -17.0 2.5 0; cruiserSection -10.0 9.0 0; cruiserSection 10.0 21.0 0; cruiserSection 70.0 23.0 0; cruiserSection 112.0 19.0 1 |], true, false, darkSteel)
+        cruiserBreak b 112.0 19.0
+        b.Loft([| cruiserSection 58.0 23.25 0; cruiserSection 64.0 23.3 0 |], false, false, paint)
+        b.Loft([| cruiserSection 66.0 23.3 0; cruiserSection 67.5 23.3 0 |], false, false, ivory)
+        cruiserFlanks b 6.0 104.0 23.0
+        // Sensorblase und Rammsporn am Bug.
+        b.Box(v 0.0 -5.5 -6.0, v 3.0 2.0 6.0, steel)
+        beam b (v 0.0 -1.0 -17.0) (v 0.0 -1.0 -26.0) 1.1 rust
+        // Aufbau: Sockel, Brückendeck mit Fensterband (zwei Scheiben im roten Notlicht), Mast und Schüssel.
         b.Box(v 0.0 15.0 40.0, v 7.0 5.0 16.0, steel)
-        b.Box(v 0.0 22.0 34.0, v 3.0 4.0 5.0, rust)
+        b.Box(v 0.0 21.0 44.0, v 6.0 2.2 9.0, darkSteel)
+        b.Box(v 0.0 25.0 46.0, v 4.2 1.8 6.0, steel)
+        for k in 0 .. 5 do
+            b.Box(v (-5.0 + float k * 2.0) 21.6 34.9, v 0.85 0.7 0.15, (if k = 1 || k = 4 then emergency else glass))
+        for sx in [ -1.0; 1.0 ] do b.Box(v (sx * 6.1) 21.6 44.0, v 0.15 0.7 7.0, glass)
+        beam b (v 0.0 26.8 48.0) (v 0.0 41.0 49.0) 0.45 steel
+        beam b (v -5.0 37.0 48.8) (v 5.0 37.0 48.8) 0.25 steel
+        let dish y r = ProceduralMeshes.ring (10, 0.0, 0.0, 0.0, r, r) |> Array.map (fun p -> v (p.X + 3.0) y (p.Y + 54.0))
+        b.Loft([| dish 27.0 0.4; dish 28.6 2.6 |], true, false, ivory)
+        // Geschütztürme: oben vorn (ein Rohr verbogen) und unten mittschiffs.
+        b.Box(v 0.0 13.2 18.0, v 5.0 1.2 5.0, steel)
+        b.Box(v 0.0 15.6 18.5, v 4.0 1.8 4.5, darkSteel)
+        tube b (v -1.5 16.0 14.0) (v -1.5 16.0 -1.0) 0.7 6 steel
+        tube b (v 1.5 16.0 14.0) (v 2.5 16.4 6.0) 0.7 6 steel
+        tube b (v 2.5 16.4 6.0) (v 5.5 18.5 0.0) 0.7 6 rust
+        b.Box(v 0.0 -14.0 30.0, v 5.0 1.2 5.0, steel)
+        b.Box(v 0.0 -16.2 30.0, v 4.0 1.6 4.5, darkSteel)
+        for x in [ -1.5; 1.5 ] do tube b (v x -16.4 26.0) (v x -16.4 12.0) 0.7 6 steel
+        // Hangarluke steuerbord, halb offen, und die alten Geschützkapseln.
+        b.Box(v 21.4 -1.5 82.0, v 0.4 4.5 9.0, glass)
+        b.Box(v 21.6 3.4 82.0, v 0.6 0.5 9.5, paint)
+        b.Box(v 23.0 -6.5 82.0, v 2.2 0.3 9.0, darkSteel)
         for z in [ 20.0; 60.0; 90.0 ] do
             b.Box(v 14.0 6.0 z, v 4.0 3.0 6.0, rust)
             tube b (v 14.0 7.0 (z - 4.0)) (v 14.0 7.0 (z - 18.0)) 0.7 6 darkSteel
-        for z in [ 30.0; 75.0 ] do b.Box(v -20.0 -2.0 z, v 0.4 3.0 8.0, ember)
+        // Brandlöcher backbord.
+        for z in [ 30.0; 75.0 ] do b.Box(v -21.4 -2.0 z, v 0.4 3.0 8.0, ember)
         b.Build()
 
+    /// Heckhälfte desselben Kreuzers: Triebwerksblock mit drei Düsen (in einer glimmt noch Restglut),
+    /// Leitwerksflossen, ein Kühlflügel (der zweite abgerissen) und die Bruchkante nach vorn.
+    let private cruiserStern () =
+        let b = MeshBuilder()
+        let radiator = MeshColor.metal 0.12 0.1 0.09
+        b.Loft([| cruiserSection 4.0 19.0 0; cruiserSection 20.0 22.0 0; cruiserSection 70.0 23.0 0; cruiserSection 112.0 19.0 2 |], true, false, darkSteel)
+        cruiserBreak b 112.0 19.0
+        b.Loft([| cruiserSection 30.0 22.4 0; cruiserSection 34.0 22.45 0 |], false, false, paint)
+        cruiserFlanks b 10.0 104.0 23.0
+        // Triebwerksblock und Düsen.
+        b.Box(v 0.0 0.0 -1.0, v 17.0 9.5 6.0, steel)
+        for x in [ -12.0; 12.0 ] do b.Box(v x 0.0 6.0, v 3.0 7.0 4.0, rust)
+        for i, (x, y) in List.indexed [ -9.0, -2.5; 9.0, -2.5; 0.0, 5.0 ] do
+            let ring z r = ProceduralMeshes.ring (12, 0.0, 0.0, 0.0, r, r) |> Array.map (fun p -> v (x + p.X) (y + p.Y) z)
+            b.Loft([| ring -7.0 4.6; ring -10.0 4.2; ring -24.0 6.4 |], false, false, darkSteel)
+            b.Loft([| ring -9.0 4.4; ring -20.5 5.7 |], true, true, (if i = 2 then ember else MeshColor.rgb 0.03 0.03 0.035))
+            b.Loft([| ring -23.0 6.55; ring -24.5 6.55 |], false, false, rust)
+        // Flossen oben und unten.
+        b.Slab([| v 0.0 12.0 30.0; v 0.0 12.0 4.0; v 0.0 32.0 -6.0; v 0.0 32.0 6.0 |], [| 0.6; 0.6; 0.4; 0.4 |], Vec3.unitX, steel)
+        b.Slab([| v 0.0 -12.0 26.0; v 0.0 -12.0 6.0; v 0.0 -26.0 -2.0; v 0.0 -26.0 6.0 |], [| 0.6; 0.6; 0.4; 0.4 |], Vec3.unitX, steel)
+        b.Box(v 0.0 32.4 0.0, v 0.8 0.4 6.0, paint)
+        // Kühlflügel backbord, steuerbord nur noch der Stumpf mit Rippen.
+        b.Slab([| v -21.0 2.0 18.0; v -60.0 4.0 14.0; v -60.0 4.0 44.0; v -21.0 2.0 48.0 |], [| 0.4; 0.3; 0.3; 0.4 |], Vec3.unitY, radiator)
+        for k in 0 .. 7 do
+            let z = 20.0 + float k * 3.6
+            beam b (v -22.0 2.8 z) (v -59.0 4.8 (z - 2.0 + float k * 0.1)) 0.25 rust
+        b.Slab([| v 21.0 2.0 18.0; v 33.0 2.6 17.0; v 30.0 2.4 30.0; v 21.0 2.0 34.0 |], [| 0.4; 0.3; 0.3; 0.4 |], Vec3.unitY, radiator)
+        for z in [ 20.0; 25.0; 30.0 ] do beam b (v 22.0 2.8 z) (v (36.0 - (z - 20.0) * 0.4) 3.2 (z - 2.0)) 0.25 rust
+        b.Build()
+
+    /// Treibgut: zwei abgeknickte Rumpfplatten, ein Doppel-T-Träger, ein Spantstück und Kabelsalat (rund 12 m).
+    let private debris () =
+        let b = MeshBuilder()
+        let hull = MeshColor.rgb 0.11 0.12 0.13
+        b.Slab([| v -6.0 0.0 -4.0; v 1.0 0.0 -5.0; v 1.5 0.0 4.0; v -5.0 0.0 5.0 |], [| 0.3; 0.3; 0.3; 0.3 |], Vec3.unitY, hull)
+        b.Slab([| v 1.0 0.0 -5.0; v 6.0 3.5 -3.0; v 5.5 4.0 2.0; v 1.5 0.0 4.0 |], [| 0.3; 0.3; 0.3; 0.3 |], Vec3.normalize (v -0.6 0.8 0.0), rust)
+        for k in 0 .. 3 do b.Box(v (-4.5 + float k * 1.6) 0.5 0.0, v 0.15 0.3 4.2, darkSteel)
+        let a, c = v -2.0 -3.0 -7.0, v 5.0 2.0 7.0
+        beam b a c 0.7 steel
+        beam b (a + v 0.0 0.9 0.0) (c + v 0.0 0.9 0.0) 0.2 steel
+        beam b (a - v 0.0 0.9 0.0) (c - v 0.0 0.9 0.0) 0.2 steel
+        let rib = Array.init 5 (fun i -> let t = Math.PI * (0.15 + 0.7 * float i / 4.0) in v (-3.0 + cos t * 6.0) (-1.0 - sin t * 5.0) -3.0)
+        for i in 0 .. 3 do beam b rib.[i] rib.[i + 1] 0.45 paint
+        let wire = [| v 1.0 0.2 4.0; v 3.0 -2.0 6.0; v 2.0 -4.0 8.0; v 4.0 -6.5 8.5 |]
+        for i in 0 .. 2 do beam b wire.[i] wire.[i + 1] 0.1 darkSteel
+        b.Box(v 5.6 4.1 -0.5, v 0.5 0.5 0.5, ember)
+        b.Build()
+
+    /// Verlorene Fracht: drei verschnürte Container mit Sicken und Türriegeln (rund 12 m).
+    let private container () =
+        let b = MeshBuilder()
+        let teal = MeshColor.rgb 0.06 0.24 0.26
+        let crate (c: Vec3) color =
+            b.Box(c, v 2.5 2.6 6.0, color)
+            for k in 0 .. 7 do
+                let z = c.Z - 5.25 + float k * 1.5
+                b.Box(v c.X c.Y z, v 2.6 2.7 0.18, color)
+            for x in [ -1.0; 1.0 ] do
+                b.Box(c + v (x * 1.2) 0.0 6.05, v 0.12 2.3 0.1, darkSteel)
+                b.Box(c + v (x * 2.45) 0.0 0.0, v 0.15 2.75 6.05, darkSteel)
+        crate (v 0.0 0.0 0.0) paint
+        crate (v 0.0 5.35 1.5) teal
+        crate (v 5.2 0.0 -1.0) ivory
+        for z in [ -3.0; 3.0 ] do
+            beam b (v -2.7 -2.7 z) (v -2.7 8.1 z) 0.1 darkSteel
+            beam b (v -2.7 8.1 z) (v 2.7 8.1 z) 0.1 darkSteel
+        b.Build()
+
+    /// Signalmast: dreibeiniger Gittermast auf einem Felsanker, mit Pardunen abgespannt. Rahe mit zwei
+    /// hängenden Grubenlaternen, Arbeitsbühne, Schichtampel (rot, gelb, grün) und Toppleuchte mit Blitzableiter.
     let private pylon () =
         let b = MeshBuilder()
-        tube b (v 0.0 -22.0 0.0) (v 0.0 20.0 0.0) 1.0 6 steel
-        b.Box(v 0.0 -23.0 0.0, v 3.0 1.2 3.0, darkSteel)
-        beam b (v -9.0 14.0 0.0) (v 9.0 14.0 0.0) 0.6 paint
-        for x in [ -9.0; 9.0 ] do b.Box(v x 12.0 0.0, v 1.2 2.0 1.2, darkSteel)
-        b.Box(v 0.0 21.5 0.0, v 2.2 1.6 2.2, darkSteel)
+        let warn = MeshColor.rgb 0.62 0.48 0.06
+        let red = MeshColor.glow 1.0 0.14 0.06 0.95
+        let yellow = MeshColor.glow 1.0 0.62 0.12 0.95
+        let green = MeshColor.glow 0.25 1.0 0.4 0.9
+        let glass = MeshColor.glow 1.0 0.8 0.5 0.85
+        lump b (v 0.0 -28.0 0.0) 6.5 3307 rock
+        b.Box(v 0.0 -22.8 0.0, v 3.6 0.8 3.6, darkSteel)
+        for k in 0 .. 3 do b.Box(v (if k % 2 = 0 then -3.2 else 3.2) -21.8 (if k < 2 then -3.2 else 3.2), v 0.5 0.3 0.5, warn)
+        // Drei Eckstiele, die sich nach oben verjüngen, mit Ringen und Diagonalen alle sieben Meter.
+        let leg k (y: float) =
+            let a = tau * float k / 3.0 + 0.5
+            let r = 2.4 - 1.2 * (y + 22.0) / 42.0
+            v (cos a * r) y (sin a * r)
+        for k in 0 .. 2 do beam b (leg k -22.0) (leg k 20.0) 0.32 steel
+        for j in 0 .. 5 do
+            let lo, hi = -22.0 + float j * 7.0, -15.0 + float j * 7.0
+            for k in 0 .. 2 do
+                beam b (leg k hi) (leg ((k + 1) % 3) hi) 0.16 steel
+                beam b (leg k lo) (leg ((k + 1) % 3) hi) 0.1 rust
+        tube b (v 0.0 -22.0 0.0) (v 0.0 20.0 0.0) 0.35 5 darkSteel
+        // Pardunen zu drei Auslegerfüßen.
+        for k in 0 .. 2 do
+            let a = tau * float k / 3.0 + 0.5 + Math.PI / 3.0
+            let foot = v (cos a * 11.0) -24.0 (sin a * 11.0)
+            beam b (v 0.0 -24.5 0.0) foot 0.3 rust
+            b.Box(foot, v 0.7 0.5 0.7, darkSteel)
+            beam b foot (v (cos a * 1.0) 17.0 (sin a * 1.0)) 0.06 darkSteel
+        // Arbeitsbühne mit Geländer.
+        let hex y r = ProceduralMeshes.ring (6, 0.0, 0.0, 0.0, r, r) |> Array.map (fun p -> v p.X y p.Y)
+        b.Loft([| hex 7.6 3.8; hex 8.0 3.8 |], true, true, darkSteel)
+        let rail = hex 9.2 3.7
+        for k in 0 .. 5 do
+            beam b rail.[k] rail.[(k + 1) % 6] 0.07 warn
+            beam b (rail.[k] - v 0.0 1.2 0.0) rail.[k] 0.07 steel
+        // Rahe als Fachwerkträger mit zwei Grubenlaternen an kurzen Ketten.
+        for dz in [ -0.6; 0.6 ] do
+            beam b (v -9.5 14.6 dz) (v 9.5 14.6 dz) 0.22 paint
+            beam b (v -9.5 13.4 dz) (v 9.5 13.4 dz) 0.16 paint
+        for k in 0 .. 7 do
+            let x = -9.5 + float k * 19.0 / 7.0
+            beam b (v x 13.4 0.0) (v (x + 19.0 / 7.0 * 0.5) 14.6 0.0) 0.1 steel
+        for side in [ -1.0; 1.0 ] do
+            beam b (v (side * 1.2) 6.0 0.0) (v (side * 6.5) 13.4 0.0) 0.18 paint
+            beam b (v (side * 9.0) 13.4 0.0) (v (side * 9.0) 12.2 0.0) 0.06 darkSteel
+            b.Box(v (side * 9.0) 12.0 0.0, v 0.75 0.25 0.75, darkSteel)
+            b.Box(v (side * 9.0) 11.2 0.0, v 0.42 0.6 0.42, glass)
+            b.Box(v (side * 9.0) 10.45 0.0, v 0.55 0.15 0.55, darkSteel)
+        // Schichtampel unter der Bühne, nach beiden Seiten lesbar.
+        b.Box(v 0.0 2.0 0.0, v 1.4 3.6 0.9, darkSteel)
+        for z in [ -1.0; 1.0 ] do
+            for y, c in [ 4.4, red; 2.0, yellow; -0.4, green ] do
+                b.Box(v 0.0 y z, v 0.85 0.85 0.12, c)
+                b.Box(v 0.0 (y + 1.05) (z * 1.25), v 1.0 0.1 0.35, darkSteel)
+        // Leuchtenhaus im Topp, Blitzableiter und Hornantenne.
+        b.Box(v 0.0 20.6 0.0, v 1.8 0.6 1.8, darkSteel)
+        b.Box(v 0.0 22.0 0.0, v 1.4 0.8 1.4, steel)
         b.Box(v 0.0 23.4 0.0, v 1.2 0.6 1.2, lamp)
+        b.Box(v 0.0 24.3 0.0, v 1.5 0.3 1.5, darkSteel)
+        beam b (v 0.0 24.6 0.0) (v 0.0 29.0 0.0) 0.1 steel
+        tube b (v 1.6 21.0 0.0) (v 3.4 21.6 0.0) 0.35 5 ivory
+        b.Build()
+
+    /// Die Dicke Berta: ein facettierter Brocken im Maßstab ihrer Kollisionskugel, mit Kratern,
+    /// Gesteinsbändern und einer angeschnittenen Abbauwand samt Brecher und Arbeitslicht.
+    let private planetoid () =
+        let b = MeshBuilder()
+        let rng = Rng(20231)
+        let radius = SectorFields.BertaRadius
+        let quarry = Vec3.normalize (v 340.0 96.0 -120.0)
+        let craters =
+            [| Vec3.normalize (v -0.5 0.6 0.6), 0.42, 0.10; Vec3.normalize (v 0.2 -0.8 0.55), 0.34, 0.08
+               Vec3.normalize (v -0.7 -0.3 -0.6), 0.30, 0.07; Vec3.normalize (v 0.1 0.95 -0.3), 0.22, 0.05
+               Vec3.normalize (v -0.95 0.2 0.1), 0.18, 0.045; Vec3.normalize (v 0.3 0.2 0.93), 0.16, 0.04 |]
+        // Höhe über dem Einheitsradius und 0..1 für "Kraterboden".
+        let relief (d: Vec3) =
+            let mutable r =
+                0.93 + 0.045 * sin (d.X * 3.1 + d.Y * 1.7 + 0.6) + 0.04 * sin (d.Y * 4.3 - d.Z * 2.9 + 2.1)
+                + 0.028 * sin (d.Z * 6.1 + d.X * 5.3 + 4.0) + 0.016 * sin (d.X * 11.0 - d.Y * 9.0 + d.Z * 7.0)
+            let mutable basin = 0.0
+            for c, size, depth in craters do
+                let angle = acos (max -1.0 (min 1.0 (Vec3.dot d c)))
+                if angle < size then
+                    let t = angle / size
+                    r <- r - depth * (1.0 - t * t)
+                    basin <- max basin (1.0 - t)
+                elif angle < size * 1.3 then
+                    r <- r + depth * 0.3 * (1.0 - (angle - size) / (size * 0.3))
+            // Die Abbauwand ist eine ebene Schnittfläche.
+            let facing = Vec3.dot d quarry
+            if facing > 0.0 && r * facing > 0.80 then struct (0.80 / facing, basin, true) else struct (r, basin, false)
+        let rows, cols = 26, 44
+        let point j i =
+            let lat = Math.PI * float j / float rows - Math.PI / 2.0
+            let lon = tau * float i / float cols
+            let d = v (cos lat * cos lon) (sin lat) (cos lat * sin lon)
+            let struct (r, _, _) = relief d
+            d * (r * radius)
+        let shade (centre: Vec3) =
+            let d = Vec3.normalize centre
+            let struct (_, basin, cut) = relief d
+            let k = rng.Range(0.72, 1.16)
+            if cut then
+                // Frischer Anschnitt: heller, in Terrassen gebändert.
+                let step = if (int (floor (centre.Y / 26.0 + 100.0))) % 2 = 0 then 1.0 else 0.8
+                MeshColor.rgb (0.40 * k * step) (0.31 * k * step) (0.22 * k * step)
+            else
+                let wave = sin (d.Y * 9.0 + 3.0 * sin (d.X * 4.0 + d.Z * 3.0))
+                // Scharf abgesetzte Bänder: helle Adern in dunklem Gestein.
+                let band = if wave > 0.55 then 1.0 elif wave > -0.2 then 0.42 else 0.0
+                let dark = 1.0 - 0.75 * basin
+                MeshColor.rgb ((0.04 + 0.15 * band) * k * dark) ((0.034 + 0.10 * band) * k * dark) ((0.032 + 0.062 * band) * k * dark)
+        for j in 0 .. rows - 1 do
+            for i in 0 .. cols - 1 do
+                let a, c, e, f = point j i, point j (i + 1), point (j + 1) (i + 1), point (j + 1) i
+                // Wechselnde Diagonale, damit die Facetten nicht in Streifen laufen.
+                if (i + j) % 2 = 0 then
+                    b.TriangleOutward(a, c, e, Vec3.zero, shade ((a + c + e) / 3.0))
+                    b.TriangleOutward(a, e, f, Vec3.zero, shade ((a + e + f) / 3.0))
+                else
+                    b.TriangleOutward(a, c, f, Vec3.zero, shade ((a + c + f) / 3.0))
+                    b.TriangleOutward(c, e, f, Vec3.zero, shade ((c + e + f) / 3.0))
+        // Betrieb an der Abbauwand: Brecher, Förderbrücke ins Freie, Lichtmasten.
+        let side = Vec3.normalize (Vec3.cross quarry Vec3.up)
+        let up = Vec3.cross side quarry
+        let face = quarry * (radius * 0.80)
+        let on x y out = face + side * x + up * y + quarry * out
+        let frame = Quat.lookRotation quarry up
+        let block (centre: Vec3) (half: Vec3) color =
+            let corner sx sy sz = centre + side * (half.X * sx) + up * (half.Y * sy) + quarry * (half.Z * sz)
+            b.Hexahedron([| corner -1.0 -1.0 -1.0; corner 1.0 -1.0 -1.0; corner 1.0 1.0 -1.0; corner -1.0 1.0 -1.0
+                            corner -1.0 -1.0 1.0; corner 1.0 -1.0 1.0; corner 1.0 1.0 1.0; corner -1.0 1.0 1.0 |], color)
+        ignore frame
+        block (on -18.0 -6.0 9.0) (v 16.0 11.0 9.0) rust
+        block (on -18.0 8.0 12.0) (v 10.0 4.0 6.0) darkSteel
+        block (on 14.0 -10.0 6.0) (v 10.0 7.0 6.0) ivory
+        block (on 14.0 -8.0 12.2) (v 7.0 1.2 0.3) lamp
+        beam b (on -18.0 -2.0 16.0) (on -40.0 14.0 150.0) 3.2 steel
+        beam b (on -18.0 -8.0 14.0) (on -40.0 6.0 150.0) 1.2 rust
+        block (on -40.0 10.0 154.0) (v 7.0 6.0 7.0) paint
+        for x, y in [ -62.0, 40.0; 58.0, 34.0; -50.0, -52.0; 52.0, -48.0; 0.0, 66.0 ] do
+            beam b (on x y 0.0) (on x y 26.0) 1.0 steel
+            block (on x y 27.5) (v 2.6 2.6 1.4) lamp
+        b.Build()
+
+    /// Felssockel mit mehr Facetten als `lump`, für die großen Bauwerke.
+    let private boulder (b: MeshBuilder) (center: Vec3) radius rows cols seed (flatTop: float) color =
+        let rng = Rng(seed)
+        let rings =
+            Array.init rows (fun j ->
+                let lat = Math.PI * (float j + 0.5) / float rows - Math.PI / 2.0
+                Array.init cols (fun i ->
+                    let lon = tau * float i / float cols
+                    let r = radius * rng.Range(0.8, 1.1)
+                    center + v (cos lat * cos lon * r) (min flatTop (sin lat * r * 0.8)) (cos lat * sin lon * r)))
+        b.Loft(rings, true, true, color)
+
+    /// Förderturm »Zeche Null«: Strebengerüst mit zwei Seilscheiben, Maschinenhaus und Kohlenwäsche,
+    /// gut 330 m hoch auf einem Felssockel. Modelliert im Endmaßstab.
+    let private headframe () =
+        let b = MeshBuilder()
+        boulder b (v 0.0 -120.0 -30.0) 150.0 9 14 9107 112.0 rock
+        // Hängebank: Deck mit Warnkante.
+        b.Box(v 0.0 -3.0 -50.0, v 62.0 3.0 118.0, darkSteel)
+        b.Box(v 0.0 0.3 -50.0, v 58.0 0.4 114.0, steel)
+        for z in [ -167.0; 67.0 ] do b.Box(v 0.0 0.9 z, v 62.0 0.5 1.4, paint)
+        for x in [ -61.0; 61.0 ] do b.Box(v x 0.9 -50.0, v 1.4 0.5 118.0, paint)
+        // Führungsgerüst: vier Eckstiele, nach oben verjüngt, mit Riegeln und Kreuzverbänden.
+        let top = 262.0
+        let leg sx sz h = let w = 40.0 - 24.0 * h / top in v (sx * w) h (sz * w)
+        for sx in [ -1.0; 1.0 ] do
+            for sz in [ -1.0; 1.0 ] do beam b (leg sx sz 0.0) (leg sx sz top) 3.4 rust
+        let bays = 9
+        for k in 0 .. bays do
+            let h = top * float k / float bays
+            let ringed = [| leg -1.0 -1.0 h; leg 1.0 -1.0 h; leg 1.0 1.0 h; leg -1.0 1.0 h |]
+            for i in 0 .. 3 do
+                beam b ringed.[i] ringed.[(i + 1) % 4] 1.7 rust
+                if k < bays then
+                    let h2 = top * float (k + 1) / float bays
+                    let above = [| leg -1.0 -1.0 h2; leg 1.0 -1.0 h2; leg 1.0 1.0 h2; leg -1.0 1.0 h2 |]
+                    beam b ringed.[i] above.[(i + 1) % 4] 1.0 steel
+                    beam b ringed.[(i + 1) % 4] above.[i] 1.0 steel
+        // Schacht, Spurlatten und Förderseile; zwei Förderkörbe stehen seit der Stilllegung, wo sie stehen.
+        tube b (v 0.0 4.0 0.0) (v 0.0 -70.0 0.0) 9.0 10 darkSteel
+        for x in [ -6.0; 6.0 ] do beam b (v x 300.0 0.0) (v x -40.0 0.0) 0.5 darkSteel
+        for x in [ -11.5; -1.0; 1.0; 11.5 ] do
+            for z in [ -6.5; 6.5 ] do beam b (v x 0.0 z) (v x (top - 2.0) z) 0.35 steel
+        let warn = MeshColor.rgb 0.62 0.48 0.06
+        let ice = MeshColor.rgb 0.5 0.58 0.66
+        let cage (x: float) (y: float) =
+            b.Box(v x (y + 7.5) 0.0, v 4.8 0.5 6.0, darkSteel)
+            b.Box(v x (y - 7.5) 0.0, v 4.8 0.5 6.0, darkSteel)
+            for sx in [ -1.0; 1.0 ] do
+                for sz in [ -1.0; 1.0 ] do beam b (v (x + sx * 4.6) (y - 7.5) (sz * 5.8)) (v (x + sx * 4.6) (y + 7.5) (sz * 5.8)) 0.35 warn
+                for k in 1 .. 4 do b.Box(v (x + sx * 4.6) (y - 7.5 + float k * 3.0) 0.0, v 0.12 0.12 5.8, steel)
+            for k in -2 .. 2 do b.Box(v (x + float k * 1.8) y 5.9, v 0.12 7.4 0.12, steel)
+            b.Box(v x (y + 9.2) 0.0, v 1.4 1.2 1.4, rust)
+            b.Box(v x (y + 8.1) 0.0, v 4.9 0.25 6.1, ice)
+        cage -6.0 168.0
+        cage 6.0 34.0
+        // Zwei Zwischenbühnen mit Gitterrosten und eine Wendeltreppe außen am Eckstiel.
+        for k in [ 3; 6 ] do
+            let h = top * float k / float bays
+            let w = 40.0 - 24.0 * h / top
+            for sx in [ -1.0; 1.0 ] do
+                b.Box(v (sx * (w - 2.0)) (h + 0.6) 0.0, v 2.0 0.3 (w - 1.0), darkSteel)
+                b.Box(v 0.0 (h + 0.6) (sx * (w - 2.0)), v (w - 1.0) 0.3 2.0, darkSteel)
+                beam b (v (sx * w) (h + 3.0) (-w)) (v (sx * w) (h + 3.0) w) 0.25 warn
+        let flights = 22
+        for k in 0 .. flights - 1 do
+            let h0, h1 = top * float k / float flights, top * float (k + 1) / float flights
+            let w0, w1 = 40.0 - 24.0 * h0 / top + 3.0, 40.0 - 24.0 * h1 / top + 3.0
+            let a, c = (if k % 2 = 0 then v w0 h0 (w0 - 8.0), v (w1 - 8.0) h1 w1 else v (w0 - 8.0) h0 w0, v w1 h1 (w1 - 8.0))
+            beam b a c 0.5 steel
+            b.Box(c, v 1.6 0.2 1.6, darkSteel)
+        // Eiszapfen unter der Seilscheibenbühne und Reif auf der Hängebank.
+        let rng = Rng(9113)
+        for _ in 0 .. 15 do
+            let x, z = rng.Range(-24.0, 24.0), rng.Range(-20.0, 20.0)
+            let l = rng.Range(3.0, 13.0)
+            beam b (v x (top + 1.0) z) (v (x + rng.Range(-0.4, 0.4)) (top + 1.0 - l) z) (rng.Range(0.25, 0.6)) ice
+        for _ in 0 .. 13 do
+            let x, z = rng.Range(-56.0, 56.0), rng.Range(-160.0, 60.0)
+            if abs x > 14.0 || abs z > 14.0 then b.Box(v x 0.8 z, v (rng.Range(3.0, 11.0)) 0.25 (rng.Range(3.0, 9.0)), ice)
+        // Gleis vom Schacht zur Kohlenwäsche mit vier Hunten; einer liegt umgekippt daneben.
+        for z in [ 27.5; 32.5 ] do beam b (v 12.0 0.9 z) (v 58.0 0.9 z) 0.35 steel
+        for k in 0 .. 11 do b.Box(v (14.0 + float k * 4.0) 0.75 30.0, v 0.5 0.2 3.6, darkSteel)
+        for x in [ 20.0; 27.0; 34.0 ] do
+            b.Box(v x 3.6 30.0, v 2.8 2.2 2.0, rust)
+            b.Box(v x 5.9 30.0, v 2.4 0.5 1.6, rock)
+        b.Box(v 45.0 3.0 37.5, v 2.8 2.0 2.2, rust)
+        b.Box(v 45.0 2.9 41.6, v 2.4 1.8 1.2, rock)
+        // Seilscheibenbühne und zwei Seilscheiben mit Speichen.
+        b.Box(v 0.0 (top + 4.0) 0.0, v 26.0 3.0 22.0, darkSteel)
+        b.Box(v 0.0 (top + 7.5) 0.0, v 27.0 0.6 23.0, paint)
+        let axle = top + 44.0
+        for x in [ -8.0; 8.0 ] do
+            let rim k = let a = tau * float k / 20.0 in v x (axle + sin a * 30.0) (cos a * 30.0)
+            for k in 0 .. 19 do tube b (rim k) (rim (k + 1)) 1.5 6 ivory
+            for k in 0 .. 4 do beam b (rim (k * 2)) (rim (k * 2 + 10)) 0.7 steel
+            beam b (v x (top + 7.0) -14.0) (v x axle 0.0) 2.0 rust
+            beam b (v x (top + 7.0) 14.0) (v x axle 0.0) 2.0 rust
+        tube b (v -12.0 axle 0.0) (v 12.0 axle 0.0) 2.4 8 darkSteel
+        b.Box(v 0.0 (axle + 36.0) 0.0, v 2.2 2.2 2.2, ember)
+        // Streben nach hinten zum Maschinenhaus, mit Querriegeln.
+        for x in [ -14.0; 14.0 ] do beam b (v x axle -4.0) (v (x * 2.4) 2.0 -150.0) 4.2 rust
+        for t in [ 0.25; 0.5; 0.75 ] do
+            let at x = Vec3.lerp (v x axle -4.0) (v (x * 2.4) 2.0 -150.0) t
+            beam b (at -14.0) (at 14.0) 1.6 rust
+            beam b (at 14.0) (Vec3.lerp (v -14.0 axle -4.0) (v -33.6 2.0 -150.0) (t - 0.25)) 1.0 steel
+        // Maschinenhaus mit Fensterband, die Seile laufen von den Scheiben schräg hinein.
+        b.Box(v 0.0 17.0 -128.0, v 40.0 16.0 24.0, ivory)
+        b.Box(v 0.0 35.0 -128.0, v 43.0 2.0 27.0, darkSteel)
+        // Fensterband: fast alles dunkel, wenige Scheiben brennen noch, zwei sind eingeschlagen.
+        let pane = MeshColor.rgb 0.04 0.05 0.06
+        for k in 0 .. 15 do
+            if k <> 5 && k <> 11 then b.Box(v (-30.0 + float k * 4.0) 22.0 -103.7, v 1.7 3.2 0.3, (if k % 6 = 2 then lamp else pane))
+        for sx in [ -1.0; 1.0 ] do
+            for k in 0 .. 7 do b.Box(v (sx * 40.2) 22.0 (-142.0 + float k * 4.0), v 0.3 3.2 1.7, (if k = 3 && sx > 0.0 then lamp else pane))
+        // Leuchtschrift »0« auf dem Dach, nur noch zur Hälfte bestromt.
+        let neon = MeshColor.glow 1.0 0.3 0.1 0.85
+        for x in [ -12.0; 12.0 ] do beam b (v x 37.0 -112.0) (v x 44.0 -112.0) 1.0 steel
+        b.Box(v 0.0 58.0 -112.0, v 16.0 15.0 0.8, darkSteel)
+        b.Box(v 0.0 73.4 -112.0, v 16.4 0.5 1.0, ice)
+        for z in [ -113.0; -111.0 ] do
+            for x, y, hx, hy, lit in [ 0.0, 69.0, 7.0, 1.1, true; 0.0, 47.0, 7.0, 1.1, false
+                                       -8.0, 63.5, 1.1, 5.0, true; -8.0, 52.5, 1.1, 5.0, false
+                                       8.0, 63.5, 1.1, 5.0, true; 8.0, 52.5, 1.1, 5.0, true ] do
+                b.Box(v x y z, v hx hy 0.25, (if lit then neon else rust))
+        // Das Steuerbordseil ist gerissen: der Rest hängt in Schlaufen herab.
+        beam b (v -8.0 (axle + 28.0) -10.0) (v -8.0 34.0 -118.0) 0.5 darkSteel
+        let snap = Vec3.lerp (v 8.0 (axle + 28.0) -10.0) (v 8.0 34.0 -118.0) 0.34
+        beam b (v 8.0 (axle + 28.0) -10.0) snap 0.5 darkSteel
+        let hang = [| snap; snap + v 3.0 -40.0 4.0; snap + v -2.0 -80.0 -6.0; snap + v 4.0 -112.0 2.0 |]
+        for i in 0 .. 2 do beam b hang.[i] hang.[i + 1] 0.5 darkSteel
+        // Schrägband zur Kohlenwäsche auf Stützen.
+        beam b (v 30.0 70.0 20.0) (v 44.0 62.0 48.0) 5.0 rust
+        b.Box(v 44.0 44.0 44.0, v 15.0 20.0 13.0, rust)
+        b.Box(v 44.0 66.0 44.0, v 17.0 2.0 15.0, darkSteel)
+        b.Box(v 59.2 50.0 44.0, v 0.3 2.5 9.0, lamp)
+        for x in [ 32.0; 56.0 ] do
+            for z in [ 34.0; 54.0 ] do beam b (v x 0.0 z) (v x 24.0 z) 1.6 steel
+        // Flutlichtmasten an den Deckecken.
+        for x, z in [ -58.0, -160.0; 58.0, -160.0; -58.0, 62.0; 58.0, 62.0 ] do
+            beam b (v x 0.0 z) (v x 42.0 z) 0.9 steel
+            b.Box(v x 43.5 z, v 3.0 1.4 3.0, lamp)
+        b.Build()
+
+    /// Schürflager über einem Erznest: Arbeitsdeck mit Erzbunker, Förderband, Kran und Mannschaftsmodul.
+    /// Das geförderte Kryo-Erz leuchtet im Bunker, in den Mulden und auf dem Band.
+    let private oreCamp () =
+        let b = MeshBuilder()
+        let ore = MeshColor.glow 0.35 0.9 1.0 0.85
+        let oreDim = MeshColor.glow 0.16 0.5 0.62 0.55
+        // Arbeitsdeck mit Warnkante auf einem Fachwerkkiel.
+        b.Box(v 0.0 0.0 0.0, v 30.0 1.2 17.0, darkSteel)
+        b.Box(v 0.0 1.3 0.0, v 28.5 0.15 15.5, steel)
+        for z in [ -16.6; 16.6 ] do b.Box(v 0.0 1.6 z, v 30.0 0.4 0.5, paint)
+        for x in [ -29.6; 29.6 ] do b.Box(v x 1.6 0.0, v 0.5 0.4 17.0, paint)
+        for z in [ -11.0; 11.0 ] do
+            beam b (v -24.0 -9.0 z) (v 24.0 -9.0 z) 0.7 rust
+            for k in 0 .. 4 do
+                let x = -24.0 + float k * 9.6
+                beam b (v x -9.0 z) (v (x + 4.8) -1.0 z) 0.4 rust
+                beam b (v (x + 4.8) -1.0 z) (v (x + 9.6) -9.0 z) 0.4 rust
+        for x in [ -24.0; 0.0; 24.0 ] do beam b (v x -9.0 -11.0) (v x -9.0 11.0) 0.5 rust
+        // Erzbunker: Trichter auf vier Stützen, obenauf der Haufen mit Kristallspitzen.
+        let square (c: Vec3) h = [| c + v -h 0.0 -h; c + v h 0.0 -h; c + v h 0.0 h; c + v -h 0.0 h |]
+        b.Loft([| square (v -14.0 3.0 0.0) 3.0; square (v -14.0 13.0 0.0) 9.0; square (v -14.0 17.0 0.0) 9.0 |], true, true, steel)
+        for sx in [ -1.0; 1.0 ] do
+            for sz in [ -1.0; 1.0 ] do
+                beam b (v (-14.0 + sx * 8.5) 1.3 (sz * 8.5)) (v (-14.0 + sx * 8.5) 17.0 (sz * 8.5)) 0.6 rust
+        b.Box(v -14.0 17.1 0.0, v 8.6 0.3 8.6, oreDim)
+        let rng = Rng(5519)
+        for _ in 1 .. 9 do
+            let c = v (-14.0 + rng.Range(-6.0, 6.0)) 17.0 (rng.Range(-6.0, 6.0))
+            let tip = c + v (rng.Range(-1.5, 1.5)) (rng.Range(3.0, 7.5)) (rng.Range(-1.5, 1.5))
+            let r = rng.Range(1.4, 2.6)
+            let ring = Array.init 4 (fun i -> let t = tau * float i / 4.0 + 0.6 in c + v (cos t * r) 0.0 (sin t * r))
+            for i in 0 .. 3 do b.TriangleOutward(ring.[i], ring.[(i + 1) % 4], tip, c + v 0.0 1.0 0.0, ore)
+        // Erzmulden an der Deckkante, zwei gefüllt, eine leer.
+        for k in 0 .. 2 do
+            let c = v (6.0 + float k * 9.0) 3.6 -10.0
+            b.Box(c, v 3.8 2.3 4.6, rust)
+            b.Box(c + v 0.0 2.4 0.0, v 3.3 0.25 4.1, (if k = 2 then darkSteel else oreDim))
+        // Förderband vom Bunker hinaus zur Abwurfschurre, mit Erzbrocken auf dem Gurt.
+        let foot, head = v -22.0 14.0 0.0, v -64.0 27.0 0.0
+        for z in [ -2.2; 2.2 ] do beam b (foot + v 0.0 0.0 z) (head + v 0.0 0.0 z) 0.5 paint
+        beam b (foot + v 0.0 0.9 0.0) (head + v 0.0 0.9 0.0) 1.6 darkSteel
+        for k in 1 .. 5 do b.Box(Vec3.lerp foot head (float k / 6.0) + v 0.0 2.1 0.0, v 0.9 0.5 0.9, oreDim)
+        beam b (v -29.0 1.3 0.0) (Vec3.lerp foot head 0.45) 0.6 rust
+        b.Box(head + v -1.0 -2.5 0.0, v 2.6 3.0 3.0, steel)
+        // Kran mit Ausleger, Gegengewicht und Erzkübel am Seil.
+        tube b (v 18.0 1.3 8.0) (v 18.0 38.0 8.0) 1.3 8 paint
+        tube b (v 18.0 38.0 8.0) (v 18.0 46.0 8.0) 0.6 6 steel
+        beam b (v 6.0 37.0 8.0) (v 52.0 40.0 8.0) 1.0 paint
+        beam b (v 18.0 46.0 8.0) (v 52.0 40.0 8.0) 0.3 steel
+        beam b (v 18.0 46.0 8.0) (v 6.0 37.0 8.0) 0.3 steel
+        b.Box(v 7.0 35.0 8.0, v 3.0 2.4 2.4, darkSteel)
+        beam b (v 46.0 39.5 8.0) (v 46.0 20.0 8.0) 0.15 darkSteel
+        b.Box(v 46.0 18.5 8.0, v 2.2 1.5 2.2, rust)
+        b.Box(v 46.0 20.1 8.0, v 1.8 0.2 1.8, oreDim)
+        // Mannschaftsmodul mit Fensterband und Antenne, daneben der Tank.
+        b.Box(v 4.0 5.3 9.0, v 8.0 4.0 5.0, ivory)
+        b.Box(v 4.0 9.6 9.0, v 8.4 0.3 5.4, darkSteel)
+        for k in 0 .. 3 do b.Box(v (-1.4 + float k * 3.6) 6.2 3.95, v 1.1 0.8 0.1, lamp)
+        tube b (v 4.0 9.9 9.0) (v 4.0 19.0 9.0) 0.25 5 steel
+        tube b (v -3.5 4.3 -12.5) (v 1.5 4.3 -12.5) 2.8 10 ivory
+        // Flutlichtmasten an den Ecken und ein Arbeitslicht am Kielspier, das ins Nest zeigt.
+        for x, z in [ -28.0, -15.0; 28.0, -15.0; -28.0, 15.0; 28.0, 15.0 ] do
+            beam b (v x 1.3 z) (v x 22.0 z) 0.45 steel
+            b.Box(v x 22.8 z, v 1.6 0.8 1.6, lamp)
+        tube b (v 0.0 -9.0 0.0) (v 0.0 -30.0 0.0) 0.9 6 steel
+        b.Box(v 0.0 -31.0 0.0, v 2.0 1.0 2.0, lamp)
         b.Build()
 
     let partMesh part =
         match part with
+        | SightPart.OreCamp -> oreCamp ()
+        | SightPart.RingBuoy -> ringBuoy ()
+        | SightPart.Cable -> cable ()
+        | SightPart.ShaftHead -> shaftHead ()
+        | SightPart.Planetoid -> planetoid ()
+        | SightPart.Headframe -> headframe ()
         | SightPart.Rig -> rig ()
         | SightPart.Buoy -> fst (ProceduralMeshes.approachBuoy ())
         | SightPart.Dish -> dish ()
@@ -219,10 +947,16 @@ module SectorSights =
         | SightPart.Platform -> platform ()
         | SightPart.CometCore -> cometCore ()
         | SightPart.CruiserHalf -> cruiserHalf ()
+        | SightPart.CruiserStern -> cruiserStern ()
+        | SightPart.Debris -> debris ()
+        | SightPart.Container -> container ()
         | _ -> pylon ()
 
     let parts = [| SightPart.Rig; SightPart.Buoy; SightPart.Dish; SightPart.Skeleton; SightPart.Platform
-                   SightPart.CometCore; SightPart.CruiserHalf; SightPart.Pylon |]
+                   SightPart.CometCore; SightPart.CruiserHalf; SightPart.Pylon
+                   SightPart.Planetoid; SightPart.Headframe; SightPart.OreCamp
+                   SightPart.RingBuoy; SightPart.Cable; SightPart.ShaftHead
+                   SightPart.CruiserStern; SightPart.Debris; SightPart.Container |]
 
     // ---------------------------------------------------------------------------------
     //  Aufstellung je Sektor
@@ -241,12 +975,21 @@ module SectorSights =
 
     let private one part = [| part, Vec3.zero, Quat.identity, 1.0 |]
 
-    let private drillRig name position heading =
+    /// Bohrturm; ein stillgelegter (Name enthält »stillgelegt«) hat keine Fackel und kein Flutlicht mehr.
+    let private drillRig (name: string) position heading =
+        let active = not (name.Contains "stillgelegt")
         sight name position heading (one SightPart.Rig)
-            [| beacon (v 0.0 72.0 0.0) red 9.0 1.6 0.0
-               beacon (v 21.0 3.5 21.0) amber 5.0 0.0 0.0
-               beacon (v -21.0 3.5 -21.0) amber 5.0 0.0 0.0
-               beacon (v 34.0 26.0 0.0) white 4.0 2.4 0.3 |] 90.0
+            [| yield beacon (v 0.0 72.0 0.0) red 9.0 1.6 0.0
+               yield beacon (v 21.0 3.5 21.0) amber 5.0 0.0 0.0
+               yield beacon (v -21.0 3.5 -21.0) amber 5.0 0.0 0.0
+               yield beacon (v 34.0 26.0 0.0) white 4.0 2.4 0.3
+               if active then
+                   // Fackel: zwei unruhig flackernde Flammenzungen an der Spitze des Auslegers.
+                   yield beacon (v -32.0 17.5 29.0) orange 22.0 0.31 0.0
+                   yield beacon (v -32.5 19.5 29.5) (v 1.0 0.75 0.3) 11.0 0.23 0.4
+                   for sx, sz, h in [ 1.0, 1.0, 22.0; -1.0, -1.0, 22.0; 1.0, -1.0, 44.0; -1.0, 1.0, 44.0 ] do
+                       let inset = 8.0 - 5.0 * h / 65.0
+                       yield beacon (v (sx * (inset + 1.0)) (10.0 + h) (sz * (inset + 1.0))) white 4.5 0.0 0.0 |] 90.0
 
     /// Die zwölf Stimmen: Notbojen im Ring, die Lichter laufen reihum.
     let private buoyRing name position color =
@@ -259,17 +1002,57 @@ module SectorSights =
             beacon (v (cos a * 110.0) (sin (a * 3.0) * 9.0 + 7.5) (sin a * 110.0)) color 6.0 3.0 (float i / float n))
         sight name position 0.0 parts beacons 125.0
 
+    /// Bojenkreis in Endgröße: zwölf Markierungsbojen, verbunden durch eine Sperrkette mit Lauflicht.
+    /// `shaft`: in der Mitte steht der Schachtkopf.
+    let private markerRing name position color shaft =
+        let n = 12
+        let radius = 110.0
+        let at i =
+            let a = tau * float i / float n
+            v (cos a * radius) (sin (a * 3.0) * 9.0) (sin a * radius)
+        let parts =
+            [| for i in 0 .. n - 1 do
+                   yield SightPart.RingBuoy, at i, yaw (tau * float i / float n), 1.0
+                   let p, q = at i + v 0.0 0.6 0.0, at (i + 1) + v 0.0 0.6 0.0
+                   yield SightPart.Cable, p, Quat.lookRotation (q - p) Vec3.up, Vec3.distance p q / CableLength
+               if shaft then yield SightPart.ShaftHead, Vec3.zero, Quat.identity, 1.0 |]
+        let beacons =
+            [| for i in 0 .. n - 1 do
+                   // Laterne im Käfig, daneben drei Lauflichter auf der Kette; das Licht läuft reihum.
+                   yield beacon (at i + v 0.0 12.1 0.0) color 7.0 4.0 (1.0 - float i / float n)
+                   for k in 1 .. 3 do
+                       let t = float k / 4.0
+                       let p = Vec3.lerp (at i) (at (i + 1)) t + v 0.0 (0.6 - 18.0 * t * (1.0 - t)) 0.0
+                       yield beacon p color 2.6 4.0 (1.0 - (float i + t) / float n)
+               if shaft then
+                   yield beacon (v 0.0 -4.0 0.0) orange 34.0 5.0 0.0
+                   for k in 0 .. 3 do
+                       let a = tau * float k / 4.0 + 0.4
+                       yield beacon (v (cos a * 23.0) 16.8 (sin a * 23.0)) amber 5.0 0.0 0.0
+                   yield beacon (v 0.0 13.5 -23.0) red 9.0 2.0 0.0 |]
+        sight name position 0.0 parts beacons 125.0
+
     let private dishArray name position heading =
         let parts = [| for x in -1 .. 1 do for z in -1 .. 1 do yield SightPart.Dish, v (float x * 55.0) 0.0 (float z * 55.0), yaw (float (x * 3 + z) * 0.7), 1.0 |]
         let beacons = [| for x in -1 .. 1 do for z in -1 .. 1 do yield beacon (v (float x * 55.0) 14.0 (float z * 55.0)) cyan 5.0 2.2 (float ((x + 1) * 3 + z + 1) * 0.07) |]
         sight name position heading parts beacons 100.0
 
-    let private hullSkeleton name position heading =
+    /// Rumpfgerippe; `working`: an der Helling wird noch geschweißt, sonst flackert nur ein sterbendes Gerüstlicht.
+    let private hullSkeleton name position heading working =
         sight name position heading (one SightPart.Skeleton)
-            [| beacon (v 0.0 -11.5 -66.0) amber 6.0 0.0 0.0
-               beacon (v -31.0 27.5 -55.0) red 6.0 1.4 0.0
-               beacon (v 31.0 27.5 -55.0) red 6.0 1.4 0.5
-               beacon (v 0.0 -12.0 66.0) white 5.0 0.0 0.0 |] 95.0
+            [| yield beacon (v 0.0 10.0 -72.0) amber 6.0 0.0 0.0
+               yield beacon (v -31.0 28.0 -55.0) red 6.0 1.4 0.0
+               yield beacon (v 31.0 28.0 -55.0) red 6.0 1.4 0.5
+               yield beacon (v 0.0 -12.0 62.0) white 5.0 0.0 0.0
+               yield beacon (v -27.0 12.8 -32.0) amber 4.0 0.0 0.0
+               if working then
+                   yield beacon (v -27.0 12.8 8.0) amber 4.0 0.0 0.0
+                   // Schweißpunkte an halbfertigen Spanten: grellblaues Flackern.
+                   yield beacon (v -14.0 -14.0 5.0) (v 0.7 0.85 1.0) 7.0 0.17 0.0
+                   yield beacon (v 15.0 -9.0 -25.0) (v 0.7 0.85 1.0) 6.0 0.23 0.5
+                   yield beacon (v 8.0 2.0 -55.0) amber 5.0 0.0 0.0
+               else
+                   yield beacon (v -27.0 12.8 8.0) white 5.0 0.13 0.3 |] 95.0
 
     let private gunPlatform name position heading =
         sight name position heading (one SightPart.Platform)
@@ -287,15 +1070,147 @@ module SectorSights =
     let private cruiserWreck name position heading =
         sight name position heading
             [| SightPart.CruiserHalf, v -40.0 0.0 -110.0, Quat.fromAxisAngle Vec3.unitZ 0.35, 1.0
-               SightPart.CruiserHalf, v 30.0 18.0 120.0, yaw Math.PI * Quat.fromAxisAngle Vec3.unitZ -0.6, 1.0 |]
+               SightPart.CruiserStern, v 30.0 18.0 120.0, yaw Math.PI * Quat.fromAxisAngle Vec3.unitZ -0.6, 1.0 |]
             [| beacon (v -40.0 0.0 0.0) orange 14.0 0.37 0.0
                beacon (v 30.0 18.0 10.0) orange 12.0 0.53 0.4
                beacon (v -60.0 -2.0 -80.0) orange 6.0 0.29 0.2 |] 150.0
 
-    /// Masten in einer Reihe entlang der lokalen Z-Achse.
-    let private mastLine name position heading count spacing color period =
-        let parts = Array.init count (fun i -> SightPart.Pylon, v 0.0 (float (i % 2) * 6.0) ((float i - float (count - 1) / 2.0) * spacing), Quat.identity, 1.0)
-        let beacons = Array.init count (fun i -> beacon (v 0.0 (float (i % 2) * 6.0 + 24.0) ((float i - float (count - 1) / 2.0) * spacing)) color 6.0 period (if i % 2 = 0 then 0.0 else 0.5))
+    /// Ein Komet im Großformat: Kern und Schweif sind quer durch den Sektor zu sehen.
+    let private bigComet name position (sunDir: Vec3) =
+        { Name = name; Position = position; Rotation = Quat.identity
+          Parts = [| SightPart.CometCore, Vec3.zero, yaw 1.1, 3.0 |]
+          Beacons = [| beacon Vec3.zero (v 0.55 0.8 1.0) 210.0 0.0 0.0 |]
+          Radius = 180.0
+          Tail = Some (Vec3.normalize (sunDir * -1.0), 1700.0) }
+
+    /// Förderturm »Zeche Null« (eigenes Modell), mit Positionslichtern bis über die Seilscheiben.
+    let private headframeSight name position heading =
+        sight name position heading (one SightPart.Headframe)
+            [| beacon (v 0.0 346.0 0.0) red 26.0 2.2 0.0
+               beacon (v 0.0 266.0 0.0) red 14.0 2.2 0.5
+               beacon (v 0.0 130.0 40.0) red 10.0 2.2 0.25
+               beacon (v -58.0 45.0 -160.0) amber 13.0 0.0 0.0
+               beacon (v 58.0 45.0 -160.0) amber 13.0 0.0 0.0
+               beacon (v -58.0 45.0 62.0) amber 13.0 0.0 0.0
+               beacon (v 58.0 45.0 62.0) amber 13.0 0.0 0.0
+               beacon (v -22.0 22.0 -100.0) amber 9.0 0.0 0.0
+               // Die halbe Leuchtschrift »0« auf dem Dach stottert.
+               beacon (v 4.0 64.0 -108.0) orange 30.0 0.27 0.0
+               beacon (v 0.0 64.0 -116.0) orange 22.0 0.19 0.5 |] 380.0
+
+    /// Die Dicke Berta als Bauwerk: das Modell des Brockens und das Arbeitslicht an der Abbauwand.
+    let private bertaSight name =
+        let quarry = Vec3.normalize (v 340.0 96.0 -120.0)
+        let side = Vec3.normalize (Vec3.cross quarry Vec3.up)
+        let up = Vec3.cross side quarry
+        let face = quarry * (SectorFields.BertaRadius * 0.80)
+        { Name = name; Position = SectorFields.dickeBerta; Rotation = Quat.identity
+          Parts = one SightPart.Planetoid
+          Beacons =
+            [| for x, y in [ -62.0, 40.0; 58.0, 34.0; -50.0, -52.0; 52.0, -48.0; 0.0, 66.0 ] do
+                   yield beacon (face + side * x + up * y + quarry * 30.0) amber 12.0 0.0 0.0
+               yield beacon (face + side * -40.0 + up * 10.0 + quarry * 162.0) red 9.0 1.8 0.0 |]
+          Radius = SectorFields.BertaRadius + 40.0; Tail = None }
+
+    /// Schürflager über einem Erznest (Modell im Maßstab 1,6): Flutlicht an den Ecken, der Erzhaufen glimmt.
+    let private oreCampSight name (nest: OreNest) heading =
+        let k = 1.6
+        { Name = name; Position = nest.Center + v 0.0 (nest.Spread * 1.1 + 75.0) 0.0; Rotation = yaw heading
+          Parts = [| SightPart.OreCamp, Vec3.zero, Quat.identity, k |]
+          Beacons =
+            [| for x, z in [ -28.0, -15.0; 28.0, -15.0; -28.0, 15.0; 28.0, 15.0 ] do
+                   yield beacon (v x 24.0 z * k) amber 9.0 0.0 0.0
+               yield beacon (v -14.0 22.0 0.0 * k) cyan 24.0 0.0 0.0
+               yield beacon (v 46.0 21.0 8.0 * k) cyan 7.0 0.0 0.0
+               yield beacon (v 0.0 -32.0 0.0 * k) white 12.0 0.0 0.0
+               yield beacon (v 18.0 47.0 8.0 * k) red 8.0 1.9 0.0
+               yield beacon (v -64.0 28.0 0.0 * k) red 6.0 1.9 0.5 |]
+          Radius = 115.0; Tail = None }
+
+    /// Der zerbrochene Kreuzer des Schiffsfriedhofs: Bug- und Heckhälfte mit Glut an den Bruchstellen, dazwischen
+    /// ein Trümmerstrom aus Rumpfplatten und Trägern, dazu ein Spantengerippe, ein Plattformrest und verlorene Container.
+    let private graveyard name position =
+        let bow = v -90.0 0.0 -260.0, Quat.fromAxisAngle Vec3.unitZ 0.35, 2.2
+        let stern = v 70.0 40.0 280.0, yaw Math.PI * Quat.fromAxisAngle Vec3.unitZ -0.6, 2.2
+        let on (p: Vec3, q: Quat, k: float) (local: Vec3) = p + Quat.rotateVec3 q (local * k)
+        let part kind (p: Vec3, q: Quat, k: float) = kind, p, q, k
+        let rng = Rng(5150)
+        let tumble () =
+            let axis = v (rng.Range(-1.0, 1.0)) (rng.Range(-1.0, 1.0)) (rng.Range(-1.0, 1.0)) + v 0.0 0.05 0.0
+            Quat.fromAxisAngle (Vec3.normalize axis) (rng.Range(0.0, tau))
+        let gapA, gapB = on bow (v 0.0 0.0 112.0), on stern (v 0.0 0.0 112.0)
+        // Trümmerstrom: dicht zwischen den Bruchstellen, nach außen hin dünner.
+        let debris =
+            Array.init 24 (fun _ ->
+                let t = rng.Range(-0.6, 1.6)
+                let spread = 25.0 + 120.0 * abs (t - 0.5)
+                let off = v (rng.Range(-1.0, 1.0)) (rng.Range(-0.7, 0.7)) (rng.Range(-1.0, 1.0)) * spread
+                Vec3.lerp gapA gapB t + off, tumble (), rng.Range(1.4, 3.6))
+        let crates =
+            Array.init 7 (fun _ ->
+                v -230.0 -80.0 150.0 + v (rng.Range(-70.0, 70.0)) (rng.Range(-30.0, 30.0)) (rng.Range(-70.0, 70.0)), tumble (), rng.Range(1.5, 2.1))
+        sight name position 0.0
+            [| yield part SightPart.CruiserHalf bow
+               yield part SightPart.CruiserStern stern
+               yield SightPart.Skeleton, v 260.0 -90.0 -60.0, yaw 1.1 * Quat.fromAxisAngle Vec3.unitZ 0.5, 1.5
+               yield SightPart.Platform, v -200.0 130.0 -20.0, Quat.fromAxisAngle Vec3.unitZ 1.9, 1.5
+               for d in debris do yield part SightPart.Debris d
+               for c in crates do yield part SightPart.Container c |]
+            [| // Glut an beiden Bruchstellen, unruhig flackernd.
+               yield beacon (on bow (v 0.0 0.0 108.0)) orange 30.0 0.37 0.0
+               yield beacon (on bow (v 9.0 5.0 110.0)) orange 16.0 0.23 0.6
+               yield beacon (on stern (v 0.0 0.0 108.0)) orange 26.0 0.53 0.4
+               yield beacon (on stern (v -8.0 -4.0 110.0)) orange 14.0 0.29 0.2
+               // Notlicht hinter der Brücke, Restglut in der oberen Düse, die Brandlöcher.
+               yield beacon (on bow (v -3.0 21.6 34.0)) red 9.0 0.41 0.1
+               yield beacon (on stern (v 0.0 5.0 -18.0)) orange 16.0 0.0 0.0
+               for z in [ 30.0; 75.0 ] do yield beacon (on bow (v -22.5 -2.0 z)) orange 9.0 0.31 (z / 100.0)
+               // Glimmende Trümmer und der Peilsender der Fracht.
+               for k in 0 .. 5 do
+                   let p, q, sc = debris.[k]
+                   yield beacon (p + Quat.rotateVec3 q (v 5.6 4.1 -0.5 * sc)) orange 5.0 (0.19 + 0.04 * float k) (float k * 0.17)
+               let p, q, sc = crates.[0]
+               yield beacon (p + Quat.rotateVec3 q (v 0.0 8.6 0.0 * sc)) amber 7.0 3.0 0.0
+               // Kurzschluss im Gerippe und ein letztes Positionslicht.
+               yield beacon (v 260.0 -90.0 -60.0) white 9.0 0.13 0.0
+               yield beacon (v -200.0 150.0 -20.0) red 10.0 2.6 0.0 |] 520.0
+
+    /// Tonnenstrich: Bojen in festen Abständen entlang eines Wegs. Das Lauflicht läuft zum Ziel,
+    /// und im Vorbeiflug liest man an den Bojen Tempo und Strecke ab. `offset` hält den Strich
+    /// neben den Flugbahnen des Linienverkehrs.
+    let private buoyLane name (start: Vec3) (target: Vec3) (offset: Vec3) spacing color =
+        let reach = target - start
+        let length = Vec3.length reach
+        let dir = reach * (1.0 / length)
+        let first, last = 520.0, length - 320.0
+        let n = max 2 (int ((last - first) / spacing) + 1)
+        let local i = dir * ((last - first) * (float i / float (n - 1) - 0.5))
+        { Name = name; Position = start + dir * ((first + last) * 0.5) + offset; Rotation = Quat.identity
+          Parts = Array.init n (fun i -> SightPart.Buoy, local i, Quat.identity, 4.0)
+          Beacons = Array.init n (fun i -> beacon (local i + v 0.0 6.0 0.0) color 6.0 2.4 (1.0 - float i / float n))
+          Radius = (last - first) * 0.5 + 30.0; Tail = None }
+
+    /// Masten in einer Reihe entlang der lokalen Z-Achse: Toppfeuer im Wechseltakt, zwei Grubenlaternen
+    /// an jeder Rahe. `strung`: zwischen den Masten hängt eine Signalleine, auf der ein Lauflicht wandert.
+    let private mastLine name position heading count spacing color period strung =
+        let at i = v 0.0 (float (i % 2) * 6.0) ((float i - float (count - 1) / 2.0) * spacing)
+        let line i = at i + v 0.0 17.0 0.0
+        let parts =
+            [| for i in 0 .. count - 1 do
+                   yield SightPart.Pylon, at i, Quat.identity, 1.0
+                   if strung && i < count - 1 then
+                       let p, q = line i, line (i + 1)
+                       yield SightPart.Cable, p, Quat.lookRotation (q - p) Vec3.up, Vec3.distance p q / CableLength |]
+        let beacons =
+            [| for i in 0 .. count - 1 do
+                   yield beacon (at i + v 0.0 23.6 0.0) color 6.0 period (if i % 2 = 0 then 0.0 else 0.5)
+                   for side in [ -1.0; 1.0 ] do yield beacon (at i + v (side * 9.0) 11.2 0.0) amber 3.2 0.0 0.0
+                   if strung && i < count - 1 then
+                       let sag = 4.5 * Vec3.distance (line i) (line (i + 1)) / CableLength
+                       for k in 1 .. 3 do
+                           let t = float k / 4.0
+                           let p = Vec3.lerp (line i) (line (i + 1)) t + v 0.0 (-4.0 * sag * t * (1.0 - t)) 0.0
+                           yield beacon p color 2.4 3.2 (1.0 - (float i + t) / float count) |]
         sight name position heading parts beacons (spacing * float count / 2.0)
 
     let private sights =
@@ -304,31 +1219,55 @@ module SectorSights =
             let at k = spots.[min k (spots.Length - 1)]
             match sector.Id with
             | "outer-belt" ->
-                [| drillRig "Stillgelegter Bohrturm K-3" (at 0) 0.4
-                   drillRig "Bohrturm K-7" (at 1) 2.1 |]
+                [| drillRig "Bohrturm »Alte Hoffnung« · stillgelegt" (at 0) 0.4
+                   drillRig "Bohrturm »Neues Glück«" (at 1) 2.1
+                   markerRing "Bojenkreis »Sohle Dreizehn«" (at 2) amber true
+                   mastLine "Signalmasten »Letzte Schicht«" (at 3) 0.3 7 90.0 orange 1.6 true
+                   hullSkeleton "Erzleichter-Gerippe »Kumpel Anton«" (at 4) -0.7 false
+                   // Außenring: Großobjekte, die über fünf Kilometer lesbar bleiben.
+                   drillRig "Bohrturm »Bertas Zahn«" (at 5) 1.3
+                   bertaSight "Brocken »Dicke Berta«"
+                   graveyard "Schiffsfriedhof »Stille Schicht«" (at 6)
+                   bigComet "Komet »Grubenlampe«" (at 7) sector.Atmosphere.SunDir
+                   headframeSight "Förderturm »Zeche Null« · seit der Gründerzeit kalt" (at 8) 0.9
+                   markerRing "Warnbojen »Stummer Hund«" (at 9 + v 0.0 700.0 0.0) red false
+                   // Tonnenstriche vom Depot zu Toren und Nestern, neben den Bahnen des Linienverkehrs.
+                   let port = sector.Outpost.Position
+                   let nests = (SectorFields.planFor i).Nests
+                   buoyLane "Tonnenstrich Helios-IV" port sector.Gates.[0].Position (v 0.0 -90.0 0.0) 350.0 cyan
+                   buoyLane "Tonnenstrich Drift-9" port sector.Gates.[1].Position (v 0.0 -90.0 0.0) 350.0 cyan
+                   buoyLane "Tonnenstrich Kestrel-Ader" port nests.[0].Center (v 0.0 110.0 0.0) 350.0 amber
+                   buoyLane "Tonnenstrich Haldenkamm" port nests.[1].Center (v 0.0 110.0 0.0) 350.0 amber
+                   buoyLane "Tonnenstrich Firstenstock" port nests.[2].Center (v 110.0 0.0 0.0) 350.0 amber
+                   buoyLane "Tonnenstrich Dicke Berta" port nests.[3].Center (v 0.0 110.0 0.0) 500.0 amber
+                   // Über jedem Erznest steht ein Schürflager.
+                   oreCampSight "Schürflager Kestrel-Ader" nests.[0] 0.6
+                   oreCampSight "Schürflager Haldenkamm" nests.[1] 2.4
+                   oreCampSight "Schürflager Firstenstock" nests.[2] -1.1
+                   oreCampSight "Schürflager Bertas Schürze" nests.[3] 3.6 |]
             | "slag-refinery" ->
-                [| mastLine "Schlackemasten" (v -513.0 -20.0 68.0) -0.67 6 95.0 orange 2.0
-                   drillRig "Schlackebohrer" (at 1) 1.2 |]
+                [| mastLine "Schlackemasten »Malochergasse«" (v -513.0 -20.0 68.0) -0.67 6 95.0 orange 2.0 false
+                   drillRig "Schlackebohrer »Glück auf«" (at 1) 1.2 |]
             | "frontier-drift" ->
                 [| buoyRing "Die zwölf Stimmen" (at 0) red
-                   drillRig "Schürferplattform Drift-9" (at 1) 3.0 |]
+                   drillRig "Schürferplattform »Eselsbrücke«" (at 1) 3.0 |]
             | "kepler-yard" ->
-                [| hullSkeleton "Kiellegung 0412" (at 0) 0.9
-                   hullSkeleton "Rumpf »Jahrnull«" (at 1) -0.5 |]
+                [| hullSkeleton "Kiellegung 0412 · seit elftausend Tagen im Bau" (at 0) 0.9 true
+                   hullSkeleton "Rumpf »Jahrnull«" (at 1) -0.5 true |]
             | "aether-relay" ->
                 [| dishArray "Horchgitter Band 7" (at 0) 0.3
-                   buoyRing "Sperrbojen" (at 1) cyan |]
+                   buoyRing "Sperrbojen »Bermudadreieck«" (at 1) cyan |]
             | "morgenlicht-bastion" ->
-                [| gunPlatform "Abwehrplattform West" (at 0) 0.8
-                   gunPlatform "Abwehrplattform Nord" (at 1) -2.4 |]
+                [| gunPlatform "Abwehrplattform »Herrgottsfrühe«" (at 0) 0.8
+                   gunPlatform "Abwehrplattform »Herrschaftszeiten«" (at 1) -2.4 |]
             | "kaltstrom" ->
-                [| comet "Komet Raureif" (at 0) sector.Atmosphere.SunDir |]
+                [| comet "Komet »Kugel Vanille«" (at 0) sector.Atmosphere.SunDir |]
             | "wracksaum" ->
                 [| cruiserWreck "Wrack der »Langen Leine«" (at 0) 0.6
-                   drillRig "Bergungsbohrer" (at 1) -1.0 |]
+                   drillRig "Bergungsbohrer »Export«" (at 1) -1.0 |]
             | _ ->
-                [| mastLine "Zollbaken West" (at 0) 0.5 8 70.0 amber 1.1
-                   mastLine "Zollbaken Süd" (at 1) -0.9 8 70.0 amber 1.1 |])
+                [| mastLine "Zollbaken »Sparrenburg«" (at 0) 0.5 8 70.0 amber 1.1 false
+                   mastLine "Zollbaken »Teuto«" (at 1) -0.9 8 70.0 amber 1.1 false |])
 
     let forSector (index: int) = sights.[max 0 (min (sights.Length - 1) index)]
 
@@ -420,11 +1359,14 @@ module SectorSights =
           Halo: InstanceBatch
           mutable MinerSector: int
           mutable Miners: Miner[]
-          mutable NextScan: float }
+          mutable NextScan: float
+          Arc: InstanceBatch
+          /// Große Brocken im Totfeld (Ort, Radius), zwischen denen Entladungen springen.
+          mutable DeadGiants: (Vec3 * float)[] }
 
     let create (renderer: Renderer) =
         let batch mesh count blend = Renderer.createBatch renderer (Renderer.createMesh renderer mesh) count blend
-        let partBatches = parts |> Array.map (fun p -> batch (partMesh p) 16 Opaque)
+        let partBatches = parts |> Array.map (fun p -> batch (partMesh p) 96 Opaque)
         for b in partBatches do
             b.Shininess <- 48.0
             b.Specular <- 0.35
@@ -435,10 +1377,15 @@ module SectorSights =
         { Parts = partBatches
           Miner = batch (CivilTrafficMeshes.tug ()) 8 Opaque
           Beam = batch beamMesh 8 Additive
-          Halo = batch (ProceduralMeshes.glowSprite 12 3) 128 Additive
+          Halo = batch (ProceduralMeshes.glowSprite 12 3) 768 Additive
           MinerSector = -1
           Miners = Array.empty
-          NextScan = 0.0 }
+          NextScan = 0.0
+          Arc =
+            (let b = MeshBuilder()
+             b.Box(v 0.0 0.0 -0.5, v 0.5 0.5 0.5, MeshColor.glow 1.0 1.0 1.0 1.0)
+             batch (b.Build()) 64 Additive)
+          DeadGiants = Array.empty }
 
     /// Deckende Bauwerke und Schürfer; vor den additiven Effekten aufrufen.
     let drawOpaque renderer (models: Models) sector (field: AsteroidField) frustum time =
@@ -463,6 +1410,17 @@ module SectorSights =
         if time >= models.NextScan then
             updateMiners models.Miners sector field
             models.NextScan <- time + 1.0
+            // Die Riesen im Totfeld werden mit dem Schürfer-Takt neu gesucht, falls einer zerschossen wurde.
+            models.DeadGiants <-
+                if sector <> 0 then Array.empty
+                else
+                    let dead = (SectorFields.planFor sector).Hotspots.[9]
+                    let d = field.Data
+                    [| for i in 0 .. field.Count - 1 do
+                           let o = i * AsteroidField.Stride
+                           let p = v (float d.[o]) (float d.[o + 1]) (float d.[o + 2])
+                           let r = float d.[o + 6]
+                           if r >= 40.0 && field.Ore.[i] = 0uy && Vec3.distance p dead < 1400.0 then yield p, r |]
         for m in models.Miners do
             if m.Busy then
                 let bob = v 0.0 (sin (time * 0.6 + float m.Slot) * 0.8) 0.0
@@ -473,32 +1431,229 @@ module SectorSights =
         for b in models.Parts do if b.Count > 0 then Renderer.draw renderer b
         if models.Miner.Count > 0 then Renderer.draw renderer models.Miner
 
+    /// Streuwert 0..1 aus einer Zahl, für feste Positionen ohne Zufallsgenerator.
+    let private hash (n: float) =
+        let s = sin (n * 127.1) * 43758.5453
+        s - floor s
+
+    /// Glitzernde Eis- und Erzsplitter in einer Wolke um `centre`; jeder Splitter blitzt in seinem eigenen Takt auf.
+    let private glints (models: Models) (centre: Vec3) (extent: Vec3) count seed time (cameraRotation: Quat) (viewer: Vec3) =
+        for k in 0 .. count - 1 do
+            let f = seed + float k
+            let twinkle = Math.Pow(max 0.0 (sin (time * (0.7 + hash (f + 0.5)) + f * 3.0)), 8.0)
+            if twinkle > 0.02 then
+                let p = centre + v ((hash (f + 0.1) - 0.5) * 2.0 * extent.X) ((hash (f + 0.2) - 0.5) * 2.0 * extent.Y) ((hash (f + 0.3) - 0.5) * 2.0 * extent.Z)
+                // Wie die Feuer wachsen die Splitter mit der Distanz, bleiben aber feine Punkte.
+                let size = max 3.5 (min (Vec3.distance p viewer) 6000.0 * 0.0045)
+                InstanceBatch.push models.Halo p cameraRotation (v size size size) (0.55 * twinkle) (0.9 * twinkle) (1.0 * twinkle) 1.0
+
+    /// Das Wanderfeld zieht eine Staubfahne auf seiner Bahn hinter sich her, liegt in einem kalten Schein und glitzert.
+    let pushDrift (models: Models) (orbit: DriftOrbit) (centre: Vec3) time (cameraRotation: Quat) (viewer: Vec3) =
+        let angle = DriftStream.angleOf orbit centre
+        let off = centre - DriftStream.point orbit angle
+        InstanceBatch.push models.Halo centre cameraRotation (v 640.0 640.0 640.0) 0.03 0.055 0.07 1.0
+        for k in 1 .. 14 do
+            let t = float k / 14.0
+            let p = DriftStream.point orbit (angle - t * 0.5) + off * (1.0 - t)
+            let size = 210.0 + 250.0 * t
+            let fade = 0.11 * Math.Pow(1.0 - t, 1.2) + 0.004
+            InstanceBatch.push models.Halo p cameraRotation (v size size size) (0.55 * fade) (0.8 * fade) (1.0 * fade) 1.0
+        let r = orbit.Tube * 0.8
+        glints models centre (v r r r) 14 300.0 time cameraRotation viewer
+
+    /// Totfeld »Stummer Hund«: trüber Staub und statische Entladungen, die zwischen den Riesen überspringen.
+    /// Aus der Ferne sieht man es wetterleuchten.
+    let private pushDeadField (models: Models) time (lights: Lights) (cameraRotation: Quat) (viewer: Vec3) =
+        let dead = (SectorFields.planFor 0).Hotspots.[9]
+        for k in 0 .. 6 do
+            let f = 500.0 + float k
+            let p = dead + v ((hash (f + 0.1) - 0.5) * 900.0) ((hash (f + 0.2) - 0.5) * 420.0) ((hash (f + 0.3) - 0.5) * 900.0)
+            let size = 420.0 + 260.0 * hash (f + 0.4)
+            InstanceBatch.push models.Halo p cameraRotation (v size size size) 0.035 0.03 0.05 1.0
+        let giants = models.DeadGiants
+        if giants.Length >= 2 then
+            // Das Gewitter schwillt an und ab; zwei Kanäle schlagen unabhängig voneinander.
+            let storm = 0.5 + 0.5 * sin (time * 0.11)
+            for channel in 0 .. 1 do
+                let period = if channel = 0 then 1.9 else 2.7
+                let cycle = time / period + float channel * 0.37
+                let slot = floor cycle
+                let age = (cycle - slot) * period
+                let seed = slot * 3.1 + float channel * 71.0
+                let duration = 0.3 + 0.35 * hash (seed + 0.9)
+                if age < duration && hash (seed + 0.5) < 0.35 + 0.6 * storm then
+                    let i = int (hash (seed + 0.1) * float giants.Length) % giants.Length
+                    // Partner: der nächste Riese, damit der Funke über eine plausible Lücke springt.
+                    let pa, ra = giants.[i]
+                    let mutable best = -1
+                    let mutable bestDistance = Double.MaxValue
+                    for j in 0 .. giants.Length - 1 do
+                        if j <> i then
+                            let pb, _ = giants.[j]
+                            let dist = Vec3.distance pa pb * (0.8 + 0.4 * hash (seed + float j))
+                            if dist < bestDistance then
+                                best <- j
+                                bestDistance <- dist
+                    let pb, rb = giants.[best]
+                    let dir = Vec3.normalize (pb - pa)
+                    let a = pa + dir * (ra * 0.9)
+                    let b = pb - dir * (rb * 0.9)
+                    let side = Vec3.normalize (Vec3.cross dir (if abs dir.Y > 0.9 then Vec3.unitX else Vec3.unitY))
+                    let lift = Vec3.cross dir side
+                    let span = Vec3.distance a b
+                    let flicker = if hash (floor (time * 24.0) + seed) < 0.25 then 0.35 else 1.0
+                    let k = flicker * (1.0 - age / duration * 0.5)
+                    let jitter = floor (time * 18.0)
+                    let segments = 7
+                    let point n =
+                        if n = 0 then a elif n = segments then b
+                        else
+                            let t = float n / float segments
+                            let amp = span * 0.09 * sin (t * Math.PI)
+                            Vec3.lerp a b t + side * ((hash (jitter + seed + float n) - 0.5) * 2.0 * amp)
+                            + lift * ((hash (jitter + seed + float n + 0.5) - 0.5) * 2.0 * amp)
+                    let thick = max 2.6 (min (Vec3.distance (Vec3.lerp a b 0.5) viewer) 8000.0 * 0.0028)
+                    let bolt (p: Vec3) (q: Vec3) width =
+                        InstanceBatch.push models.Arc p (Quat.lookRotation (q - p) Vec3.up) (v width width (Vec3.distance p q)) (0.75 * k) (0.86 * k) (1.0 * k) 1.0
+                    for n in 0 .. segments - 1 do bolt (point n) (point (n + 1)) thick
+                    // Ein Seitenast zuckt aus der Mitte des Blitzes ins Leere.
+                    let fork = point 3
+                    let mutable tip = fork
+                    for n in 1 .. 3 do
+                        let f = jitter + seed + 40.0 + float n
+                        let next = tip + dir * (span * 0.06) + side * ((hash f - 0.3) * span * 0.12) + lift * ((hash (f + 0.5) - 0.5) * span * 0.12)
+                        bolt tip next (thick * 0.55)
+                        tip <- next
+                    let mid = Vec3.lerp a b 0.5
+                    InstanceBatch.push models.Halo mid cameraRotation (v (span * 1.1) (span * 1.1) (span * 1.1)) (0.16 * k) (0.2 * k) (0.32 * k) 1.0
+                    for e in [ a; b ] do
+                        InstanceBatch.push models.Halo e cameraRotation (v 70.0 70.0 70.0) (0.75 * k) (0.88 * k) (1.0 * k) 1.0
+                    if Vec3.distance mid viewer < 1800.0 then
+                        Lights.addPoint lights mid.X mid.Y mid.Z (span * 1.4) 0.6 0.75 1.0 (1.6 * k)
+
+    /// Wracks: der Notrufsender blinkt und funkt Ringe aus, an den Bruchkanten schlagen Funken,
+    /// ein Leck bläst Gas ab, und im Inneren glimmt es. `sending`: der Notruf läuft noch.
+    let pushWrecks (models: Models) (sites: WreckSite[]) (sending: WreckSite -> bool) time (lights: Lights) (cameraRotation: Quat) (viewer: Vec3) =
+        for site in sites do
+            let distance = Vec3.distance site.Position viewer
+            if distance < 2600.0 then
+                let world (local: Vec3) = site.Position + Quat.rotateVec3 site.Rotation local
+                let near = distance < 450.0
+                let seed = site.Position.X * 0.013 + site.Position.Z * 0.007
+                if sending site then
+                    let tip = world (WreckFields.signalTip site.Kind)
+                    let pulse = Math.Pow(max 0.0 (sin (time * 3.3 + seed)), 14.0) + Math.Pow(max 0.0 (sin (time * 3.3 + seed - 0.6)), 14.0)
+                    let k = 0.15 + 0.85 * min 1.0 pulse
+                    let size = max 4.0 (min distance 2600.0 * 0.009)
+                    InstanceBatch.push models.Halo tip cameraRotation (v size size size) (1.0 * k) (0.1 * k) (0.06 * k) 1.0
+                    // Funkringe: ein schwacher Schein, der vom Mast wegwächst und verblasst.
+                    let ring = (time * 0.5 + seed) - floor (time * 0.5 + seed)
+                    let r = 6.0 + 70.0 * ring
+                    let fade = 0.12 * (1.0 - ring) * (1.0 - ring)
+                    InstanceBatch.push models.Halo tip cameraRotation (v r r r) fade (0.05 * fade) (0.04 * fade) 1.0
+                    if near && pulse > 0.3 then
+                        Lights.addPoint lights tip.X tip.Y tip.Z 40.0 1.0 0.1 0.05 0.9
+                // Funkenschlag: kurze Schauer an wechselnden Bruchstellen.
+                let points = WreckFields.sparks site.Kind
+                let shot = floor (time * 2.6 + seed)
+                let phase = time * 2.6 + seed - shot
+                if hash shot < 0.45 then
+                    let at = world points.[int (hash (shot + 0.3) * float points.Length) % points.Length]
+                    let flash = (1.0 - phase) * (1.0 - phase)
+                    InstanceBatch.push models.Halo at cameraRotation (v 3.4 3.4 3.4) (0.8 * flash) (0.85 * flash) (1.0 * flash) 1.0
+                    for j in 0 .. 5 do
+                        let f = shot * 7.0 + float j
+                        let dir = Vec3.normalize (v (hash (f + 0.1) - 0.5) (hash (f + 0.2) - 0.45) (hash (f + 0.3) - 0.5))
+                        let p = at + dir * (phase * (5.0 + 6.0 * hash (f + 0.4)))
+                        let s = 0.9 * (1.0 - phase)
+                        InstanceBatch.push models.Halo p cameraRotation (v s s s) 1.0 (0.75 - 0.35 * phase) (0.3 * (1.0 - phase)) 1.0
+                    if near then Lights.addPoint lights at.X at.Y at.Z 18.0 0.8 0.85 1.0 (1.4 * flash)
+                // Gasleck: Schwaden treiben aus dem Rumpf und verwehen.
+                let leakAt, leakDir = WreckFields.leak site.Kind
+                let origin = world leakAt
+                let heading = Quat.rotateVec3 site.Rotation (Vec3.normalize leakDir)
+                for j in 0 .. 5 do
+                    let t = (time * 0.18 + float j / 6.0 + seed) - floor (time * 0.18 + float j / 6.0 + seed)
+                    let p = origin + heading * (t * 26.0) + v 0.0 (t * t * 4.0) 0.0
+                    let s = 2.0 + 11.0 * t
+                    let fade = 0.12 * (1.0 - t) * min 1.0 (t * 6.0)
+                    InstanceBatch.push models.Halo p cameraRotation (v s s s) (0.6 * fade) (0.7 * fade) (0.8 * fade) 1.0
+                // Glutnester im Inneren atmen langsam.
+                for j, e in Array.indexed (WreckFields.embers site.Kind) do
+                    let p = world e
+                    let k = 0.55 + 0.3 * sin (time * 1.3 + float j * 2.0 + seed) + 0.15 * sin (time * 7.1 + float j)
+                    InstanceBatch.push models.Halo p cameraRotation (v 11.0 11.0 11.0) (0.85 * k) (0.26 * k) (0.06 * k) 1.0
+                    if near then Lights.addPoint lights p.X p.Y p.Z 22.0 1.0 0.36 0.1 (0.7 * k)
+
     /// Leuchtfeuer, Bohrfunken und Lichter. `lights`: Kandidaten für die Lichtauswahl.
     let pushLights (models: Models) sector time (lights: Lights) (cameraRotation: Quat) (viewer: Vec3) =
         InstanceBatch.clear models.Halo
+        InstanceBatch.clear models.Arc
+        if sector = 0 then pushDeadField models time lights cameraRotation viewer
         for s in forSector sector do
             for b in s.Beacons do
                 let p = beaconPosition s b
                 let k = intensity b time
-                InstanceBatch.push models.Halo p cameraRotation (v b.Size b.Size b.Size) (b.Color.X * k) (b.Color.Y * k) (b.Color.Z * k) 1.0
+                // Auf Kilometer-Distanz wächst das Feuer mit, damit es als Lichtpunkt sichtbar bleibt.
+                let size = max b.Size (min (Vec3.distance p viewer) 8000.0 * 0.010)
+                InstanceBatch.push models.Halo p cameraRotation (v size size size) (b.Color.X * k) (b.Color.Y * k) (b.Color.Z * k) 1.0
                 if k > 0.5 && Vec3.distance p viewer < 450.0 then
                     Lights.addPoint lights p.X p.Y p.Z (b.Size * 9.0) b.Color.X b.Color.Y b.Color.Z (0.9 * k)
             // Kometenschweif als Kette weicher Lichtballen, nach hinten größer und schwächer.
             match s.Tail with
             | Some (direction, length) ->
                 let side = Vec3.normalize (Vec3.cross direction Vec3.up)
-                for k in 0 .. TailPuffs - 1 do
-                    let t = float k / float (TailPuffs - 1)
+                // Ein langer Schweif bekommt mehr Lichtballen und einen zweiten, gekrümmten Staubschweif.
+                let puffs = if length > 1000.0 then TailPuffs * 2 else TailPuffs
+                if length > 1000.0 then
+                    InstanceBatch.push models.Halo s.Position cameraRotation (v 520.0 520.0 520.0) 0.10 0.17 0.24 1.0
+                    for k in 0 .. TailPuffs - 1 do
+                        let t = float k / float (TailPuffs - 1)
+                        let p = s.Position + direction * (60.0 + t * length * 0.7) + side * (t * t * length * 0.22)
+                        let size = 110.0 + 260.0 * t
+                        let fade = 0.20 * Math.Pow(1.0 - t, 1.2)
+                        InstanceBatch.push models.Halo p cameraRotation (v size size size) (0.95 * fade) (0.82 * fade) (0.58 * fade) 1.0
+                for k in 0 .. puffs - 1 do
+                    let t = float k / float (puffs - 1)
                     let sway = side * (sin (time * 0.35 + t * 4.0) * 10.0 * t)
-                    let p = s.Position + direction * (25.0 + t * length) + sway
-                    let size = 26.0 + 70.0 * t
-                    let fade = 0.34 * Math.Pow(1.0 - t, 1.3)
+                    // Lange Schweife tragen entsprechend größere Lichtballen.
+                    let grow = max 1.0 (length / 380.0)
+                    let p = s.Position + direction * (25.0 * grow + t * length) + sway * grow
+                    let size = (26.0 + 70.0 * t) * grow
+                    let fade = (if length > 1000.0 then 0.5 else 0.34) * Math.Pow(1.0 - t, 1.3)
                     InstanceBatch.push models.Halo p cameraRotation (v size size size) (0.45 * fade) (0.72 * fade) (1.0 * fade) 1.0
             | None -> ()
+        // Gütsel: über jedem Erznest hängt kalter Erzstaub, in dem Splitter glitzern.
+        if sector = 0 then
+            let nests = (SectorFields.planFor sector).Nests
+            for n in 0 .. nests.Length - 1 do
+                let nest = nests.[n]
+                let seed = float n * 17.0
+                for k in 0 .. 5 do
+                    let f = seed + float k
+                    let drift = v (sin (time * 0.05 + f)) (cos (time * 0.04 + f * 1.7)) (sin (time * 0.045 + f * 2.3)) * 14.0
+                    let p =
+                        nest.Center + drift
+                        + v ((hash (f + 0.1) - 0.5) * 2.0 * nest.Spread) ((hash (f + 0.2) - 0.5) * nest.Spread) ((hash (f + 0.3) - 0.5) * 2.0 * nest.Spread)
+                    let size = nest.Spread * (1.5 + hash (f + 0.4))
+                    let fade = 0.20 + 0.06 * sin (time * 0.3 + f)
+                    InstanceBatch.push models.Halo p cameraRotation (v size size size) (0.16 * fade) (0.36 * fade) (0.48 * fade) 1.0
+                glints models nest.Center (v (nest.Spread * 1.3) (nest.Spread * 0.7) (nest.Spread * 1.3)) 14 (seed + 40.0) time cameraRotation viewer
         for m in models.Miners do
             if m.Busy then
                 let nose, direction, length = drill m
                 let hit = nose + direction * length
+                // Glut an der Bohrstelle und Funken, die vom Fels weg zum Schürfer spritzen.
+                let heat = 0.22 + 0.08 * sin (time * 17.0 + float m.Slot)
+                InstanceBatch.push models.Halo hit cameraRotation (v 16.0 16.0 16.0) (1.0 * heat) (0.42 * heat) (0.12 * heat) 1.0
+                for j in 0 .. 3 do
+                    let f = float (m.Nest * 8 + m.Slot * 4 + j)
+                    let cycle = time * 1.7 + hash f
+                    let phase = cycle - floor cycle
+                    let shot = floor cycle + f * 7.0
+                    let spray = Vec3.normalize (v (hash (shot + 0.1) - 0.5) (hash (shot + 0.2) - 0.5) (hash (shot + 0.3) - 0.5) - direction * 0.6)
+                    let size = 2.4 * (1.0 - phase)
+                    InstanceBatch.push models.Halo (hit + spray * (phase * 11.0)) cameraRotation (v size size size) 1.0 (0.7 - 0.4 * phase) (0.25 * (1.0 - phase)) 1.0
                 let flicker = 0.6 + 0.4 * sin (time * 31.0 + float m.Slot)
                 InstanceBatch.push models.Halo hit cameraRotation (v 5.0 5.0 5.0) (1.0 * flicker) (0.55 * flicker) (0.18 * flicker) 1.0
                 if Vec3.distance hit viewer < 400.0 then
@@ -507,4 +1662,5 @@ module SectorSights =
     /// Additive Teile: Bohrstrahlen, Leuchtfeuer und Kometenschweif.
     let drawAdditive renderer (models: Models) =
         if models.Beam.Count > 0 then Renderer.draw renderer models.Beam
+        if models.Arc.Count > 0 then Renderer.draw renderer models.Arc
         if models.Halo.Count > 0 then Renderer.draw renderer models.Halo

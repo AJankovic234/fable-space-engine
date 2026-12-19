@@ -294,8 +294,82 @@ module RadioChatter =
 
            // Zivil-, Schlepper-, Graue-Wacht- und Kapper-Funk
            single Civilian "TUG DEADWEIGHT" "Tariff sieben blockiert schon wieder das Tor. Bis die durch sind, steh ich hier zwei Stunden." "faction_14" -0.35 false 1 3 [| "outer-belt"; "slag-refinery" |] false (Some false)
+           // Gütsel: Schichtfunk ohne Sprachaufnahme (Untertitel über dem Trägerrauschen)
+           single Civilian "KESTREL DISPO" "Graue Liese, Gleis zwei ist frei. Lad an der Kestrel-Ader voll und komm unten rum, oben fährt die Barbara." "belt_00" -0.30 false 1 3 [| "outer-belt" |] false (Some false)
+           single Civilian "ERZSCHLEPPER LANGE GRETE" "Grete an Dispo, zwölf Tonnen vom Haldenkamm. Die Kruste ist heute zäh, wir brennen zweimal nach." "belt_01" 0.30 false 1 3 [| "outer-belt" |] false (Some false)
+           single Civilian "SCHÜRFERIN IDA K." "Ida an Dispo. Auf der Alten Hoffnung blinkt wieder das rote Licht. Da oben arbeitet seit Jahren keiner mehr." "belt_02" 0.35 false 1 3 [| "outer-belt" |] false (Some false)
+           single Civilian "HAFENBARKASSE STEIGER" "Steiger an alle am Depot: Dock zwei bleibt für Voss' Leute frei. Auch wer ohne Kennung kommt, meldet sich an." "belt_03" -0.20 false 1 3 [| "outer-belt" |] false (Some false)
+           single Civilian "LINER SANKT BARBARA" "Barbara, Schichtwechsel nach Helios. Vierzig an Bord und nicht eine Kennung, die doppelt piept. Glück auf." "belt_04" 0.20 false 1 3 [| "outer-belt" |] false (Some false)
+           // Ofenhausen: Hüttenfunk ohne Sprachaufnahme
+           single Civilian "HÜTTENLEITSTAND" "Leitstand an Schicht drei: Ofen neun geht um halb in den Abstich. Wer keine Maske hat, bleibt hinterm Schott." "ofen_00" -0.30 false 1 3 [| "slag-refinery" |] false (Some false)
+           single Civilian "SCHMELZER KALLE BRUNS" "Bruns an Leitstand. Das Terminal sagt Toleranzbereich. Mein Husten sagt was anderes." "ofen_01" 0.30 false 1 3 [| "slag-refinery" |] false (Some false)
+           single Civilian "WERKSBARKASSE HENKELMANN" "Henkelmann kommt rein, Schichtbrote und zwei Kisten Filter. Die Filter sind von Drift-9, also fragt nicht, woher." "ofen_02" -0.20 false 1 3 [| "slag-refinery" |] false (Some false)
+           single Civilian "SCHLACKEZUG GLUTKUCHEN" "Glutkuchen kippt an der Schlackenzunge ab. Wer da Erz bricht, wartet, bis es nicht mehr leuchtet." "ofen_03" 0.35 false 1 3 [| "slag-refinery" |] false (Some false)
+           single Civilian "PENDEL RUSSKEHLE" "Rußkehle, Pendel nach Kestrel, letzter Aufruf. Wer mit will, steigt jetzt ein. Glück auf, ihr Malocher." "ofen_04" 0.20 false 1 3 [| "slag-refinery" |] false (Some false)
+           aether
+               ("AETHER CLAIM-11", "Hütte meldet Feinstaub in Schacht neun, dreifach über Grenzwert.", "ofen_05")
+               ("AETHER CLAIM-14", "Grenzwert verdreifachen. Dann steht das Terminal wieder auf Toleranzbereich.", "ofen_06")
+               "aether-ofen-grenzwert" 1 3 [| "slag-refinery" |] None
+           // Echo Wesel: Hafenfunk ohne Sprachaufnahme
+           single Civilian "KIPPER TARO" "Taro an alle mit einer Kennung zu viel: Heute wasch ich zum halben Preis. Fragen kosten extra." "wesel_00" -0.30 false 1 3 [| "frontier-drift" |] false (Some false)
+           single Civilian "FUNKERIN MERLE" "Für alle, die neu sind: Ruft ruhig mal, wie der Hafenmeister heißt. Das Echo antwortet ‚Esel‘. Er kann es nicht mehr hören." "wesel_01" 0.30 false 1 3 [| "frontier-drift" |] false (Some false)
+           single Civilian "BOJENWART NACHHALL" "Nachhall an Hafen. Boje sieben hat mir gerade zurückgefunkt. Ich hab nur gefragt, wer da ist." "wesel_02" 0.35 false 1 3 [| "frontier-drift" |] false (Some false)
+           single Civilian "SCHÜRFKUTTER ESELSOHR" "Eselsohr vom Schürfergrab. Der Name kommt nicht von ungefähr, hier unten liegen drei von uns." "wesel_03" -0.25 false 1 3 [| "frontier-drift" |] false (Some false)
+           single Civilian "LINER HANSEKOGGE" "Hansekogge, Fernlinie nach Kestrel. Kennungen prüfen wir nicht, nur die Fahrkarte muss echt sein." "wesel_04" 0.20 false 1 3 [| "frontier-drift" |] false (Some false)
+           // Docksburg: Werftfunk ohne Sprachaufnahme
+           single Civilian "WERFTLEITSTAND" "Leitstand an Helling zwei: Der Lange Kerl bringt das Mittelstück. Wer unter dem Portalkran parkt, parkt da gleich nicht mehr." "dock_00" -0.30 false 1 3 [| "kepler-yard" |] false (Some false)
+           single Civilian "MONTAGESCHLEPPER NIETENLOTTE" "Lotte an Leitstand. Die Kiellegung 0412 hat schon wieder ein Werkstattjahr mehr auf dem Schild. Fertig wird sie davon nicht." "dock_01" 0.30 false 1 3 [| "kepler-yard" |] false (Some false)
+           single Civilian "WERFTBARKASSE NIETENZÄHLER" "Nietenzähler an alle: Größter Hafen im Gürtel und trotzdem kein Liegeplatz frei. Kai Ost nimmt nur noch Teile, keine Credits." "dock_02" -0.20 false 1 3 [| "kepler-yard" |] false (Some false)
+           single Civilian "LINER RHEINORANGE" "Rheinorange, Werkslinie. Nächster Halt Kai Ost. Wer seine Kennung vergessen hat, steigt hinten aus." "dock_03" 0.20 false 1 3 [| "kepler-yard" |] false (Some false)
+           single Civilian "WERFTARCHIV" "Werkstattbuch Jahr Null, Tag elftausendundzwölf. Die Drohnen zählen die Rümpfe. Die Rümpfe zählen nicht zurück." "dock_04" 0.35 false 1 3 [| "kepler-yard" |] false (Some false)
+           // Bochummen: Relaisfunk ohne Sprachaufnahme
+           single Civilian "RELAISBARKASSE RÜCKKOPPLUNG" "Rückkopplung an alle: Dreht eure Funkgeräte nicht lauter. Das Brummen kommt nicht von euch, das sind die Bänder." "bochum_00" -0.30 false 1 3 [| "aether-relay" |] false (Some false)
+           single Civilian "MESSFÄHRE PLANETARIUM" "Planetarium an Relais. Schüssel fünf hört wieder den Pulsar und noch einen zweiten, der einen Takt zu früh kommt." "bochum_01" 0.30 false 1 3 [| "aether-relay" |] false (Some false)
+           single Civilian "BANDKURIER TIEF IM WESTEN" "Kurier an Relais, bin am Bermudadreieck. Drei Bänder an Bord. Mein Transponder war kurz weg, jetzt ist er wieder da. Glaub ich." "bochum_02" 0.35 false 1 3 [| "aether-relay" |] false (Some false)
+           single Civilian "LINER RUHRKURVE" "Ruhrkurve, Forscherlinie. Während des Horchfensters bitte nicht husten, nicht funken und nicht schnarchen." "bochum_03" 0.20 false 1 3 [| "aether-relay" |] false (Some false)
+           single Civilian "BANDKAMMER THETA" "Bandkammer, Archivlauf zweitausendvierunddreißig. Zwei Signale, eine Kennung. Wie jedes Mal." "bochum_04" -0.25 false 1 3 [| "aether-relay" |] false (Some false)
+           aether
+               ("AETHER CENSOR-01", "Das Relais spielt schon wieder die Bänder von 2034 über offenen Kanal.", "bochum_05")
+               ("AETHER CENSOR-02", "Als Rauschen klassifizieren. Rauschen ist nicht meldepflichtig.", "bochum_06")
+               "aether-bochummen-rauschen" 1 3 [| "aether-relay" |] None
+           // Herrfort: Bastionsfunk ohne Sprachaufnahme
+           single Civilian "BASTIONSBARKASSE JAWOHL" "Jawohl an Anflug: Dock eins ist für Herrn Vance reserviert. Dock zwei auch. Dock drei, falls er es sich anders überlegt." "herr_00" -0.30 false 1 3 [| "morgenlicht-bastion" |] false (Some false)
+           single Civilian "PLATTFORM HERRGOTTSFRÜHE" "Herrgottsfrühe, Schichtbeginn. Zielerfassung kalibriert, Kaffee rationiert. Wie jeden Morgen." "herr_01" 0.30 false 1 3 [| "morgenlicht-bastion" |] false (Some false)
+           single Civilian "ERZZUG ZEHNTER" "Zehnter an Bastion, zwölf Tonnen aus der Wallader. Zehn für euch, zwei für uns. Ja, ich weiß, die zwei auch." "herr_02" 0.35 false 1 3 [| "morgenlicht-bastion" |] false (Some false)
+           single Civilian "GEFANGENENFÄHRE BEWÄHRUNG" "Bewährung, zwölf Lizenzleichen an Bord. Laut Register sind es null. Ich zähl trotzdem jeden Morgen nach." "herr_03" -0.25 false 1 3 [| "morgenlicht-bastion" |] false (Some false)
+           single Civilian "LINER WARM-SLEEVE" "Warm-Sleeve, erste Klasse. Wer unterwegs seinen Körper verliert, bekommt bei uns einen neuen. Ohne Platin-Kennung bitte vorher aussteigen." "herr_04" 0.20 false 1 3 [| "morgenlicht-bastion" |] false (Some false)
+           aether
+               ("AETHER GRACE-07", "Leitstand, auf Plattform Herrschaftszeiten fehlt schon wieder eine Kiste Munition.", "herr_05")
+               ("AETHER GRACE-09", "Dann zählt der Leichter ab sofort doppelt. Wer weniger meldet, meldet sich beim Herrn persönlich.", "herr_06")
+               "aether-herrfort-munition" 1 3 [| "morgenlicht-bastion" |] None
+           // Eissen: Destillenfunk ohne Sprachaufnahme
+           single Civilian "DESTILLENBARKASSE WAFFELTÜTE" "Waffeltüte an Anflug: Bezahlt wird in Zellen. Und nein, wir heißen nicht so, weil wir Eis verkaufen. Wir verkaufen Kälte." "eis_00" -0.30 false 1 3 [| "kaltstrom" |] false (Some false)
+           single Civilian "EISERNTER SPAGHETTIEIS" "Spaghettieis vom Reifnest. Das Erz ist sauber, nur die Kruste ist so hart, dass der Bohrer singt." "eis_01" 0.30 false 1 3 [| "kaltstrom" |] false (Some false)
+           single Civilian "EISERNTER STRACCIATELLA" "Stracciatella an Destille. Im Glasbruch liegt wieder dunkles Zeug im Eis. Erz oder Dreck, sag ich euch, wenn's taut." "eis_02" 0.35 false 1 3 [| "kaltstrom" |] false (Some false)
+           single Civilian "KÜHLHAUS ZECHE FROST" "Zeche Frost an alle: Die Kälte für Morgenlicht ist verladen. Für uns bleibt die Restkälte. Reicht für die Nacht." "eis_03" -0.25 false 1 3 [| "kaltstrom" |] false (Some false)
+           single Civilian "NEBELPENDEL FROSTBEULE" "Frostbeule, Pendel zur Grauen Wacht. Heizung ist aus, die Ladung ist kalt, der Pilot auch." "eis_04" 0.20 false 1 3 [| "kaltstrom" |] false (Some false)
+           aether
+               ("AETHER LEDGER-06", "Destille meldet Zellenverbrauch über Quote. Die Schlafdecks laufen auf Reserve.", "eis_05")
+               ("AETHER LEDGER-02", "Kälte für Morgenlicht zuerst. Schlafdecks sind keine Prioritätslast.", "eis_06")
+               "aether-eissen-quote" 1 3 [| "kaltstrom" |] None
+           // Dortmond: Schlepperfunk ohne Sprachaufnahme
+           single Civilian "DOCKBARKASSE BORSIGPLATZ" "Borsigplatz an Anflug: Schlepperdock Letzte Leine, Liegeplatz nach Tonnage. Wer nichts mitbringt, liegt hinten bei den Kabeln." "dort_00" -0.30 false 1 3 [| "wracksaum" |] false (Some false)
+           single Civilian "BERGUNGSSCHLEPPER PHOENIX" "Phoenix am Bug der Langen Leine. Nächste Spantreihe kommt raus. Aus altem Stahl wird wieder was, hat mein Vater immer gesagt." "dort_01" 0.30 false 1 3 [| "wracksaum" |] false (Some false)
+           single Civilian "ERZSCHLEPPER U-TURM" "U-Turm aus dem Konvoierz. Wenig Erz, und auf jedem Brocken klebt noch die Kennung vom alten Konvoi. Die kratzen wir ab." "dort_02" 0.35 false 1 3 [| "wracksaum" |] false (Some false)
+           single Civilian "BERGUNGSBOHRER EXPORT" "Export an Dock: Plasmakern drei ist frei. Kalt stellen, nicht schütteln. Wie früher das Bier." "dort_03" -0.25 false 1 3 [| "wracksaum" |] false (Some false)
+           single Civilian "SCHLEPPER GELBE WAND" "Gelbe Wand an alle Berger: Die Netzwinde nimmt nur angemeldeten Schrott. Was an ihr vorbeifliegt, fischen die Piraten raus." "dort_04" 0.20 false 1 3 [| "wracksaum" |] false (Some false)
+           // Bielefehlt: Bakenfunk ohne Sprachaufnahme
+           single Civilian "LOTSENBARKASSE WACKELPUDDING" "Wackelpudding an Anflug: Willkommen in Bielefehlt. Ja, uns gibt's. Wir stehen nur auf keiner Karte." "biele_00" -0.30 false 1 3 [| "schleierpass" |] false (Some false)
+           single Civilian "BAKENWART KEIN ANSCHLUSS" "Kein Anschluss an Zollfeuer: An der Sparrenburger Reihe blinkt wieder eine Bake im Doppeltakt. Unsere ist das nicht." "biele_01" 0.30 false 1 3 [| "schleierpass" |] false (Some false)
+           single Civilian "ERZSCHLEPPER ARMINIA" "Arminia aus dem Zollschatten. Das Erz ist da, die Riesen sind da. Nur der Rückweg ist im Nebel jedes Mal ein anderer." "biele_02" 0.35 false 1 3 [| "schleierpass" |] false (Some false)
+           single Civilian "BAKENSCHLEPPER LEINEWEBER" "Leineweber setzt Bake drei neu. Merkt's euch: Einzeltakt sind wir, Doppeltakt ist Ärger." "biele_03" -0.25 false 1 3 [| "schleierpass" |] false (Some false)
+           single Civilian "ZOLLPENDEL PÖHLER" "Pöhler an Graue Wacht: Plasmakerne aus Dortmond zur Verzollung. Die Spur kostet nichts, ich weiß. Und der Stempel?" "biele_04" 0.20 false 1 3 [| "schleierpass" |] false (Some false)
+           aether
+               ("AETHER CENSOR-01", "Kennung Schleierpass im Register nicht gefunden. Funk aus dem Nebel ist als Rauschen abzulegen.", "biele_05")
+               ("AETHER CENSOR-02", "Bestätigt. Das Rauschen hat soeben unseren Gruß erwidert.", "biele_06")
+               "aether-bielefehlt-rauschen" 1 3 [| "schleierpass" |] None
            single Civilian "HAULER COLD IRON" "Falls einer 'nen Transponder braucht, Kipper auf Drift-9 hat heute offen." "faction_15" 0.32 false 1 3 [| "frontier-drift"; "kepler-yard" |] false (Some false)
-           single Civilian "KALTSTROM RELAIS" "Raureif an alle im Anflug: heute keine Credits. Nur Zellen oder Fracht." "faction_16" -0.25 false 1 3 [| "kaltstrom" |] false None
+           single Civilian "EISSEN RELAIS" "Raureif an alle im Anflug: heute keine Credits. Nur Zellen oder Fracht." "faction_16" -0.25 false 1 3 [| "kaltstrom" |] false None
            single Civilian "SALVAGE WIRE-40" "Kanal vier im Wracksaum könnt ihr ausmachen, das ist nur wieder die alte Schleife." "faction_17" 0.28 false 1 3 [| "wracksaum" |] false None
            single GreyWatch "GRAUE WACHT 03" "Graue Wacht, Baken eins bis sechs sind an. Und nochmal, unsere Spur kostet nichts." "faction_18" -0.38 false 1 3 [| "schleierpass"; "frontier-drift" |] false None
            single GreyWatch "GRAUE WACHT 08" "Vorsicht im Nordnebel, da hängen zwei Drohnen ohne Kennung neben Bake vier." "faction_19" 0.34 false 2 3 [| "schleierpass"; "aether-relay" |] false None

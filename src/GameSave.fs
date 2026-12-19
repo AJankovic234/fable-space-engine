@@ -19,6 +19,7 @@ type SavedRun =
       Operation: SavedOp option
       Watch: Attendance.Log option
       OuterFlight: OuterRoutes.FlightLog option
+      Defense: FleetDefense.Timers option
       Poi: SectorPoi.Log option }
 
 type SavedShip =
@@ -45,6 +46,7 @@ type SaveData =
     { Version: int; SavedAt: float; Run: SavedRun; Wallet: Wallet; Cargo: CargoHold
       Markets: SavedMarket[]; Upgrades: int[]; Player: SavedShip; Enemies: SavedEnemy[]
       Asteroids: SavedField; Lasers: SavedLasers; Pickups: SavedPickup[]; Turret: SavedTurret
+      DaaTurrets: SavedTurret[] option
       WorldTime: float; RandomState: float; Settings: SavedSettings; Pilot: PilotProgress option; Addons: int option; Research: ResearchState option }
 
 [<RequireQualifiedAccess>]
@@ -72,6 +74,9 @@ module GameSave =
     let private vec values = numbers 3 -1e8 1e8 values
     let private quat values = numbers 4 -1.0 1.0 values && let n = Array.sumBy (fun v -> v*v) values in n > 0.98 && n < 1.02
     let private bool v = boolean (box v)
+    let private validTurret (t: SavedTurret) =
+        not (isNull (box t)) && quat t.Rotation && range 0.0 10.0 t.Cooldown &&
+        intRange -1 15 t.Target && intRange -1 1 t.LastBarrel
     let private ship hull shield (s: SavedShip) =
         vec s.Position && quat s.Rotation && numbers 3 -1e6 1e6 s.Velocity
         && numbers 4 -20.0 20.0 s.Motion && range 0.0 1.0 s.Motion.[3]
@@ -141,6 +146,9 @@ module GameSave =
         && Option.forall (fun reserve -> r.Trading && intRange 0 Missiles.ReserveCapacity reserve) r.SalvagedMissiles
         && Option.forall (fun voices -> r.Trading && intRange 0 WreckVoices.maxMask voices && WreckVoices.valid voices) r.WreckVoices
         && Option.forall (fun mask -> r.Trading && integer (box mask) && PortWork.valid mask) r.PortPackets
+        && Option.forall (fun (t: FleetDefense.Timers) ->
+            r.Trading && range 0.0 1.01e9 t.CoverReady && range 0.0 1.01e9 t.ReserveReady
+            && range 0.0 1.01e9 t.VeilReady) r.Defense
         && Option.forall (fun (log: SectorPoi.Log) ->
             r.Trading && intRange 0 SectorPoi.allMask log.Done && intRange 0 SectorPoi.receiverMask log.WestFix
             && (log.WestFix &&& SectorPoi.receiverMask) = log.WestFix && (log.WestFix &&& log.Done) = 0
@@ -157,7 +165,7 @@ module GameSave =
         && Option.forall (fun (op: SavedOp) ->
             let sector = Universe.sectors |> Array.findIndex (fun sector -> sector.Id = r.SectorId)
             r.Trading && intRange 0 60003 op.Ticket && intRange 0 ((SectorOps.places sector).Length-1) op.Site
-            && range 0.0 90.0 op.Remaining && bool op.Active && bool op.Inbound
+            && range 0.0 240.0 op.Remaining && bool op.Active && bool op.Inbound
             && (not op.Inbound || (op.Active && SectorOps.kindFor Universe.sectors.[sector].DangerLevel op.Ticket = Bounty))
             && (not op.Active || (r.Phase = 1 && r.Patrol = (SectorOps.roster (SectorOps.kindFor Universe.sectors.[sector].DangerLevel op.Ticket) Universe.sectors.[sector].DangerLevel |> Array.map int)))) r.Operation
         && (r.School |> Option.forall (fun school ->
@@ -211,15 +219,19 @@ module GameSave =
         && validMarkets r.SectorId s.Markets
         && items 16 (fun e -> intRange 0 15 e.Index && intRange 0 (int EnemyRole.Blocker) e.Role && brain e.Brain && ship 10000.0 10000.0 e.Ship) s.Enemies
         && (s.Enemies |> Array.map (fun e -> e.Index) |> Array.distinct |> Array.length) = s.Enemies.Length
-        && items 768 (intRange 0 (AsteroidField.Variants-1)) s.Asteroids.Variants
-        && items 768 (intRange 0 2) s.Asteroids.Ore && s.Asteroids.Ore.Length = s.Asteroids.Variants.Length
+        && items 1024 (intRange 0 (AsteroidField.Variants-1)) s.Asteroids.Variants
+        && items 1024 (intRange 0 2) s.Asteroids.Ore && s.Asteroids.Ore.Length = s.Asteroids.Variants.Length
         && numbers (s.Asteroids.Variants.Length*16) -1e9 1e9 s.Asteroids.Data
         && (s.Asteroids.Variants |> Array.mapi (fun i _ -> range 0.01 1000.0 s.Asteroids.Data.[i*16+6] && s.Asteroids.Data.[i*16+15] > 0.0) |> Array.forall id)
         && items 512 (intRange 0 1) s.Lasers.Teams && numbers (s.Lasers.Teams.Length*12) -1e9 1e9 s.Lasers.Data
         && (s.Lasers.Teams |> Array.mapi (fun i _ -> range 0.0 5.0 s.Lasers.Data.[i*12+10] && range 0.0 10000.0 s.Lasers.Data.[i*12+11]) |> Array.forall id)
         && Option.forall (items 512 (fun i -> intRange 0 (s.Lasers.Teams.Length - 1) i && s.Lasers.Teams.[i] = 0)) s.Lasers.Piercing
         && items 96 (fun p -> vec p.Position && numbers 3 -1000.0 1000.0 p.Velocity && intRange 1 6 p.Kind && intRange 1 (if p.Kind = 2 then 2 else 1) p.Quantity && range 0.0 90.0 p.Life) s.Pickups
-        && quat s.Turret.Rotation && range 0.0 10.0 s.Turret.Cooldown && intRange -1 15 s.Turret.Target && intRange -1 1 s.Turret.LastBarrel
+        && validTurret s.Turret
+        && (s.DaaTurrets |> Option.forall (fun heads ->
+            r.Fleet |> Option.exists (fun fleet ->
+                let count = (ShipCatalog.turretMounts fleet.Active).Length
+                count > 0 && items count validTurret heads && heads.Length = count)))
         && range 0.0 1e9 s.WorldTime && integer (box s.RandomState) && range 1.0 4294967295.0 s.RandomState
         && intRange 0 1 s.Settings.Camera && bool s.Settings.Muted && bool s.Settings.InvertPitch && range 0.0001 0.02 s.Settings.Sensitivity
         && (let sector = Universe.tryFindSector r.SectorId |> Option.get
@@ -252,6 +264,21 @@ module GameSave =
     let private q (p: Quat) = [|p.X;p.Y;p.Z;p.W|]
     let private vector (p: float[]) = Vec3(p.[0],p.[1],p.[2])
     let private rotation (p: float[]) = Quat.normalize (Quat(p.[0],p.[1],p.[2],p.[3]))
+    let captureTurret (t: AutoTurret) : SavedTurret =
+        { Rotation=q t.Rotation; Cooldown=max 0.0 t.Cooldown; Target=t.Target; LastBarrel=t.LastBarrel }
+
+    let private restoreTurret (t: AutoTurret) (saved: SavedTurret) =
+        Turret.reset t
+        t.Rotation <- rotation saved.Rotation
+        t.Cooldown <- saved.Cooldown
+        t.Target <- saved.Target
+        t.LastBarrel <- saved.LastBarrel
+
+    let restoreBattery (heads: AutoTurret[]) (data: SaveData) =
+        match data.DaaTurrets with
+        | Some saved -> Array.iter2 restoreTurret heads saved
+        | None -> Array.iter Turret.reset heads
+
     let private flag b = if b then 1.0 else 0.0
     let private captureShip (s: Ship) =
         { Position=v s.Position; Rotation=q s.Rotation; Velocity=v s.Velocity
@@ -272,7 +299,7 @@ module GameSave =
           Lasers={Data=Array.init (world.Lasers.Count*12) (fun i -> float world.Lasers.Data.[i]);Teams=Array.init world.Lasers.Count (fun i -> int world.Lasers.Team.[i])
                   Piercing=Some [| for i in 0 .. world.Lasers.Count-1 do if world.Lasers.Piercing.[i] <> 0uy then yield i |]}
           Pickups=pickups |> Seq.map (fun p -> {Position=v p.Position;Velocity=v p.Velocity;Kind=p.Kind;Quantity=p.Quantity;Life=p.Life}) |> Seq.toArray
-          Turret={Rotation=q turret.Rotation;Cooldown=max 0.0 turret.Cooldown;Target=turret.Target;LastBarrel=turret.LastBarrel}
+          Turret=captureTurret turret; DaaTurrets=None
           WorldTime=world.Time;RandomState=float world.Rng.State;Pilot=Some world.Pilot;Addons=Some wallet.Addons;Research=None }
 
     let private restoreShip (data: SavedShip) (s: Ship) =
@@ -316,9 +343,10 @@ module GameSave =
                 p
         Mission.applyLoadout world.Player levels world.Pilot (defaultArg data.Run.Fleet (ShipCatalog.create ()))
         let level = if data.Run.Trading then sector.DangerLevel-1 else data.Run.Wave-1
+        let aether = not data.Run.Trading || (data.Run.Sortie |> Option.exists (fun f -> f.Role <> 0))
         for enemy in data.Enemies do
             let s, b = world.Enemies.[enemy.Index], brains.[enemy.Index]
-            EnemyProfiles.configure s (enum<EnemyRole> enemy.Role) level
+            EnemyProfiles.configureForFaction s (enum<EnemyRole> enemy.Role) level aether
             restoreShip enemy.Ship s
             b.Role <- enum<EnemyRole> enemy.Role
             b.State <- [|AiState.Patrol;AiState.Chase;AiState.Attack;AiState.Evade|].[enemy.Brain.State]
@@ -338,7 +366,6 @@ module GameSave =
         data.Lasers.Piercing |> Option.iter (Array.iter (fun i -> world.Lasers.Piercing.[i] <- 1uy))
         pickups.Clear()
         for p in data.Pickups do pickups.Add {Position=vector p.Position;Velocity=vector p.Velocity;Kind=p.Kind;Quantity=p.Quantity;Life=p.Life}
-        Turret.reset turret
-        turret.Rotation <- rotation data.Turret.Rotation; turret.Cooldown <- data.Turret.Cooldown; turret.Target <- data.Turret.Target; turret.LastBarrel <- data.Turret.LastBarrel
+        restoreTurret turret data.Turret
         world.Time <- data.WorldTime
         world.Rng.State <- uint32 data.RandomState

@@ -86,7 +86,7 @@ module SectorOps =
 
     /// Ortsangabe im Dativ: „an der Kestrel-Ader“, „am Haldenkamm“.
     let at (place: string) =
-        let feminine = [| "ader"; "Ader"; "zunge"; "halde"; "Sperrzone"; "wolke"; "wand" |]
+        let feminine = [| "ader"; "Ader"; "zunge"; "halde"; "Sperrzone"; "wolke"; "wand"; "Plattform"; "Reihe"; "reihe"; "Sohle" |]
         if feminine |> Array.exists (fun ending -> place.Contains ending) then "an der " + place else "am " + place
 
     /// Alle Einsatzorte des Sektors mit Namen: Erznester zuerst.
@@ -99,7 +99,8 @@ module SectorOps =
             | 4 -> [| "Horchposten Band 7", Vec3(600., -20., -500.), false |]
             | _ -> plan.Nests |> Array.map (fun n -> n.Name, n.Center, true)
         Array.append workplaces
-            (plan.Hotspots |> Array.map (fun p -> placeName plan.Shape, p, false))
+            (plan.Hotspots |> Array.mapi (fun i p ->
+                (if i < plan.HotspotNames.Length then plan.HotspotNames.[i] else placeName plan.Shape), p, false))
 
     let kindFor (danger: int) (offered: int) =
         if danger <= 1 then [| Distress; Flotsam; Lifeboat |].[offered % 3]
@@ -192,7 +193,8 @@ module SectorOps =
         s.Offered <- s.Offered + 1
         s.Current <- Some op
         s.Inbound <- false
-        s.Timer <- 60.0 + float (ticket % 31)
+        // Weite Wege bekommen Anflugzeit dazu, sonst verfällt der Einsatz unterwegs.
+        s.Timer <- 60.0 + float (ticket % 31) + min 150.0 (Vec3.distance player op.Position / 40.0)
         Offered op
 
     let private exposed sector player =

@@ -42,14 +42,14 @@ module PortWork =
            site "Zählstelle Neun" "Durchlassliste" 265 (v -220 -95 195) white red
                [| part Cabin 0 22 0 36 6 10; part Radiator -30 0 0 5 18 7; part Radiator 30 0 0 5 18 7 |]
                [| brace (v -31 -17 -5) (v -44 -30 -5); brace (v 31 -17 -5) (v 44 -30 -5) |]
-           site "Kaltstrom-Speicher" "Temperaturfilm" 185 (v 220 -95 140) teal ice
+           site "Kühlhaus »Zeche Frost«" "Temperaturfilm" 185 (v 220 -95 140) teal ice
                [| for x in [-30; 0; 30] do part Tank x 2 0 12 12 23
                   part Cabin 0 -18 0 16 6 9 |]
                [| brace (v -43 -10 9) (v 43 -10 9); brace (v -43 -10 -9) (v 43 -10 -9) |]
-           site "Netzwinde am Wracksaum" "Fundregister" 250 (v 275 -140 140) rust gold
+           site "Netzwinde von Dortmond" "Fundregister" 250 (v 275 -140 140) rust gold
                [| part Drum -34 0 0 13 13 11; part Cabin 0 3 0 11 7 10; part Drum 37 13 0 15 15 12 |]
                [| brace (v -44 -14 0) (v 48 2 0); brace (v -43 13 0) (v 43 28 0); brace (v -8 -7 0) (v 9 22 0) |]
-           site "Blinder Horchposten" "Echoaufnahme" 235 (v -220 135 -75) teal ice
+           site "Horchposten »Gibt's nicht«" "Echoaufnahme" 235 (v -220 135 -75) teal ice
                [| part Antenna -12 7 0 28 28 7; part Cabin 25 -15 0 14 7 9; part Radiator 45 -9 0 3 15 4 |]
                [| brace (v -12 8 -7) (v 19 -16 0); brace (v 19 -16 0) (v 48 -16 0) |] |]
 

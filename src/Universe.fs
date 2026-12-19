@@ -62,8 +62,8 @@ module Universe =
 
     let sectors: SectorDef[] =
         [| { Id = "outer-belt"
-             Name = "HALDENS RUH"
-             Subtitle = "Abgelegener Erzgürtel rund um Kestrel. Leichte Patrouillen, hier liegt das Wrack der Kestrel-04."
+             Name = "GÜTSEL"
+             Subtitle = "Letzter Erzgürtel mit Schichtbetrieb. Erzschlepper pendeln kilometerweit zum Depot Kestrel, hoch über dem Gürtel liegt das Wrack der Kestrel-04."
              DangerLevel = 1
              AsteroidDensity = 1.0
              OreRichness = 0.35
@@ -79,11 +79,11 @@ module Universe =
              Gates =
                  [| { TargetSectorId = "slag-refinery"
                       Label = "Sprungtor → Helios-IV"
-                      Position = v -340.0 -15.0 -920.0
+                      Position = v -2140.0 -626.0 -2520.0
                       TriggerRadius = 85.0 }
                     { TargetSectorId = "frontier-drift"
                       Label = "Sprungtor → Drift-9"
-                      Position = v 440.0 40.0 -880.0
+                      Position = v 2510.0 874.0 -2170.0
                       TriggerRadius = 85.0 } |]
              Atmosphere =
                  { SunDir = Vec3.normalize (v 0.65 0.55 -0.45)
@@ -92,8 +92,8 @@ module Universe =
                    ClearColor = v 0.004 0.006 0.016 } }
 
            { Id = "slag-refinery"
-             Name = "NEUNTE SOHLE"
-             Subtitle = "Schacht 9 über der Lavawelt. Die Hütte schluckt Roherz und Schrott in jeder Menge."
+             Name = "OFENHAUSEN"
+             Subtitle = "Schacht 9 über der Lavawelt, unter einem Gasometer aus der Gründerzeit. Die Hütte schluckt Roherz und Schrott in jeder Menge."
              DangerLevel = 2
              AsteroidDensity = 0.85
              OreRichness = 0.25
@@ -126,8 +126,8 @@ module Universe =
                    ClearColor = v 0.014 0.006 0.004 } }
 
            { Id = "frontier-drift"
-             Name = "ZWÖLF STIMMEN"
-             Subtitle = "Zwölf Notrufe in Endlosschleife. Freihafen, Schwarzmarkt, wenig Fragen."
+             Name = "ECHO WESEL"
+             Subtitle = "Zwölf Notrufe in Endlosschleife, das Echo antwortet jedem. Freihafen, Schwarzmarkt, wenig Fragen."
              DangerLevel = 2
              AsteroidDensity = 1.15
              OreRichness = 0.30
@@ -164,8 +164,8 @@ module Universe =
                    ClearColor = v 0.004 0.012 0.012 } }
 
            { Id = "kepler-yard"
-             Name = "JAHR NULL"
-             Subtitle = "Die Werft zählt ihre eigenen Jahre. Schiffsausbau und Flottenversorgung."
+             Name = "DOCKSBURG"
+             Subtitle = "Die größte Werft im Gürtel zählt ihre eigenen Jahre. Schiffsausbau und Flottenversorgung."
              DangerLevel = 3
              AsteroidDensity = 0.65
              OreRichness = 0.15
@@ -198,8 +198,8 @@ module Universe =
                    ClearColor = v 0.004 0.008 0.018 } }
 
            { Id = "aether-relay"
-             Name = "STILLE BÄNDER"
-             Subtitle = "Archivbänder von 2034 am blauen Nebel. Beste Kurse für Daten und Kerne."
+             Name = "BOCHUMMEN"
+             Subtitle = "Archivbänder von 2034 brummen am blauen Nebel. Beste Kurse für Daten und Kerne."
              DangerLevel = 3
              AsteroidDensity = 0.90
              OreRichness = 0.28
@@ -232,8 +232,8 @@ module Universe =
                    ClearColor = v 0.005 0.007 0.022 } }
 
            { Id = "morgenlicht-bastion"
-             Name = "SPERRZONE MORGENLICHT"
-             Subtitle = "Gesperrter Raum unter AETHER-Kontrolle. Patrouillen riegeln den Sektor ab, Vorräte sind knapp."
+             Name = "HERRFORT"
+             Subtitle = "Das Fort des Herrn Vance, gesperrter Raum unter AETHER-Kontrolle. Patrouillen riegeln den Sektor ab, Vorräte sind knapp."
              DangerLevel = 4
              AsteroidDensity = 1.20
              OreRichness = 0.22
@@ -266,7 +266,7 @@ module Universe =
                    ClearColor = v 0.016 0.005 0.008 } }
 
            { Id = "kaltstrom"
-             Name = "KALTSTROM"
+             Name = "EISSEN"
              Subtitle = "Destille am Eisriesen. Nimmt Treibstoffzellen ab und verkauft Kryo-Erz."
              DangerLevel = 1
              AsteroidDensity = 0.70
@@ -300,8 +300,8 @@ module Universe =
                    ClearColor = v 0.004 0.010 0.017 } }
 
            { Id = "wracksaum"
-             Name = "WRACKSAUM"
-             Subtitle = "Schlepperdock am zerbrochenen Mond. Berger und Piraten suchen Plasmakerne."
+             Name = "DORTMOND"
+             Subtitle = "Schlepperdock am Wracksaum des zerbrochenen Mondes. Berger und Piraten suchen Plasmakerne."
              DangerLevel = 4
              AsteroidDensity = 1.25
              OreRichness = 0.12
@@ -334,8 +334,8 @@ module Universe =
                    ClearColor = v 0.013 0.006 0.013 } }
 
            { Id = "schleierpass"
-             Name = "SCHLEIERPASS"
-             Subtitle = "Zollfeuer am Nebelvorhang zwischen Kaltstrom und Wracksaum. Sperrjäger halten auf unbegleitete Frachter zu."
+             Name = "BIELEFEHLT"
+             Subtitle = "Zollfeuer am Nebelvorhang zwischen Eissen und Dortmond. Auf keiner AETHER-Karte verzeichnet. Sperrjäger halten auf unbegleitete Frachter zu."
              DangerLevel = 3
              AsteroidDensity = 0.90
              OreRichness = 0.21
@@ -375,6 +375,13 @@ module Universe =
 
     let sectorByIndex (index: int) =
         sectors.[max 0 (min (sectors.Length - 1) index)]
+
+    /// Radius um die Station, in dem der Sektor bespielt wird (Einsätze und ihre Peilung).
+    /// Gütsel ist auf Kilometer-Distanzen in alle Raumrichtungen ausgebaut.
+    let reach (index: int) = if index = 0 then 6500.0 else 1450.0
+
+    /// Distanznebel (Beginn, volle Stärke): der weite Sektor bleibt bis an den Rand lesbar.
+    let haze (index: int) = if index = 0 then struct (2400.0, 11000.0) else struct (700.0, 2600.0)
 
     /// The model's local XY plane is the crossing plane, with -Z facing the sector interior.
     let gateRotation (sector: SectorDef) (gate: JumpGate) =

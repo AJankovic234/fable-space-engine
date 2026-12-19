@@ -257,6 +257,10 @@ type Renderer =
       UCameraPos: WebGLUniformLocation
       UVeil: WebGLUniformLocation
       mutable VeilDensity: float
+      UHaze: WebGLUniformLocation
+      /// Distanznebel: Beginn und volle Stärke in Metern (je Sektor, siehe Universe.haze).
+      mutable HazeNear: float
+      mutable HazeFar: float
       USunDir: WebGLUniformLocation
       USunColor: WebGLUniformLocation
       UAmbient: WebGLUniformLocation
@@ -384,6 +388,7 @@ flat in float vSurface;
 
 uniform vec3 uCameraPos;
 uniform float uVeil;
+uniform vec2 uHaze;
 uniform vec3 uSunDir;      // normalisiert, zeigt ZUR Sonne
 uniform vec3 uSunColor;
 uniform vec3 uAmbient;
@@ -640,7 +645,7 @@ void main() {
 
     // Kosmischer Distanznebel laesst weit entfernte Asteroiden und Stationen weich in die dunkle Sektorfarbe abtauchen.
     float camDist = length(uCameraPos - vWorldPos);
-    float fogFactor = smoothstep(700.0, 2600.0, camDist);
+    float fogFactor = smoothstep(uHaze.x, uHaze.y, camDist);
     // Arbeitslichter und selbstleuchtende Fremdmaterialien bleiben auf Außenpeilung lesbar.
     color = mix(color, uAmbient * 0.14, fogFactor * mix(0.85, 0.32, vColor.a));
     color = mix(color, vec3(0.12,0.075,0.17), uVeil * smoothstep(80.0, 860.0, camDist) * 0.77);
@@ -1222,6 +1227,9 @@ module Renderer =
           UCameraPos = uniform "uCameraPos"
           UVeil = uniform "uVeil"
           VeilDensity = 0.
+          UHaze = uniform "uHaze"
+          HazeNear = 700.
+          HazeFar = 2600.
           USunDir = uniform "uSunDir"
           USunColor = uniform "uSunColor"
           UAmbient = uniform "uAmbient"
@@ -1423,6 +1431,7 @@ module Renderer =
         renderer.ViewProjState <- 0
         gl.uniform3fv (renderer.UCameraPos, renderer.CameraPos)
         gl.uniform1f (renderer.UVeil, renderer.VeilDensity)
+        gl.uniform2f (renderer.UHaze, renderer.HazeNear, renderer.HazeFar)
         gl.uniform3fv (renderer.USunDir, lights.SunDirection)
         gl.uniform3fv (renderer.USunColor, lights.SunColor)
         gl.uniform3fv (renderer.UAmbient, lights.Ambient)

@@ -35,6 +35,8 @@ type GameState =
     | Victory
     /// Spieler zerstoert; die Welt laeuft weiter, bis neu gestartet wird.
     | GameOver
+    /// Spielbarer Prolog „NULL-SIGNATUR“ (isoliert von Spielstand und Hauptwelt).
+    | PlayingPrologue
 
 type WavePhase =
     /// Pause zwischen zwei Wellen.
@@ -52,6 +54,7 @@ module private States =
     let refitting = Refitting
     let victory = Victory
     let gameOver = GameOver
+    let prologue = PlayingPrologue
     let intermission = Intermission
     let fighting = Fighting
     let salvaging = Salvaging
@@ -123,6 +126,8 @@ type private Scene =
       mutable School: FlightSchoolState
       mutable Fleet: HangarFleet
       mutable SovereignWarningArmed: bool
+      mutable Prologue: PrologueState option
+      PrologueBatches: Lazy<Prologue.Batches>
       CustomsBatches: Lazy<BlockadeModels>
       Contact: DockContact
       Saves: SaveUi
@@ -137,6 +142,8 @@ type private Scene =
       mutable WreckSalvage: Map<string, WreckStock>
       mutable PortPackets: int
       mutable OuterFlight: OuterRoutes.FlightLog
+      /// Schwerpunkt des Wanderfelds im laufenden Bild (Leitfeuer und HUD-Peilung).
+      mutable DriftCentre: Vec3 option
       mutable Poi: SectorPoi.Log
       mutable OuterCallHeard: bool
       mutable Watch: Attendance.Log
@@ -145,6 +152,7 @@ type private Scene =
       Cargo: CargoHold
       Markets: StationMarket[]
       Turret: AutoTurret
+      mutable DaaTurrets: AutoTurret[]
       Missiles: MissileRack
       Pickups: ResizeArray<MineralPickup>
       Sound: SoundEngine
@@ -152,6 +160,7 @@ type private Scene =
       Camera: Camera
       World: World
       Brains: AiBrain[]
+      mutable Defense: FleetDefense.State
       // --- Batches (je ein Draw-Call) ---
       HullBatches: Lazy<InstanceBatch>[]
       Emblem: ShipEmblem
@@ -184,6 +193,7 @@ type private Scene =
       EngineHaloBatch: InstanceBatch
       ShieldBatch: InstanceBatch
       LaserBatch: InstanceBatch
+      BeamBatch: InstanceBatch
       GlowBatch: InstanceBatch
       Dust: JS.Float32Array
       EnemyScale: Vec3
@@ -386,17 +396,20 @@ let private createScene () : Scene =
     debrisBatch.Material <- 1.0
 
     let dustBatch = Renderer.createBatch renderer boltMesh DustCount Additive
-    let exhaustBatch = Renderer.createBatch renderer exhaustMesh (11 + MaxEnemies * 10 + CapitalMeshes.drives.Length + Traffic.driveCapacity) Additive
+    // Zwei Flammen je Zusatztriebwerk, dazu Licht und Nachglühen sowie zwei weitere Mündungen.
+    let extraDrives = ShipHardpoints.daaDrives.Length - ShipHardpoints.playerDrives.Length
+    let exhaustBatch = Renderer.createBatch renderer exhaustMesh (11 + 2 * extraDrives + MaxEnemies * 10 + CapitalMeshes.drives.Length + Traffic.driveCapacity) Additive
     // Hoefe stehen gross im Bild: feinere Scheibe als die wenige Pixel grossen Partikel.
     let haloMesh = Renderer.createMesh renderer (ProceduralMeshes.glowSprite 28 6)
     let engineHaloBatch =
-        Renderer.createBatch renderer haloMesh (16 + MaxEnemies * 10 + CapitalMeshes.drives.Length + CapitalMeshes.beacons.Length + SovereignMeshes.beacons.Length + Traffic.lampCapacity) Additive
+        Renderer.createBatch renderer haloMesh (18 + 2 * extraDrives + ShipHardpoints.daaTurrets.Length + MaxEnemies * 10 + CapitalMeshes.drives.Length + CapitalMeshes.beacons.Length + SovereignMeshes.beacons.Length + Traffic.lampCapacity) Additive
     let shieldBatch = Renderer.createBatch renderer shieldMesh (1 + MaxEnemies) Additive
     // Kampfeffekte: je Bolt Saum und Kern; der Glow-Batch traegt Partikel, je Bolt
     // Lichthof und Muendungsstern (2 Scheiben) sowie die Lichthoefe der Mineralien.
     let energyMesh = Renderer.createMesh renderer (ProceduralMeshes.energyBolt ())
     let laserBatch = Renderer.createBatch renderer energyMesh (world.Lasers.Capacity * 2) Additive
-    let glowBatch = Renderer.createBatch renderer particleMesh (world.Particles.Capacity + world.Lasers.Capacity * 3 + Salvage.Capacity) Additive
+    let beamBatch = Renderer.createBatch renderer (Renderer.createMesh renderer (ProceduralMeshes.beamColumn ())) ((MaxEnemies + 1) * 3) Additive
+    let glowBatch = Renderer.createBatch renderer particleMesh (world.Particles.Capacity + world.Lasers.Capacity * 3 + Salvage.Capacity + (MaxEnemies + 1) * 4) Additive
     let streakBatch = Renderer.createBatch renderer energyMesh world.Particles.Capacity Additive
     let ringBatch = Renderer.createBatch renderer (Renderer.createMesh renderer (ProceduralMeshes.shockRing ())) 128 Additive
     // GPU-Partikel; die Kampf-Emitter in Effects schreiben ueber attach hinein.
@@ -424,6 +437,8 @@ let private createScene () : Scene =
           School = FlightSchool.create ()
           Fleet = ShipCatalog.create ()
           SovereignWarningArmed = false
+          Prologue = None
+          PrologueBatches = lazy (Prologue.createBatches renderer)
           CustomsBatches = lazy (
             let batch model count = Renderer.createBatch renderer (Renderer.createMesh renderer (model ())) count Opaque
             // The dark armour catches a hard highlight in the Helios sun.
@@ -451,6 +466,7 @@ let private createScene () : Scene =
           WreckSalvage = Map.empty
           PortPackets = 0; PortLinkTime = 0.0
           OuterFlight = OuterRoutes.empty
+          DriftCentre = None
           Poi = SectorPoi.empty
           OuterCallHeard = false
           Watch = Attendance.create 1
@@ -458,6 +474,7 @@ let private createScene () : Scene =
           Cargo = TradeSystem.createCargo 16
           Markets = TradeSystem.createUniverseMarkets ()
           Turret = Turret.create ()
+          DaaTurrets = Array.empty
           Missiles = Missiles.create ()
           Pickups = Salvage.create ()
           Sound = sound
@@ -465,6 +482,7 @@ let private createScene () : Scene =
           Camera = camera
           World = world
           Brains = Array.init MaxEnemies AI.createBrain
+          Defense = FleetDefense.create None
           HullBatches = hullBatches
           Emblem = ShipEmblem.create renderer
           Outfit = OutfitVisuals.create renderer
@@ -485,8 +503,8 @@ let private createScene () : Scene =
           BuoyLenses = buoyBatch buoyLens
           GateFrameBatch = gateFrameBatch
           GateRingBatch = gateRingBatch
-          TurretBaseBatch = Renderer.createBatch renderer turretBaseMesh 1 Opaque
-          TurretBatch = Renderer.createBatch renderer turretMesh 1 Opaque
+          TurretBaseBatch = Renderer.createBatch renderer turretBaseMesh (1 + ShipHardpoints.daaTurrets.Length) Opaque
+          TurretBatch = Renderer.createBatch renderer turretMesh (1 + ShipHardpoints.daaTurrets.Length) Opaque
           MissileBatch = Renderer.createBatch renderer (Renderer.createMesh renderer (PlayerMeshes.torpedo ())) Missiles.PoolSize Opaque
           AsteroidBatches = asteroidBatches
           WreckBatches = Universe.sectors |> Array.mapi (fun index _ -> WreckFields.batches renderer index)
@@ -498,6 +516,7 @@ let private createScene () : Scene =
           EngineHaloBatch = engineHaloBatch
           ShieldBatch = shieldBatch
           LaserBatch = laserBatch
+          BeamBatch = beamBatch
           GlowBatch = glowBatch
           Dust = createDust ()
           EnemyScale = Vec3(scale, scale, scale)
@@ -580,8 +599,9 @@ let private setState (scene: Scene) (state: GameState) =
     if state <> Playing && state <> Paused then scene.Camera.OpticsActive <- false
     Hud.showSchool (if state = Playing then scene.School.Step else FlightSchool.Off)
     scene.StateTime <- 0.0
-    if state = Paused || state = Menu || state = GameOver then Sound.clearRadio scene.Sound
+    if state = Paused || state = Menu || state = GameOver || state = PlayingPrologue then Sound.clearRadio scene.Sound
     if state <> Playing then clearArchiveScan scene
+    if state <> PlayingPrologue then Prologue.hideUi ()
     let menu = document.getElementById "flight-menu"
     if state = Menu then menu.removeAttribute "hidden" else menu.setAttribute ("hidden", "")
 
@@ -599,7 +619,7 @@ let private storage =
 let private readSlot slot = SaveStore.read storage slot GameSave.isValid
 
 let private canSave (scene: Scene) =
-    scene.State <> Menu && scene.State <> GameOver && scene.World.Player.Alive
+    scene.State <> Menu && scene.State <> GameOver && scene.State <> PlayingPrologue && scene.World.Player.Alive
 
 let private saveNotice (scene: Scene) failed text =
     scene.Hud.SaveFailed <- failed
@@ -630,7 +650,7 @@ let private refreshSaveSlots (scene: Scene) =
         record.textContent <- SaveUi.summary data
     | None ->
         brief.removeAttribute "hidden"
-        record.textContent <- "Vier Startschiffe am Bergbau-Depot Kestrel"
+        record.textContent <- "Vier Startschiffe und eine DAA-Schnellfregatte mit Code"
     match entries |> Array.tryFind (fun (_, entry) -> entry.Error <> "") with
     | Some(_, entry) -> saveNotice scene true entry.Error
     | None -> ()
@@ -650,6 +670,7 @@ let private snapshot (scene: Scene) =
           WreckVoices = if WreckVoices.saved () <> 0 then Some (WreckVoices.saved ()) else None
           PortPackets = if scene.PortPackets = 0 then None else Some scene.PortPackets
           OuterFlight = if scene.Trading then Some scene.OuterFlight else None
+          Defense = if scene.Trading then Some scene.Defense.Timers else None
           Poi = if scene.Trading then Some scene.Poi else None
           Operation = if scene.Trading then SectorOps.snapshot sectorOps scene.Sector else None
           Watch = if scene.Trading then Some scene.Watch else None
@@ -668,7 +689,8 @@ let private snapshot (scene: Scene) =
         { Camera = (if scene.Camera.Mode = Cockpit then 1 else 0); Muted = scene.Sound.Muted
           InvertPitch = scene.Input.InvertPitch; Sensitivity = scene.Input.MouseSensitivity }
     { GameSave.capture run settings (SaveUi.now()) scene.World scene.Brains scene.Wallet scene.Cargo scene.Markets scene.Upgrades scene.Turret scene.Pickups with
-        Research = Some scene.Research }
+        Research = Some scene.Research
+        DaaTurrets = if scene.DaaTurrets.Length > 0 then Some (Array.map GameSave.captureTurret scene.DaaTurrets) else None }
 
 let private saveFlight (scene: Scene) slot =
     if canSave scene then
@@ -711,6 +733,9 @@ let private applySectorAtmosphere (scene: Scene) =
 let private canAdvance (scene: Scene) = not scene.Trading && scene.Phase = Salvaging && scene.Wave > 0 && scene.Wave < Mission.stages.Length
 
 let private encounterRoles (scene: Scene) = if scene.Trading then scene.Patrol else (Mission.stage scene.Wave).Enemies
+
+let private pirateEncounter (scene: Scene) =
+    scene.Trading && scene.Sortie.Role = 0 && not (FlightSchool.onRange scene.School.Step)
 
 let private dockBlocked (scene: Scene) =
     scene.School.Step = FlightSchool.Off && scene.Phase = Fighting &&
@@ -779,7 +804,7 @@ let private spawnEnemy (scene: Scene) (index: int) =
 
     let enemy = world.Enemies.[index]
     let role = (encounterRoles scene).[index]
-    EnemyProfiles.configure enemy role (if scene.Trading then (currentSector scene).DangerLevel - 1 else scene.Wave - 1)
+    EnemyProfiles.configureForFaction enemy role (if scene.Trading then (currentSector scene).DangerLevel - 1 else scene.Wave - 1) (not (pirateEncounter scene))
     scene.Brains.[index].Role <- role
     Ship.reset enemy position (Quat.lookRotation (player.Position - position) Vec3.unitY)
     AI.reset scene.Brains.[index] enemy player.Position
@@ -860,7 +885,7 @@ let private updateTradeEncounters (scene: Scene) dt =
             | _ -> "HINTERHALT · Falsches Zollfeuer"
         Hud.notify scene.Hud title "Die Rotte sichert den Fundort. Über einen Kilometer Abstand gewinnen oder den Kontakt ausfechten." 5.
         Sound.pirateAmbush scene.Sound
-    elif Vec3.distance pos (currentSector scene).Outpost.Position < 1450. then updateSectorOps scene dt
+    elif Vec3.distance pos (currentSector scene).Outpost.Position < Universe.reach sector then updateSectorOps scene dt
 
 /// Neue Abschnitte haben feste gemischte Verbände und zeitversetzte Verstärkung.
 let private startWave (scene: Scene) =
@@ -925,6 +950,13 @@ let private tradeTerms (scene: Scene) =
 let private canTrain (scene: Scene) =
     scene.Trading && scene.Sector = 0 && scene.Phase = Salvaging && scene.Sortie.Role = 0
 
+let private fitBattery (scene: Scene) =
+    scene.DaaTurrets <- ShipCatalog.turretMounts scene.Fleet.Active |> Array.map (fun _ -> Turret.create ())
+
+let private resetTurrets (scene: Scene) =
+    Turret.reset scene.Turret
+    fitBattery scene
+
 let private clearScreen (scene: Scene) =
     scene.OuterFlight <- { scene.OuterFlight with Engaged = false }
     for enemy in scene.World.Enemies do enemy.Alive <- false
@@ -934,7 +966,7 @@ let private clearScreen (scene: Scene) =
     scene.EnemiesAlive <- 0
     scene.Phase <- States.salvaging
     scene.Hud.Target <- -1
-    Turret.reset scene.Turret
+    resetTurrets scene
 
 let private endSchool (scene: Scene) =
     if FlightSchool.onRange scene.School.Step then
@@ -1338,6 +1370,10 @@ let private buyAddon (scene: Scene) (id: int) =
         scene.Shop.Notice.textContent <- "Addon bereits installiert, nicht genug Credits oder kein Ausrüstungshafen."
     refreshShop scene
 
+let private snapPlayerCamera (scene: Scene) position rotation =
+    Camera.framePlayer scene.Camera scene.World.Player
+    Camera.snap scene.Camera position rotation
+
 let private refitShip (scene: Scene) order =
     let available = match order with Hull _ -> true | Kit _ -> scene.Trading
     if available && scene.State = Refitting then
@@ -1348,6 +1384,11 @@ let private refitShip (scene: Scene) order =
         | Ok cost ->
             scene.Wallet.Credits <- scene.Wallet.Credits - cost
             applyPlayerStats scene
+            match order with
+            | Hull _ ->
+                resetTurrets scene
+                snapPlayerCamera scene scene.World.Player.Position scene.World.Player.Rotation
+            | Kit _ -> ()
             syncMissileRack scene
             if scene.Fleet.Kit = ShipCatalog.MissilePod then Missiles.reload scene.Missiles
             let hull = ShipCatalog.hulls.[scene.Fleet.Active]
@@ -1410,7 +1451,7 @@ let private arrive (scene: Scene) distance =
     ship.ShieldDelay <- delay
     scene.Input.StickX <- 0.0
     scene.Input.StickY <- 0.0
-    Camera.snap scene.Camera point Quat.identity
+    snapPlayerCamera scene point Quat.identity
     clearDockingArea scene
     applySectorAtmosphere scene
 
@@ -1463,6 +1504,9 @@ let private advanceSchool (scene: Scene) =
         else Sound.uiConfirm scene.Sound
 
 let private configureBomber (ship: Ship) =
+    Ship.configureHull ship false false
+    ship.BoostSpeed <- Ship.cutterBoost
+    ship.BrakeAssist <- 1.0
     ship.ShieldRechargeDelay <- Combat.ShieldRegenDelay
     ship.CruiseSpeed <- 46.0
     ship.MaxYawRate <- 0.87
@@ -1476,6 +1520,7 @@ let private launchSortie (scene: Scene) role =
     let ship = scene.World.Player
     let flight = scene.Sortie
     CapitalFlight.beginSortie flight role ship.Hull ship.Shield
+    Beam.reset scene.World.CruiserBeam
     departShop scene
     clearScreen scene
     if role = CapitalFlight.Bomber then configureBomber ship
@@ -1486,7 +1531,7 @@ let private launchSortie (scene: Scene) role =
         ship.Hull <- flight.ParkedHull
         ship.Shield <- flight.ParkedShield
     Input.reset scene.Input
-    Camera.snap scene.Camera point heading
+    snapPlayerCamera scene point heading
     clearDockingArea scene
     scene.Patrol <- [| EnemyRole.Drone; EnemyRole.Scout |]
     scene.Spawned <- scene.Patrol.Length
@@ -1495,7 +1540,7 @@ let private launchSortie (scene: Scene) role =
             let enemy, brain = scene.World.Enemies.[i], scene.Brains.[i]
             let p = CapitalFlight.position + (if i = 0 then Vec3(-61.0,39.0,202.0) else Vec3(89.0,2.0,148.0))
             let role = scene.Patrol.[i]
-            EnemyProfiles.configure enemy role ((currentSector scene).DangerLevel-1)
+            EnemyProfiles.configureForFaction enemy role ((currentSector scene).DangerLevel-1) true
             Ship.reset enemy p (Quat.lookRotation (point-p) Vec3.up)
             AI.reset brain enemy point
             brain.Role <- role
@@ -1513,6 +1558,7 @@ let private recoverSortie (scene: Scene) message =
         if flight.Role = CapitalFlight.Bomber then flight.ParkedHull, flight.ParkedShield
         else max 1.0 ship.Hull, ship.Shield
     CapitalFlight.standDown flight
+    Beam.reset scene.World.CruiserBeam
     clearScreen scene
     ship.MaxHull <- ShipCatalog.hullStrength scene.Upgrades.[2]
     ship.MaxShield <- ShipCatalog.shieldCapacity scene.Upgrades.[1]
@@ -1570,6 +1616,7 @@ let private updateSortie (scene: Scene) dt =
                 Effects.cruiserBreakup world p Vec3.unitX (-78.0 * hs) (94.0 * hs) (17.0 * hs)
                 CombatLights.blast scene.CombatLights world.Time (p + Vec3.unitX * (8.0 * hs)) Vec3.unitX (86.0 * hs) (25.5 * hs) CombatVfx.TierCruiser
                 world.Customs <- None
+                Beam.reset world.CruiserBeam
                 clearScreen scene
                 f.Landing <- 0.0
                 Hud.notify scene.Hud "HELIOS · DURCHFLUG FREI" "»Frachter Sechs an Hafenmeister. Wir kommen rein.«  B bringt dich zum Dock." 6.0
@@ -1658,10 +1705,10 @@ let private travel (scene: Scene) action =
         | Some plan -> completeTravel scene terms plan None
 
 /// Beginnt ein neues Spiel (aus dem Menue oder nach Game Over).
-let private startGame (scene: Scene) (trading: bool) startHull =
+let private startGame (scene: Scene) (trading: bool) fleet =
     scene.School <- FlightSchool.create ()
-    scene.Fleet <- ShipCatalog.startFleet startHull
-    let hull = ShipCatalog.hulls.[startHull]
+    scene.Fleet <- fleet
+    let hull = ShipCatalog.hulls.[fleet.Active]
     Sound.clearRadio scene.Sound
     scene.SovereignWarningArmed <- false
     scene.Blockade <- Blockade.create ()
@@ -1703,16 +1750,17 @@ let private startGame (scene: Scene) (trading: bool) startHull =
     for i in 0 .. scene.Markets.Length - 1 do
         scene.Markets.[i] <- TradeSystem.createMarket Universe.sectors.[i]
     if trading then Blockade.beginRun scene.Blockade scene.Markets |> ignore
-    Turret.reset scene.Turret
+    resetTurrets scene
     scene.Pickups.Clear()
     Shop.hide scene.Shop
     Array.fill scene.Upgrades 0 scene.Upgrades.Length 0
     scene.Input.UiMode <- false
     World.reset world (if trading then 0 else InitialAsteroids)
+    scene.Defense <- FleetDefense.create None
     if trading then seedTradeBelt scene
     GpuParticles.clear scene.GpuParticles
     Mission.applyLoadout world.Player scene.Upgrades world.Pilot scene.Fleet
-    Camera.snap scene.Camera world.Player.Position world.Player.Rotation
+    snapPlayerCamera scene world.Player.Position world.Player.Rotation
     scene.Score <- 0
     scene.Kills <- 0
     scene.Wave <- 0
@@ -2056,8 +2104,13 @@ let private updateWaves (scene: Scene) (dt: float) =
     hud.Credits <- scene.Wallet.Credits
     hud.CargoUsed <- TradeSystem.usedVolume scene.Cargo
     hud.CargoCapacity <- scene.Cargo.Capacity
-    hud.TurretOwned <- scene.Wallet.TurretOwned
-    hud.TurretTarget <- scene.Turret.Target
+    let optional = scene.Wallet.TurretOwned && scene.Sortie.Role <> CapitalFlight.Bomber
+    hud.TurretCount <- if optional then 1 else 0
+    hud.TurretsTracking <- if optional && scene.Turret.Target >= 0 then 1 else 0
+    if scene.Sortie.Role <> CapitalFlight.Bomber then
+        hud.TurretCount <- hud.TurretCount + scene.DaaTurrets.Length
+        for head in scene.DaaTurrets do
+            if head.Target >= 0 then hud.TurretsTracking <- hud.TurretsTracking + 1
     hud.Salvaging <- scene.Phase = Salvaging
     hud.Trading <- scene.Trading
     hud.MissileReserve <- scene.Missiles.Reserve
@@ -2156,6 +2209,7 @@ let private loadFlight (scene: Scene) json =
         GameSave.restore data scene.World scene.Brains scene.Wallet scene.Cargo scene.Markets scene.Upgrades scene.Turret scene.Pickups
         AI.resync scene.World scene.Brains
         let run = data.Run
+        scene.Defense <- FleetDefense.create run.Defense
         Missiles.reload scene.Missiles
         scene.Missiles.Reserve <- defaultArg run.SalvagedMissiles 0
         WreckVoices.restore (defaultArg run.WreckVoices 0)
@@ -2169,6 +2223,8 @@ let private loadFlight (scene: Scene) json =
             defaultArg run.WreckSalvage Array.empty |> Array.map (fun remaining -> remaining.Id,remaining) |> Map.ofArray
         scene.School <- defaultArg run.School (FlightSchool.create ())
         scene.Fleet <- defaultArg run.Fleet (ShipCatalog.create ())
+        fitBattery scene
+        GameSave.restoreBattery scene.DaaTurrets data
         match data.Research with
         | Some rs ->
             scene.Research.LabInstalled <- rs.LabInstalled
@@ -2234,7 +2290,7 @@ let private loadFlight (scene: Scene) json =
         Sound.unlock scene.Sound
         scene.Hud.Muted <- scene.Sound.Muted
         scene.Camera.OpticsActive <- false
-        Camera.snap scene.Camera scene.World.Player.Position scene.World.Player.Rotation
+        snapPlayerCamera scene scene.World.Player.Position scene.World.Player.Rotation
         applySectorAtmosphere scene
         setState scene States.paused
         let stage = Mission.stage (if scene.Phase = Intermission then run.Wave + 1 else run.Wave)
@@ -2250,9 +2306,34 @@ let private loadFlight (scene: Scene) json =
 
 let private chooseStartShip (scene: Scene) trading =
     (document.getElementById "start-save-note").hidden <- scene.State <> Menu || scene.ResumeJson.IsNone || scene.Saves.Visible
-    StartHangar.show trading (fun hull ->
+    StartHangar.show trading (fun fleet ->
         closeSaves scene
-        startGame scene trading hull)
+        startGame scene trading fleet)
+
+let private startPrologue (scene: Scene) =
+    closeSaves scene
+    Sound.unlock scene.Sound
+    Input.reset scene.Input
+    scene.Input.UiMode <- true
+    scene.Accumulator <- 0.0
+    scene.Camera.Mode <- CameraMode.Chase
+    scene.Camera.OpticsActive <- false
+    let p = Prologue.create ()
+    scene.Prologue <- Some p
+    setState scene States.prologue
+    Prologue.updateCamera p scene.Camera 0.016
+    Prologue.syncUi p
+
+let private finishPrologue (scene: Scene) =
+    scene.Prologue <- None
+    Prologue.hideUi ()
+    Input.reset scene.Input
+    scene.Input.UiMode <- true
+    Camera.framePlayer scene.Camera scene.World.Player
+    scene.Camera.Jolt <- Quat.identity
+    applySectorAtmosphere scene
+    setState scene States.menu
+    chooseStartShip scene true
 
 let private handleSaveAction (scene: Scene) action slot confirmed =
     let ui = scene.Saves
@@ -2350,9 +2431,11 @@ let private pushAsteroids (scene: Scene) (batches: InstanceBatch[]) (backstep: f
             if distance = infinity then true
             else
                 let dx, dy, dz = x - eye.X, y - eye.Y, z - eye.Z
-                let limit = distance + radius
+                // Große Brocken bleiben auch auf niedrigen Stufen weit sichtbar, sonst verschwinden ferne Felder.
+                let limit = distance * max 1.0 (radius / 10.0) + radius
                 dx * dx + dy * dy + dz * dz <= limit * limit
-        if inRange && Frustum.intersectsSphere scene.AsteroidFrustum x y z radius then
+        // Der Riesenbrocken hat sein eigenes Modell (SectorSights) und wird hier nicht gezeichnet.
+        if radius < 150.0 && inRange && Frustum.intersectsSphere scene.AsteroidFrustum x y z radius then
             let half = (float a.[o + 11] + time * float a.[o + 10]) * 0.5
             let s = sin half
             InstanceBatch.pushTRS
@@ -2425,6 +2508,34 @@ let private pushLasers (scene: Scene) (backstep: float) =
             let s = style.Muzzle * (0.55 + 0.45 * k)
             InstanceBatch.pushTRS glow mx my mz cx cy cz cw s s s (style.R * k) (style.G * k) (style.B * k) 1.0
             InstanceBatch.pushTRS glow mx my mz cx cy cz cw (s * 0.45) (s * 0.45) (s * 0.45) (style.CoreR * k) (style.CoreG * k) (style.CoreB * k) 1.0
+
+/// Vom rechten Bugrohr bis zur getroffenen Oberfläche. Ein gemeinsamer Draw-Call
+/// für Kern und beide Säume, auch wenn mehrere Schiffe gleichzeitig feuern.
+let private pushBeams (scene: Scene) (playerPosition: Vec3) alpha =
+    let batch = scene.BeamBatch
+    let world = scene.World
+    let draw (beam: BeamState) origin scale =
+        let hit = beam.Impact + (playerPosition - world.Player.Position)
+        BeamVisuals.push batch scene.GlowBatch scene.Renderer.Lights scene.Camera.Rotation scene.Time beam origin hit scale
+    InstanceBatch.clear batch
+    if world.Player.Alive then
+        for ship in world.Enemies do
+            match ship.Beam with
+            | Some beam when ship.Alive && beam.Charge > 0.0 ->
+                let position = Vec3.lerp ship.PrevPosition ship.Position alpha
+                let rotation = Quat.slerp ship.PrevRotation ship.Rotation alpha
+                draw beam (position + Quat.rotateVec3 rotation ship.GunRight) 1.0
+            | _ -> ()
+        if world.Customs.IsSome && world.CruiserBeam.Charge > 0.0 then
+            draw world.CruiserBeam world.CruiserBeam.Emitter 2.5
+        let defense = scene.Defense
+        if pirateEncounter scene && world.Time < defense.FlashUntil then
+            let axis = defense.Impact - defense.Origin
+            let fade = (defense.FlashUntil - world.Time) / 0.16
+            InstanceBatch.push batch defense.Origin (Quat.lookRotation axis Vec3.up)
+                (Vec3(0.26, 0.26, Vec3.length axis)) (2.4 * fade) (1.3 * fade) (0.25 * fade) 1.0
+            InstanceBatch.push scene.GlowBatch defense.Impact scene.Camera.Rotation
+                (Vec3.one * 3.0) (2.2 * fade) (1.25 * fade) (0.3 * fade) 1.0
 
 /// Partikel: Leuchtpunkte und Glutwolken als Billboards (Rotation = Kamerarotation)
 /// in den additiven Batch, Funken als Leuchtstriche entlang ihrer Flugrichtung,
@@ -2709,6 +2820,7 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
 
     if player.Alive then
         let flash = player.HitFlash
+        let hull = if scene.Sortie.Role = CapitalFlight.Bomber then PlayerMeshes.bomberHull else PlayerMeshes.hulls.[scene.Fleet.Active]
 
         // In der Cockpit-Perspektive wird das eigene Aussenmodell ausgeblendet,
         // damit die Kamera nicht in die Rumpfnase schneidet.
@@ -2727,6 +2839,8 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
                         match scene.Fleet.Active with
                         | 1 -> DeckCargo.haulerMounts
                         | 3 -> DeckCargo.courierMounts
+                        | ShipCatalog.Daa -> DeckCargo.daaMounts
+                        | ShipCatalog.Raupe -> DeckCargo.raupeMounts
                         | _ -> DeckCargo.escortMounts
                     let count = min mounts.Length (job.Tonnes / 4)
                     for i in 0 .. count - 1 do
@@ -2735,12 +2849,14 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
 
             if player.ShieldFlash > 0.01 then
                 let sf = player.ShieldFlash
-                let center = playerPosition + Quat.rotateVec3 playerRotation ShipHardpoints.playerObbCenter
+                let center = playerPosition + Quat.rotateVec3 playerRotation player.ObbCenter
                 let shieldScale =
                     match scene.Fleet.Active with
                     | 1 -> Vec3(3.25, 1.35, 3.65)
                     | 2 -> Vec3(2.45, 0.92, 2.75)
                     | 3 -> Vec3(2.95, 1.05, 3.10)
+                    | ShipCatalog.Daa when player.IsDaaFrigate -> Vec3(8.9, 4.55, 16.4)
+                    | ShipCatalog.Raupe when player.IsRaupe -> Vec3(8.25, 5.85, 16.7)
                     | _ -> Vec3(2.85, 1.05, 2.95)
                 InstanceBatch.push
                     scene.ShieldBatch
@@ -2763,9 +2879,12 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
                 elif focus then 0.92, 0.52, 1.75
                 else 0.35, 1.4, 0.95
             let muzzleSize = if player.Overdrive > 0.0 then 1.15 else 0.95
-            pushEngineHalo scene playerPosition playerRotation ShipHardpoints.playerGunLeft muzzleSize mr mg mb
-            pushEngineHalo scene playerPosition playerRotation ShipHardpoints.playerGunRight muzzleSize mr mg mb
-            let muzzle = playerPosition + Quat.rotateVec3 playerRotation (Vec3(0.0, -0.1, -1.6))
+            pushEngineHalo scene playerPosition playerRotation player.GunLeft muzzleSize mr mg mb
+            pushEngineHalo scene playerPosition playerRotation player.GunRight muzzleSize mr mg mb
+            if player.IsDaaFrigate then
+                pushEngineHalo scene playerPosition playerRotation ShipHardpoints.daaGunLeft muzzleSize mr mg mb
+                pushEngineHalo scene playerPosition playerRotation ShipHardpoints.daaGunRight muzzleSize mr mg mb
+            let muzzle = playerPosition + Quat.rotateVec3 playerRotation (Vec3(0.0, player.GunLeft.Y, player.GunLeft.Z - 0.65))
             Lights.addPoint lights muzzle.X muzzle.Y muzzle.Z 24.0 (mr * 0.65) (mg * 0.65) (mb * 0.65) 1.25
 
         let thrust = if player.Controls.Brake then 0.0 else player.Controls.Throttle
@@ -2774,24 +2893,22 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
         let glow = 0.35 + 0.65 * thrust + 0.9 * player.Boost
         let haloSize = 0.72 + player.Boost * 0.38
         let haloR, haloG, haloB = if courier then 0.68 * glow, 0.32 * glow, 0.08 * glow else 0.06 * glow, 0.26 * glow, 0.6 * glow
-        pushEngineHalo scene playerPosition playerRotation ShipHardpoints.playerEngineLeft haloSize haloR haloG haloB
-        pushEngineHalo scene playerPosition playerRotation ShipHardpoints.playerEngineRight haloSize haloR haloG haloB
-
         // Pro Triebwerk ein breiter Mantel und ein schmaler heisser Kern
         let outerR, outerG, outerB = if courier then 1.0 * glow, 0.48 * glow, 0.1 * glow else 0.10 * glow, 0.36 * glow, 0.95 * glow
-        pushFlame scene playerPosition playerRotation ShipHardpoints.playerEngineLeft length 0.34 outerR outerG outerB
-        pushFlame scene playerPosition playerRotation ShipHardpoints.playerEngineLeft (length * 0.6) 0.17 (0.75 * glow) (0.9 * glow) glow
-        pushFlame scene playerPosition playerRotation ShipHardpoints.playerEngineRight length 0.34 outerR outerG outerB
-        pushFlame scene playerPosition playerRotation ShipHardpoints.playerEngineRight (length * 0.6) 0.17 (0.75 * glow) (0.9 * glow) glow
+        for nozzle, radius in hull.Engines do
+            let size = radius / 0.34
+            let plume = length * sqrt size
+            pushEngineHalo scene playerPosition playerRotation nozzle (haloSize * size) haloR haloG haloB
+            pushFlame scene playerPosition playerRotation nozzle plume radius outerR outerG outerB
+            pushFlame scene playerPosition playerRotation nozzle (plume * 0.6) (radius * 0.5) (0.75 * glow) (0.9 * glow) glow
 
         // Triebwerkslicht: beleuchtet Heck und nahe Asteroiden
-        let engine = playerPosition + Quat.rotateVec3 playerRotation (Vec3(0.0, 0.1, 2.6))
+        let engine = playerPosition + Quat.rotateVec3 playerRotation (Vec3(0.0, 0.1, (fst hull.Engines.[0]).Z + 0.6))
         let lightR, lightG, lightB = if courier then 1.0, 0.56, 0.18 else 0.35, 0.65, 1.0
         Lights.addPoint lights engine.X engine.Y engine.Z 16.0 lightR lightG lightB (0.3 + 0.9 * thrust + 2.4 * player.Boost)
 
         // Positionslichter, nachglühende Düsen und Bremsdüsen des sichtbaren Rumpfs.
         if scene.Camera.Mode = Chase then
-            let hull = if scene.Sortie.Role = CapitalFlight.Bomber then PlayerMeshes.bomberHull else PlayerMeshes.hulls.[scene.Fleet.Active]
             let braking = if player.Controls.Brake then min 1.0 (Vec3.length player.Velocity / 25.0) else 0.0
             ShipLife.push scene.EngineHaloBatch scene.ExhaustBatch scene.Camera.Rotation scene.Time hull playerPosition playerRotation (thrust + player.Boost) braking
             EngineTrails.player scene.Trails scene.GpuParticles player hull playerPosition playerRotation courier
@@ -2822,7 +2939,7 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
             let training = FlightSchool.onRange scene.School.Step
             // Die Modelle tragen ihre Farben selbst; nur die Übungsdrohne bleibt ein Hologramm.
             // Piraten im Handelsflug fliegen dieselben Rümpfe verwittert und uneinheitlich getönt.
-            let pirate = scene.Trading && scene.Sortie.Role = 0 && not training
+            let pirate = pirateEncounter scene
             let tint = if training then Vec3(0.48,1.48,1.20) elif pirate then Encounters.pirateTint i else Vec3.one
             let light = if training then Vec3(0.3,1.3,1.0) elif pirate then Encounters.pirateLight i profile.Tint else profile.Tint
 
@@ -2967,20 +3084,31 @@ let private pushEquipmentAndMinerals (scene: Scene) (position: Vec3) (rotation: 
                 | 6 -> Vec3(0.24, 0.14, 0.04)
                 | _ -> Vec3(0.04, 0.22, 0.22)
             InstanceBatch.push scene.GlowBatch p scene.Camera.Rotation (Vec3(4.0,4.0,4.0)) glow.X glow.Y glow.Z 1.0
-    if scene.Wallet.TurretOwned && scene.World.Player.Alive && scene.Sortie.Role <> CapitalFlight.Bomber then
-        let mount = position + Quat.rotateVec3 rotation Turret.Mount
-        let head = mount - Quat.forward scene.Turret.Rotation * (scene.Turret.Flash * 0.09)
+    let pushTurret socket (turret: AutoTurret) =
+        let mount = position + Quat.rotateVec3 rotation socket
+        let head = mount - Quat.forward turret.Rotation * (turret.Flash * 0.09)
         InstanceBatch.push scene.TurretBaseBatch mount rotation Vec3.one 1.0 1.0 1.0 0.0
-        InstanceBatch.push scene.TurretBatch head scene.Turret.Rotation Vec3.one 1.0 1.0 1.0 0.0
-        if scene.Turret.Flash > 0.0 then
-            let gun = if scene.Turret.LastBarrel = 0 then ShipHardpoints.turretGunLeft else ShipHardpoints.turretGunRight
-            let flash = scene.Turret.Flash
-            pushEngineHalo scene head scene.Turret.Rotation gun (0.28 + flash * 0.25) (0.15 * flash) (1.5 * flash) (1.8 * flash)
+        InstanceBatch.push scene.TurretBatch head turret.Rotation Vec3.one 1.0 1.0 1.0 0.0
+        if turret.Flash > 0.0 then
+            let gun = if turret.LastBarrel = 0 then ShipHardpoints.turretGunLeft else ShipHardpoints.turretGunRight
+            let flash = turret.Flash
+            pushEngineHalo scene head turret.Rotation gun (0.28 + flash * 0.25) (0.15 * flash) (1.5 * flash) (1.8 * flash)
+    let player = scene.World.Player
+    if player.Alive && scene.Sortie.Role <> CapitalFlight.Bomber then
+        if scene.Wallet.TurretOwned then pushTurret (Turret.mountFor player) scene.Turret
+        if scene.DaaTurrets.Length > 0 && scene.Camera.Mode = Chase then
+            Array.iter2 pushTurret (ShipCatalog.turretMounts scene.Fleet.Active) scene.DaaTurrets
 
     LandmarkMeshes.pushLights scene.Landmarks (sectorIndex scene) scene.Time scene.Renderer.Lights scene.EngineHaloBatch scene.Camera.Rotation
     match sightModels with
     | Some sights when scene.Trading ->
         SectorSights.pushLights sights (sectorIndex scene) scene.Time scene.Renderer.Lights scene.Camera.Rotation scene.World.Player.Position
+        match DriftStream.orbit (sectorIndex scene), scene.DriftCentre with
+        | Some orbit, Some centre -> SectorSights.pushDrift sights orbit centre scene.Time scene.Camera.Rotation scene.World.Player.Position
+        | _ -> ()
+        let sending (site: WreckSite) =
+            WreckFields.hasLoot (WreckFields.remaining scene.WreckSalvage site) && WreckVoices.state site.Stock.Id = Sending
+        SectorSights.pushWrecks sights (WreckFields.forSector (sectorIndex scene)) sending scene.Time scene.Renderer.Lights scene.Camera.Rotation scene.World.Player.Position
     | _ -> ()
 
 /// Physische 3D-Sprungtore, rotierende Beschleunigerringe und Portal-Leuchtfeuer.
@@ -2990,7 +3118,7 @@ let private updateGateCrossing (scene: Scene) =
         let sector = currentSector scene
         let event =
             sector.Gates |> Array.tryPick (fun gate ->
-                JumpFlight.trace sector gate scene.Time ship.Radius ship.PrevPosition ship.Position
+            JumpFlight.trace sector gate scene.Time (Ship.gateRadius ship) ship.PrevPosition ship.Position
                 |> Option.map (fun hit -> gate, hit))
         match event with
         | Some (_, struct (FrameContact, fraction)) ->
@@ -3015,6 +3143,15 @@ let private updateGateCrossing (scene: Scene) =
             | _ -> ()
         | None -> ()
 
+/// Fernfeuer: jenseits von `from` Metern wächst ein Lichtpunkt mit der Entfernung mit,
+/// damit Tore und Depot quer durch einen kilometerweiten Sektor sichtbar bleiben.
+let private farBeacon (scene: Scene) (point: Vec3) (from: float) (r: float) (g: float) (b: float) =
+    let distance = Vec3.distance point scene.Camera.Position
+    if distance > from then
+        let fade = min 1.0 ((distance - from) / from)
+        let size = min distance 9000.0 * 0.011
+        InstanceBatch.push scene.GlowBatch point scene.Camera.Rotation (Vec3.one * size) (r * fade) (g * fade) (b * fade) 1.0
+
 let private pushJumpGates (scene: Scene) (playerPosition: Vec3) =
     InstanceBatch.clear scene.GateFrameBatch
     InstanceBatch.clear scene.GateRingBatch
@@ -3038,6 +3175,32 @@ let private pushJumpGates (scene: Scene) (playerPosition: Vec3) =
             let tint = ringTint * (0.33 + strength * 0.95)
             InstanceBatch.push scene.GlowBatch point scene.Camera.Rotation (Vec3.one * glow) tint.X tint.Y tint.Z 1.0
         Lights.addPoint scene.Renderer.Lights gp.X gp.Y gp.Z 78.0 0.28 0.78 1.0 (1.0 + 0.65 * prox)
+        farBeacon scene gp 600.0 (0.30 * (0.7 + 0.3 * sin (scene.Time * 1.7 + gp.X))) 0.75 1.0
+    // Das Depot trägt auf Kilometer-Distanz ein warmes Ansteuerungsfeuer mit Doppelblitz.
+    let flash = System.Math.Pow(max 0.0 (sin (scene.Time * 2.1)), 12.0) + System.Math.Pow(max 0.0 (sin (scene.Time * 2.1 - 0.55)), 12.0)
+    let glow = 0.4 + 0.6 * min 1.0 flash
+    farBeacon scene sector.Outpost.Position 900.0 (1.0 * glow) (0.78 * glow) (0.45 * glow)
+    // Ein grünes Leitfeuer wandert mit dem Wanderfeld, damit man seine Bahn aus der Ferne verfolgen kann.
+    scene.DriftCentre <-
+        if scene.Trading then DriftStream.orbit scene.Sector |> Option.bind (fun orbit -> DriftStream.centroid orbit scene.World.Asteroids)
+        else None
+    // Einsätze senden ein Fernsignal in ihrer Farbe: Notruf rot, Kopfgeld orange, Treibgut gelb, Rettungskapsel weiß.
+    match sectorOps.Current with
+    | Some op when scene.Trading && sectorOps.Sector = scene.Sector && not sectorOps.Inbound ->
+        let strobe rate = System.Math.Pow(max 0.0 (sin (scene.Time * rate)), 10.0)
+        let struct (r, g, b, k) =
+            match op.Kind with
+            | OpKind.Distress -> struct (1.0, 0.12, 0.08, 0.25 + 0.75 * max (strobe 4.2) (strobe 4.2 * 0.0 + System.Math.Pow(max 0.0 (sin (scene.Time * 4.2 - 0.7)), 10.0)))
+            | OpKind.Bounty -> struct (1.0, 0.45, 0.08, 0.5 + 0.5 * strobe 2.0)
+            | OpKind.Flotsam -> struct (1.0, 0.8, 0.35, 0.5 + 0.25 * sin (scene.Time * 1.3))
+            | OpKind.Lifeboat -> struct (0.95, 0.97, 1.0, 0.15 + 0.85 * strobe 6.0)
+        farBeacon scene (op.Position + Vec3(0.0, 40.0, 0.0)) 350.0 (r * k) (g * k) (b * k)
+    | _ -> ()
+    match scene.DriftCentre with
+    | Some centre ->
+        let beat = 0.55 + 0.45 * sin (scene.Time * 3.1)
+        farBeacon scene centre 450.0 (0.45 * beat) (1.0 * beat) (0.55 * beat)
+    | None -> ()
 
 /// Ships in transit and the freighters stationed at the port.
 let private pushFreighters (scene: Scene) =
@@ -3238,7 +3401,7 @@ let private keepCameraOutOfRock (scene: Scene) =
     if moved then
         scene.Camera.Position <- p
 
-let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: float) =
+let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: float) =
     let renderer = scene.Renderer
     let camera = scene.Camera
     let hud = scene.Hud
@@ -3282,6 +3445,7 @@ let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: floa
     pushShips scene position hull alpha
     pushParticles scene backstep
     pushLasers scene backstep
+    pushBeams scene position alpha
     pushEquipmentAndMinerals scene position hull
     pushJumpGates scene position
     pushDust scene
@@ -3292,6 +3456,9 @@ let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: floa
 
     // Zeichnen: erst deckend, dann additiv
     renderer.VeilDensity <- if scene.Trading then OuterRoutes.veilDensity scene.Sector camera.Position scene.World.Time else 0.
+    let struct (hazeNear, hazeFar) = Universe.haze (if scene.Trading then scene.Sector else -1)
+    renderer.HazeNear <- hazeNear
+    renderer.HazeFar <- hazeFar
     Renderer.beginFrame renderer camera.View camera.Projection camera.Position
     Frustum.update scene.AsteroidFrustum renderer.ViewProj
     let rocks =
@@ -3422,6 +3589,7 @@ let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: floa
     Renderer.draw renderer scene.EngineHaloBatch
     Renderer.draw renderer scene.Traffic.Scan
     Renderer.draw renderer scene.LaserBatch
+    if scene.BeamBatch.Count > 0 then Renderer.draw renderer scene.BeamBatch
     Renderer.draw renderer scene.VfxRingBatch
     Renderer.draw renderer scene.VfxStreakBatch
     Renderer.draw renderer scene.GlowBatch
@@ -3468,6 +3636,7 @@ let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: floa
                 Hud.drawWrecks hud renderer.ViewProj sector scene.WreckSalvage position
                 Hud.drawSectorOps hud renderer.ViewProj (Renderer.aspect renderer) sector (if sectorOps.Active then None else sectorOps.Current) scene.PortPackets scene.PortLinkTime scene.World.Asteroids position scene.OuterFlight scene.World.Time scene.Poi
                 Hud.drawSights hud renderer.ViewProj sector position
+                Hud.drawDrift hud renderer.ViewProj (if scene.Trading then DriftStream.orbit sector else None) scene.DriftCentre position
         if scene.Trading && scene.Sector = Blockade.helios then
             let port = (currentSector scene).Outpost.Position
             let berth = port + Quat.rotateVec3 stationOrientation (Vec3(30.5,-12.0,14.7))
@@ -3503,6 +3672,7 @@ let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: floa
                 Hud.drawWrecks hud renderer.ViewProj sector scene.WreckSalvage position
                 Hud.drawSectorOps hud renderer.ViewProj (Renderer.aspect renderer) sector (if sectorOps.Active then None else sectorOps.Current) scene.PortPackets scene.PortLinkTime scene.World.Asteroids position scene.OuterFlight scene.World.Time scene.Poi
                 Hud.drawSights hud renderer.ViewProj sector position
+                Hud.drawDrift hud renderer.ViewProj (if scene.Trading then DriftStream.orbit sector else None) scene.DriftCentre position
         if scene.Trading && scene.Sector = Blockade.helios then
             let port = (currentSector scene).Outpost.Position
             let berth = port + Quat.rotateVec3 stationOrientation (Vec3(30.5,-12.0,14.7))
@@ -3512,9 +3682,31 @@ let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: floa
     | Refitting -> () // Die bebilderte, klickbare Werft liegt als HTML über der Szene.
     | Victory
     | GameOver -> Hud.drawGameOver hud
+    | PlayingPrologue -> ()
 
     if scene.ShowHelp && (scene.State = Playing || scene.State = Paused) then
         Hud.drawHelp hud
+
+let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: float) =
+    match scene.State, scene.Prologue with
+    | PlayingPrologue, Some p ->
+        Prologue.render
+            scene.Renderer
+            scene.Camera
+            scene.Sky
+            scene.Hud
+            scene.PrologueBatches.Value
+            scene.AsteroidBatches.[0].Value
+            scene.ExhaustBatch
+            scene.EngineHaloBatch
+            scene.LaserBatch
+            scene.BeamBatch
+            scene.VfxRingBatch
+            scene.GlowBatch
+            scene.DustBatch
+            scene.GpuParticles
+            p
+    | _ -> renderWorld scene position rotation alpha
 
 // -------------------------------------------------------------------------------------
 //  Schleife
@@ -3532,7 +3724,20 @@ let private initializeFlight () : Scene option =
             let key = unbox<KeyboardEvent> e
             if document.activeElement.tagName = "BUTTON" && (key.key = "Enter" || key.code = "Space") then e.stopPropagation())
         (document.getElementById "menu-launch").addEventListener ("click", fun _ -> scene.Input.Clicked <- true)
-        (document.getElementById "menu-new-game").addEventListener ("click", fun _ -> chooseStartShip scene true)
+        (document.getElementById "menu-new-game").addEventListener ("click", fun _ -> startPrologue scene)
+        (document.getElementById "menu-prologue").addEventListener ("click", fun _ -> startPrologue scene)
+        (document.getElementById "prologue-skip").addEventListener ("click", fun _ ->
+            match scene.Prologue with
+            | Some p -> Prologue.skip p
+            | None -> ())
+        (document.getElementById "prologue-skip-opening").addEventListener ("click", fun _ ->
+            match scene.Prologue with
+            | Some p -> Prologue.skipOpening p
+            | None -> ())
+        (document.getElementById "prologue-trigger-jump").addEventListener ("click", fun _ ->
+            match scene.Prologue with
+            | Some p -> Prologue.triggerEmergencyTest p
+            | None -> ())
         (document.getElementById "school-skip").addEventListener ("click", fun _ -> scene.Input.Pressed.[int GameAction.LeaveSchool] <- 1uy)
         (document.getElementById "school-replay").addEventListener ("click", fun _ ->
             if scene.State = Refitting && canTrain scene then
@@ -3668,7 +3873,6 @@ let private frame (timestamp: float) =
         let input = scene.Input
         let world = scene.World
         let ship = world.Player
-
         // dt deckeln, damit ein Tab-Wechsel keinen Zeitsprung erzeugt
         let elapsed =
             if scene.LastTimestamp < 0.0 then
@@ -3693,7 +3897,15 @@ let private frame (timestamp: float) =
             elif confirm then
                 match scene.ResumeJson with
                 | Some json -> loadFlight scene json
-                | None -> chooseStartShip scene true
+                | None -> startPrologue scene
+        | PlayingPrologue ->
+            match scene.Prologue with
+            | Some p ->
+                if Input.wasPressed input GameAction.LeaveSchool then
+                    Prologue.skip p
+                elif p.Phase = Opening && (confirm || Input.wasPressed input GameAction.Fire) then
+                    Prologue.skipOpening p
+            | None -> finishPrologue scene
         | Playing ->
             if ship.Alive then
                 let wheel = Input.takeWheelThrottle input
@@ -3923,13 +4135,16 @@ let private frame (timestamp: float) =
             | Playing -> 1
             | Paused -> 2
             | Refitting -> 3
-            | Menu | Victory | GameOver -> 0
+            | Menu | Victory | GameOver | PlayingPrologue -> 0
         Sound.setSceneMode scene.Sound sceneMode
         let musicInCombat =
-            scene.State = Playing
-            && scene.School.Step = FlightSchool.Off
-            && ((scene.Phase = Fighting && (scene.World.Enemies |> Array.exists (fun e -> e.Alive)))
-                || (scene.Sortie.Role <> 0 && not scene.Blockade.Lifted))
+            match scene.State, scene.Prologue with
+            | PlayingPrologue, _ -> false
+            | Playing, _ ->
+                scene.School.Step = FlightSchool.Off
+                && ((scene.Phase = Fighting && (scene.World.Enemies |> Array.exists (fun e -> e.Alive)))
+                    || (scene.Sortie.Role <> 0 && not scene.Blockade.Lifted))
+            | _ -> false
         Sound.setMusicCombat scene.Sound musicInCombat
         let aetherTrafficNear =
             scene.Traffic.Contacts
@@ -3939,11 +4154,14 @@ let private frame (timestamp: float) =
                     m.Aether && Vec3.distanceSq ship.Position c.Position <= 780.0 * 780.0
                 | None -> false)
         let musicAetherPresent =
-            scene.State = Playing
-            && scene.School.Step = FlightSchool.Off
-            && ((currentSector scene).Id = "morgenlicht-bastion"
-                || scene.World.Customs.IsSome
-                || aetherTrafficNear)
+            match scene.State, scene.Prologue with
+            | PlayingPrologue, _ -> false
+            | Playing, _ ->
+                scene.School.Step = FlightSchool.Off
+                && ((currentSector scene).Id = "morgenlicht-bastion"
+                    || scene.World.Customs.IsSome
+                    || aetherTrafficNear)
+            | _ -> false
         Sound.setMusicAether scene.Sound musicAetherPresent
         let thrust = if ship.Controls.Brake then 0.0 else ship.Controls.Throttle
         Sound.updateEngine scene.Sound (engineActive && not mapVisible) thrust ship.Boost
@@ -3952,7 +4170,7 @@ let private frame (timestamp: float) =
         let simulate =
             match scene.State with
             | _ when scene.Saves.Visible || mapVisible -> false
-            | Menu | Paused | Refitting | Victory -> false
+            | Menu | Paused | Refitting | Victory | PlayingPrologue -> false
             | _ -> true
 
         if simulate then
@@ -3969,9 +4187,13 @@ let private frame (timestamp: float) =
 
                 if FlightSchool.onRange scene.School.Step then
                     FlightSchool.guideTarget scene.School.Step world.Time world.Enemies.[0]
+                elif pirateEncounter scene && scene.Phase = Fighting then
+                    AI.raid world scene.Brains scene.Cargo PhysicsStep
+                    if scene.State = Playing then FleetDefense.update world scene.Brains scene.Defense
                 else AI.update world scene.Brains PhysicsStep
                 if scene.State = Playing && not (FlightSchool.onRange scene.School.Step) then
                     Turret.update world scene.Turret (scene.Wallet.TurretOwned && scene.Sortie.Role <> CapitalFlight.Bomber) PhysicsStep
+                    if scene.DaaTurrets.Length > 0 then Turret.updateBattery world scene.DaaTurrets PhysicsStep
                     if scene.Sortie.Role <> CapitalFlight.Bomber && scene.School.Step = FlightSchool.Off && Input.wasPressed input GameAction.LaunchTorpedo then
                         let reserveBefore = scene.Missiles.Reserve
                         match Missiles.tryLaunch world scene.Missiles scene.Hud.Target with
@@ -4012,12 +4234,22 @@ let private frame (timestamp: float) =
                     scene.ReflectorCooldown <- max 0.0 (scene.ReflectorCooldown - PhysicsStep)
                     if Research.has scene.Research Research.PhaseReflector && ship.Alive && ship.Controls.Boost && not scene.PrevBoostDown && scene.ReflectorCooldown <= 0.0 then
                         let cleared = Physics.clearEnemyBolts world ship.Position 45.0
-                        if cleared > 0 then
+                        let beams = BeamCombat.reflect world
+                        if cleared + beams > 0 then
                             scene.ReflectorCooldown <- 12.0
                             ship.ShieldFlash <- 0.9
-                            Hud.notify scene.Hud "PHASEN-REFLEKTOR" (sprintf "%d feindliche Bolzen abgelenkt" cleared) 1.8
+                            let message =
+                                if beams = 0 then sprintf "%d feindliche Bolzen abgelenkt" cleared
+                                elif beams = 1 then "Strahl unterbrochen"
+                                else sprintf "%d Strahlen unterbrochen" beams
+                            Hud.notify scene.Hud "PHASEN-REFLEKTOR" message 1.8
                             Sound.refit scene.Sound
                     scene.PrevBoostDown <- ship.Controls.Boost
+                // Das Wanderfeld folgt seiner Bahn, auch während eines Gefechts.
+                if scene.Trading then
+                    match DriftStream.orbit scene.Sector with
+                    | Some orbit -> DriftStream.steer orbit world.Asteroids PhysicsStep
+                    | None -> ()
                 Physics.step world PhysicsStep
                 updatePoiCrossing scene
                 updateGateCrossing scene
@@ -4138,6 +4370,52 @@ let private frame (timestamp: float) =
             scene.SaveTimer <- scene.SaveTimer + elapsed
             if scene.SaveRetryDelay <= 0.0 && (scene.SaveDirty || (scene.SaveTimer >= 20.0 && scene.FlightChanged)) then
                 saveFlight scene "auto"
+
+        // Separater Simulationspfad für den spielbaren Prolog „NULL-SIGNATUR“
+        if scene.State = PlayingPrologue && not saveUiHandled then
+            match scene.Prologue with
+            | Some p ->
+                scene.Input.UiMode <- p.Phase <> Battle
+                let wheel = if p.Phase = Battle then Input.takeWheelThrottle input else 0.0
+                if p.Phase = Battle then
+                    if Input.wasPressed input GameAction.ThrottleFull then p.Wraith.Throttle <- 1.0
+                    elif Input.wasPressed input GameAction.ThrottleZero then p.Wraith.Throttle <- 0.0
+                    // Die Taste 1 gehört im Dock zum Geschützkauf, im Prolog zum Energieslot.
+                    if Input.wasPressed input GameAction.BuyTurret then
+                        p.Wraith.Arc.Selected <- not p.Wraith.Arc.Selected
+                let mutable pInput : PrologueInput =
+                    { Pitch = Input.pitch input
+                      Yaw = Input.yaw input
+                      Roll = Input.roll input
+                      Throttle =
+                        if Input.isDown input GameAction.Brake then 0.0
+                        elif wheel <> 0.0 then max 0.0 (min 1.0 (p.Wraith.Throttle + wheel))
+                        else -1.0
+                      ThrottleDelta = Input.throttleChange input * 0.85
+                      Brake = Input.isDown input GameAction.Brake
+                      Boost = Input.isDown input GameAction.Boost
+                      Fire = Input.fire input
+                      LaunchTorpedo = Input.wasPressed input GameAction.LaunchTorpedo
+                      CycleTarget = Input.wasPressed input GameAction.CycleTarget
+                      TargetNearest = Input.wasPressed input GameAction.TargetNearest }
+                scene.Accumulator <- scene.Accumulator + dt
+                let mutable pSteps = 0
+                while scene.Accumulator >= PhysicsStep && pSteps < MaxStepsPerFrame do
+                    Prologue.step p pInput PhysicsStep
+                    // Pro Tastendruck nur ein Ziel weiterschalten, auch bei mehreren Physikschritten.
+                    if pInput.CycleTarget || pInput.TargetNearest || pInput.LaunchTorpedo then
+                        pInput <- { pInput with CycleTarget = false; TargetNearest = false; LaunchTorpedo = false }
+                    if p.Phase = Battle then Input.centerStick input PhysicsStep
+                    scene.Accumulator <- scene.Accumulator - PhysicsStep
+                    pSteps <- pSteps + 1
+                if scene.Accumulator >= PhysicsStep then
+                    scene.Accumulator <- scene.Accumulator % PhysicsStep
+                Prologue.playAudioCues p scene.Sound
+                Prologue.updateCamera p scene.Camera dt
+                Prologue.syncUi p
+                if Prologue.isDone p then
+                    finishPrologue scene
+            | None -> finishPrologue scene
 
         // Menüs bleiben animiert; Kampfzeit und Aufrüstungswahl bleiben eingefroren.
         if not simulate then

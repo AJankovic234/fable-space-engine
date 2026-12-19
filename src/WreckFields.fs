@@ -35,19 +35,23 @@ module WreckFields =
         Universe.sectors |> Array.map (fun sector ->
             match sector.Id with
             | "wracksaum" ->
-                [| site "wracksaum-konvoi" "Wrack des Erzfrachters" FreighterWreck (v 258 85 -415) 0.42 -0.19 9 0
-                   site "wracksaum-eskorte" "Wrack der Konvoieskorte" PatrolWreck (v 382 121 -490) -0.61 0.51 3 2 |]
+                [| site "wracksaum-konvoi" "Wrack der »Mittagsschicht«" FreighterWreck (v 258 85 -415) 0.42 -0.19 9 0
+                   site "wracksaum-eskorte" "Wrack der »Zaunkönig«" PatrolWreck (v 382 121 -490) -0.61 0.51 3 2 |]
             | "schleierpass" ->
-                [| site "schleierpass-wache" "Wrack des Wachschiffs" PatrolWreck (v 216 -61 -459) -0.95 -0.39 4 3
-                   site "schleierpass-depot" "Wrack des Versorgungsschiffs" FreighterWreck (v 332 -113 -539) 0.89 0.46 7 1 |]
+                [| site "schleierpass-wache" "Wrack der »Graue Sieben«" PatrolWreck (v 216 -61 -459) -0.95 -0.39 4 3
+                   site "schleierpass-depot" "Wrack der »Tante Mila«" FreighterWreck (v 332 -113 -539) 0.89 0.46 7 1 |]
             // Je ein einzelnes Wrack abseits von Station und Toren in den übrigen Sektoren.
-            | "outer-belt" -> [| site "haldens-kurier" "Wrack des Kuriers" PatrolWreck (v -150 70 -430) 0.80 0.33 3 1 |]
-            | "slag-refinery" -> [| site "sohle-tanker" "Wrack des Filtertankers" FreighterWreck (v -560 90 -330) -0.35 0.24 6 0 |]
-            | "frontier-drift" -> [| site "stimmen-schuerfer" "Wrack des Schürfers" FreighterWreck (v 393 -98 -67) 1.10 -0.28 5 0 |]
-            | "kepler-yard" -> [| site "jahrnull-schlepper" "Wrack des Werftschleppers" PatrolWreck (v 380 -40 -420) -1.25 0.41 4 1 |]
-            | "aether-relay" -> [| site "baender-horchpod" "Wrack des Horch-Pods" PatrolWreck (v 120 -30 -500) 0.55 -0.47 2 1 |]
-            | "morgenlicht-bastion" -> [| site "finsternis-stoerer" "Wrack des Störschleppers" PatrolWreck (v -190 -60 -520) -0.70 0.29 3 2 |]
-            | "kaltstrom" -> [| site "kaltstrom-zellen" "Wrack des Zellenfrachters" FreighterWreck (v -220 40 -470) 0.25 0.36 6 0 |]
+            | "outer-belt" ->
+                [| site "haldens-kurier" "Wrack der Kestrel-09" PatrolWreck (v 900 -700 -1500) 0.80 0.33 3 1
+                   // Schiffsfriedhof »Stille Schicht« im Außenring: zwei Wracks beiderseits des Kreuzers.
+                   site "friedhof-leichter" "Wrack der »Schichtende«" FreighterWreck (v 1700 -1420 -5560) -0.52 0.27 8 0
+                   site "friedhof-geleit" "Wrack der »Letzter Gruß«" PatrolWreck (v 1250 -1560 -5930) 1.34 -0.44 4 3 |]
+            | "slag-refinery" -> [| site "sohle-tanker" "Wrack der »Atemzug«" FreighterWreck (v -560 90 -330) -0.35 0.24 6 0 |]
+            | "frontier-drift" -> [| site "stimmen-schuerfer" "Wrack der »Mika-04«" FreighterWreck (v 393 -98 -67) 1.10 -0.28 5 0 |]
+            | "kepler-yard" -> [| site "jahrnull-schlepper" "Wrack der »Feierabend«" PatrolWreck (v 380 -40 -420) -1.25 0.41 4 1 |]
+            | "aether-relay" -> [| site "baender-horchpod" "Wrack der »Ohr Vier«" PatrolWreck (v 120 -30 -500) 0.55 -0.47 2 1 |]
+            | "morgenlicht-bastion" -> [| site "finsternis-stoerer" "Wrack der »Alte Schuld«" PatrolWreck (v -190 -60 -520) -0.70 0.29 3 2 |]
+            | "kaltstrom" -> [| site "kaltstrom-zellen" "Wrack der »Erster Winter«" FreighterWreck (v -220 40 -470) 0.25 0.36 6 0 |]
             | _ -> Array.empty)
 
     let forSector index = fields.[index]
@@ -85,6 +89,22 @@ module WreckFields =
     let private hazard = MeshColor.rgb 0.50 0.20 0.05
     let private lamp = MeshColor.glow 1.0 0.49 0.18 0.85
     let private beam = ProceduralMeshes.beam
+    let private signal = MeshColor.glow 1.0 0.1 0.05 0.9
+    let private hot = MeshColor.glow 1.0 0.34 0.07 0.75
+
+    /// Notrufsender: Gittermast mit Sendekasten, Querstreben und rotem Topplicht.
+    let private transmitter (b: MeshBuilder) (foot: Vec3) height =
+        let top = foot + v 0.0 height 0.0
+        for dx, dz in [ -0.5, -0.5; 0.5, -0.5; 0.0, 0.6 ] do
+            beam b (foot + v dx 0.0 dz) (top + v (dx * 0.3) 0.0 (dz * 0.3)) 0.09 bare
+        for k in 1 .. 4 do
+            let y = height * float k / 5.0
+            beam b (foot + v -0.45 y -0.45) (foot + v 0.45 y -0.45) 0.06 bare
+        b.Box(foot + v 0.0 0.6 0.0, v 0.9 0.6 0.8, hazard)
+        b.Box(top + v 0.0 0.35 0.0, v 0.28 0.35 0.28, signal)
+        // Kleine Richtantenne, schief vom Aufprall.
+        b.Slab([| top + v -0.2 -1.6 0.3; top + v 1.6 -2.2 1.0; top + v 1.8 -0.6 1.4; top + v 0.0 -0.2 0.4 |],
+            [| 0.05; 0.05; 0.05; 0.05 |], Vec3.normalize (v -0.3 0.2 1.0), bare)
 
     let private freighter (b: MeshBuilder) =
         // A torn-off bow leaves the carrier bed and three cargo bays exposed.
@@ -108,6 +128,26 @@ module WreckFields =
             let ring z r = ProceduralMeshes.ring(10, x, -1.6, z, r, r)
             b.Loft([| ring 13. 2.4; ring 19. 2.6; ring 21. 1.9 |], true, false, steel)
             b.Loft([| ring 21. 1.9; ring 19.4 1.2 |], false, true, soot)
+        // Abgerissener Bug: Spanten ragen verbogen aus der Bruchkante, Bleche klappen nach außen.
+        for k, z in [ 0, -18.4; 1, -20.6; 2, -22.6 ] do
+            let w = 7.8 - float k * 1.1
+            let bend = float k * 0.9
+            beam b (v -w -3.6 z) (v (-w - 0.3) 0.8 (z - bend * 0.4)) 0.34 bare
+            if k < 2 then beam b (v (-w - 0.3) 0.8 (z - bend * 0.4)) (v (-w * 0.35) (1.9 + bend) (z - 0.9)) 0.3 bare
+            beam b (v w -3.6 z) (v (w + 0.4 * float k) (-0.2 - bend) (z - 0.6)) 0.34 bare
+            beam b (v -w -3.7 z) (v (w * (1.0 - 0.3 * float k)) -3.7 (z + 0.3)) 0.3 steel
+        b.Slab([| v -8.3 -2.2 -16.8; v -10.2 -1.0 -21.0; v -9.2 1.0 -19.8; v -8.0 0.2 -16.9 |], [| 0.1; 0.1; 0.1; 0.1 |], Vec3.unitX, steel)
+        b.Slab([| v 8.0 -3.4 -14.4; v 10.9 -2.6 -19.4; v 9.8 -0.6 -18.2; v 8.3 -0.9 -14.6 |], [| 0.1; 0.1; 0.1; 0.1 |], Vec3.unitX, soot)
+        b.Slab([| v -3.0 -1.0 -16.9; v 2.6 -0.9 -17.0; v 3.4 0.6 -20.4; v -2.2 1.4 -19.6 |], [| 0.1; 0.1; 0.1; 0.1 |], Vec3.normalize (v 0.0 1.0 0.3), soot)
+        // Abgerissene Kabelstränge hängen aus dem Rumpf.
+        for x, dx, len in [ -3.0, -1.2, 7.0; 1.5, 0.8, 9.5; 4.2, 1.9, 6.0; -5.6, -0.4, 5.0 ] do
+            let top = v x -1.6 -17.0
+            let mid = top + v (dx * 0.5) (-len * 0.5) -2.0
+            beam b top mid 0.13 soot
+            beam b mid (mid + v (dx * 0.5) (-len * 0.5) 0.9) 0.11 soot
+        // Im offenen Laderaum glimmt noch ein Kabelbrand.
+        b.Box(v -4.5 -1.2 -10.0, v 2.2 0.25 1.6, hot)
+        transmitter b (v -2.0 5.5 13.0) 8.4
 
     let private patrol (b: MeshBuilder) =
         let section z w lo hi = ProceduralMeshes.hullSection 0.0 z w lo hi
@@ -124,6 +164,38 @@ module WreckFields =
         b.Box(v 5.7 9.6 8., v 0.25 0.25 0.4, lamp)
         for z in [-6.; -2.; 2.; 6.] do
             beam b (v -3.7 -0.5 z) (v -6.2 0.9 (z+1.)) 0.31 bare
+        // Der linke Flügel ist abgebrochen: Holme stehen aus der Bruchkante, ein Kabel hängt heraus.
+        for z, len in [ -5.0, 3.4; -1.0, 2.6; 3.0, 3.0 ] do
+            beam b (v -6.3 0.2 z) (v (-6.3 - len) (0.6 + len * 0.15) (z + 0.8)) 0.22 bare
+        beam b (v -6.9 0.1 6.6) (v -8.2 -3.4 7.6) 0.1 soot
+        beam b (v -8.2 -3.4 7.6) (v -8.0 -6.8 9.2) 0.09 soot
+        // Ausgebrannte Triebwerke, im rechten glimmt der Reaktorrest.
+        for x in [ -1.6; 1.6 ] do
+            let ring z r = ProceduralMeshes.ring(8, x, 0.2, z, r, r)
+            b.Loft([| ring 12.4 1.25; ring 14.6 1.45 |], false, false, soot)
+            b.Loft([| ring 14.6 1.45; ring 14.0 0.7 |], false, true, (if x > 0.0 then hot else soot))
+
+    /// Lichtpunkte im Modell (lokal): Topplicht des Notrufsenders, Funkenschlag an den Bruchkanten,
+    /// Gasleck (Ort und Richtung) und Glutnester.
+    let signalTip kind =
+        match kind with
+        | FreighterWreck -> v -2.0 14.3 13.0
+        | PatrolWreck -> v 5.7 9.9 8.0
+
+    let sparks kind =
+        match kind with
+        | FreighterWreck -> [| v -7.9 0.8 -18.6; v 6.6 -3.2 -17.5; v 1.8 -1.0 -17.3 |]
+        | PatrolWreck -> [| v -9.4 1.0 -4.2; v -6.5 0.2 2.8 |]
+
+    let leak kind =
+        match kind with
+        | FreighterWreck -> v 5.6 -1.6 21.0, v 0.25 0.1 1.0
+        | PatrolWreck -> v -6.4 0.1 -1.0, v -1.0 0.25 -0.2
+
+    let embers kind =
+        match kind with
+        | FreighterWreck -> [| v -4.5 -0.6 -10.0; v 3.9 0.2 -0.4 |]
+        | PatrolWreck -> [| v 1.6 0.2 14.2 |]
 
     let mesh kind =
         let b = MeshBuilder()
@@ -189,9 +261,14 @@ module WreckVoices =
               "wracksaum-konvoi", call "Erzfrachter »Mittagsschicht«" "Lademeisterin Brit Sommer" "Antrieb ist tot, die Erzpresse läuft aber noch. Falls uns jemand einsammelt, die Rettungskapseln hängen an Backbord. Bitte kurz bestätigen."
               "wracksaum-eskorte", call "Eskorte »Zaunkönig«" "Leutnant Aki Brandt" "Hier Zaunkönig, der Konvoi sollte raus sein. Meine Steuerdüsen sind hin. Ich bleib auf dem Kanal, bis das jemand quittiert."
               "schleierpass-wache", call "Wachschiff »Graue Sieben«" "Wachführer Leo Aders" "Wir sind genau auf der vermessenen Spur, Baken stehen. Warte mal, da kommt was ohne Kennung aus dem Nebel, die schießen auf uns!"
+              "friedhof-leichter", call "Erzleichter »Schichtende«" "Schiffsführer Karl Wittek" "Schichtende an Kestrel. Der Kreuzer vor uns ist mitten durchgebrochen, wir stecken in seinen Trümmern fest. Zählt uns bei der Ausfahrt nicht mit, wir kommen nach."
+              "friedhof-geleit", call "Geleitboot »Letzter Gruß«" "Bootsmann Rike Sand" "Letzter Gruß an alle hinter uns: nicht in die Lücke einfliegen, da treibt das Heck quer. Ich halte das Warnlicht an, solange die Batterie reicht."
               "schleierpass-depot", call "Versorger »Tante Mila«" "Proviantmeister Ole Rask" "Vierzig Zellen für Raureif sind noch an Bord, aber der Antrieb nimmt kein Gas mehr an. Sagt denen Bescheid, es wird später." ]
 
-    let private order = WreckFields.stocks |> Array.map (fun stock -> stock.Id)
+    // Später hinzugekommene Wracks stehen hinten, damit die Bits älterer Spielstände ihren Platz behalten.
+    let private order =
+        let late, early = WreckFields.stocks |> Array.map (fun stock -> stock.Id) |> Array.partition (fun id -> id.StartsWith "friedhof-")
+        Array.append early late
     let private slot id = Array.findIndex ((=) id) order
 
     /// Zwei Bit je Wrack in der Reihenfolge von WreckFields.stocks: 0 sendet, 1 gesichert, 2 gekappt.

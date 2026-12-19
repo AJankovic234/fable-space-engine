@@ -7,11 +7,11 @@ namespace SpaceEngine
 module AetherTrafficMeshes =
     let private ivory = MeshColor.rgb 0.50 0.505 0.50
     let private shadowIvory = MeshColor.rgb 0.235 0.245 0.255
-    let private gold = MeshColor.rgb 0.54 0.345 0.07
+    let internal gold = MeshColor.rgb 0.54 0.345 0.07
     let private bronze = MeshColor.metal 0.30 0.20 0.085
     let private graphite = MeshColor.rgb 0.032 0.037 0.045
     let private steel = MeshColor.metal 0.20 0.22 0.24
-    let private carmine = MeshColor.rgb 0.34 0.016 0.024
+    let internal carmine = MeshColor.rgb 0.34 0.016 0.024
     let private redLens = MeshColor.glass 0.85 0.045 0.02 0.80
     let private canopy = MeshColor.glass 0.028 0.036 0.045 0.08
     let private window = MeshColor.glow 0.72 0.88 1.0 0.70
@@ -31,7 +31,7 @@ module AetherTrafficMeshes =
     let private rib = ProceduralMeshes.hullSection
 
     /// Das Oberdeck, die Schulter, der vertikale Gürtel und der Kiel bekommen eigene Werkstoffe.
-    let private shell (b: MeshBuilder) (ribs: Vec3[][]) deck shoulder flank bottom =
+    let internal shell (b: MeshBuilder) (ribs: Vec3[][]) deck shoulder flank bottom =
         let colors = [| deck; shoulder; flank; bottom; bottom; bottom; flank; shoulder |]
         let center (r: Vec3[]) = (r.[0] + r.[4]) * 0.5
         for a, c in Array.pairwise ribs do
@@ -43,7 +43,7 @@ module AetherTrafficMeshes =
         b.PolygonOutward(Array.last ribs, center ribs.[ribs.Length - 2], flank)
 
     /// Aufgesetzte Bleche und Fenster direkt auf einer Spantfläche (t längs, u quer).
-    let private panel (b: MeshBuilder) (a: Vec3[]) (c: Vec3[]) face t0 t1 u0 u1 depth color edge =
+    let internal panel (b: MeshBuilder) (a: Vec3[]) (c: Vec3[]) face t0 t1 u0 u1 depth color edge =
         let j = (face + 1) % 8
         let at t u = Vec3.lerp (Vec3.lerp a.[face] a.[j] u) (Vec3.lerp c.[face] c.[j] u) t
         let points = [| at t0 u0; at t1 u0; at t1 u1; at t0 u1 |]
@@ -53,7 +53,7 @@ module AetherTrafficMeshes =
         ProceduralMeshes.armorPanel b points outward depth color edge
 
     /// Tief liegender Ionenring mit einzeln gefassten Düsenblättern.
-    let private drive (b: MeshBuilder) (exit: Vec3) r =
+    let internal driveWith core wall (b: MeshBuilder) (exit: Vec3) r =
         let ring dz scale = ProceduralMeshes.ring (12,exit.X,exit.Y,exit.Z + dz*r,scale*r,scale*r)
         let back, neck, lip = ring -1.7 0.88, ring -0.76 0.80, ring 0. 1.
         let inner, throat = ring 0. 0.78, ring -0.54 0.55
@@ -63,9 +63,11 @@ module AetherTrafficMeshes =
             b.PolygonOutward([| neck.[i]; neck.[j]; lip.[j]; lip.[i] |], exit,
                              (if i % 3 = 0 then bronze else steel))
             b.PolygonOutward([| lip.[i]; lip.[j]; inner.[j]; inner.[i] |], exit - Vec3.unitZ, shadowIvory)
-            b.Triangle(inner.[i], inner.[j], throat.[j], ionWall)
-            b.Triangle(inner.[i], throat.[j], throat.[i], ionWall)
-        b.PolygonOutward(throat, exit - Vec3.unitZ * r, ion)
+            b.Triangle(inner.[i], inner.[j], throat.[j], wall)
+            b.Triangle(inner.[i], throat.[j], throat.[i], wall)
+        b.PolygonOutward(throat, exit - Vec3.unitZ * r, core)
+
+    let private drive = driveWith ion ionWall
 
     let private positionLamp (b: MeshBuilder) (p: Vec3) size =
         b.Box(p, Vec3(size * 0.48,size * 0.7,size * 1.75), bronze)
@@ -79,7 +81,7 @@ module AetherTrafficMeshes =
         |> Array.map (fun (u,v) -> Vec3(u*w,y,z+v*length))
 
     /// Karminschild mit gebrochenem A und freistehendem Stern im Winkel.
-    let private fleetShield (b: MeshBuilder) (origin: Vec3) (across: Vec3) (up: Vec3) (normal: Vec3) =
+    let internal fleetShield (b: MeshBuilder) (origin: Vec3) (across: Vec3) (up: Vec3) (normal: Vec3) =
         let point (x,y) = origin + across*x + up*y
         let outline =
             [| -1.,0.68; -0.76,0.95; 0.76,0.95; 1.,0.68; 0.84,-0.31; 0.,-1.; -0.84,-0.31 |]

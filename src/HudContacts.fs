@@ -92,6 +92,10 @@ let targetPanel (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Sh
     let state =
         if training then "UNBEWAFFNET" elif brain.FiringBurst then "FEUERSALVE"
         elif charging then "LÄDT AUF"
+        elif brain.Maneuver = AiManeuver.Reserve then "RESERVE"
+        elif brain.Maneuver = AiManeuver.Line then "FEUERLINIE"
+        elif brain.Maneuver = AiManeuver.Pincer then "ZANGE"
+        elif brain.Maneuver = AiManeuver.Withdrawal then "RÜCKZUG"
         else
             match brain.State with
             | AiState.Attack -> "ANGRIFF" | AiState.Evade -> "MANÖVER"

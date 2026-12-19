@@ -5,9 +5,9 @@ namespace SpaceEngine
 [<RequireQualifiedAccess>]
 module AttendanceMeshes =
     let private v x y z = Vec3(x,y,z)
-    let private petrol = MeshColor.rgb 0.052 0.165 0.162
+    let internal petrol = MeshColor.rgb 0.052 0.165 0.162
     let private faded = MeshColor.rgb 0.15 0.24 0.22
-    let private cream = MeshColor.rgb 0.55 0.51 0.385
+    let internal cream = MeshColor.rgb 0.55 0.51 0.385
     let private paper = MeshColor.rgb 0.59 0.558 0.43
     let private ink = MeshColor.rgb 0.040 0.057 0.057
     let private rubber = MeshColor.rubber 0.033 0.038 0.038
@@ -39,7 +39,7 @@ module AttendanceMeshes =
         b.PolygonOutward(Array.last sections,center sections.[sections.Length-2],belt)
 
     /// Die Beschriftung besteht aus breiten Schablonenstrichen mit freiem Innenraum.
-    let private registry (b: MeshBuilder) (origin: Vec3) (across: Vec3) (up: Vec3) (normal: Vec3) =
+    let internal registry (b: MeshBuilder) (origin: Vec3) (across: Vec3) (up: Vec3) (normal: Vec3) =
         let print points =
             b.PolygonOutward(points |> Array.map (fun (x,y) -> origin + across*x + up*y),origin-normal,ink)
         print [|0.,0.; 0.15,0.; 0.15,1.; 0.,1.|]

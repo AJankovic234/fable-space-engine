@@ -93,9 +93,9 @@ module Research =
     /// Namen der Funde, die Apex-Knoten entsiegeln (Index = Sektor im Fundarchiv).
     let relicName (relic: int) =
         match relic with
-        | 3 -> "Trockendock B (Jahr Null)"
-        | 5 -> "Sleeve-Satellit (Sperrzone Morgenlicht)"
-        | 8 -> "Kursprotokoll 17 (Schleierpass)"
+        | 3 -> "Trockendock B (Docksburg)"
+        | 5 -> "Sleeve-Satellit (Herrfort)"
+        | 8 -> "Kursprotokoll 17 (Bielefehlt)"
         | _ -> "Archivfund"
 
     /// Das Bord-Labor selbst gibt es nur bei Dr. Mara Lind auf Forschungs-Relais Theta.
@@ -172,7 +172,7 @@ module Research =
            { Id = PhaseReflector; Branch = 1; Tier = 4; TierLabel = "DURCHBRUCH"
              Name = "TG-4-Spoofingfilter"
              Source = "Band von 2034 · nur Relais Theta"
-             Summary = "Booster-Zündung löst alle 12 s einen Abwehrimpuls aus, der feindliche Bolzen im 45-m-Umkreis vernichtet."
+             Summary = "Booster-Zündung unterbricht aktive Strahlen und vernichtet feindliche Bolzen im 45-m-Umkreis. Alle 12 s verfügbar."
              Log = "ARCHIVBAND 14.03.2034: Signal als Spoofing verworfen. Lind hat die alte Filtertabelle umgeschrieben, damit anfliegende Ladungen am Bug abreißen."
              Credits = 1450
              Materials = [| CommodityId.CryoOre, 6; CommodityId.PlasmaCores, 4; CommodityId.NavData, 3 |]

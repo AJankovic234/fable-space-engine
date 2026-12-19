@@ -164,6 +164,13 @@ module Shop =
             ui.BuyFiveButtons.[i].disabled <- not canBuy || entry.Stock < 2 || TradeSystem.freeVolume cargo < good.UnitVolume * 2
             ui.SellButtons.[i].disabled <- not canSell
             ui.SellFiveButtons.[i].disabled <- not canSell || owned < 2 || entry.Stock >= entry.MaxStock - 1
+        let turretTitle =
+            match fleet.Active with
+            | ShipCatalog.Daa -> "Fünfter Turm · Mitteldeck"
+            | ShipCatalog.Raupe -> "Vierter Turm · Frachtdeck"
+            | _ -> "Auto-Turret"
+        (document.getElementById "turret-title").textContent <- turretTitle
+        ui.Buttons.[0].setAttribute ("aria-label", turretTitle + " kaufen")
         for i in 0..3 do
             let available = Economy.available wallet levels i
             let price = Economy.priceFor terms levels i
@@ -203,7 +210,7 @@ module Shop =
             | "station-bazaar" -> "Freihafen Drift-9. Liegegebühr bar, kein Zollscan. Werkstatt Kipper in Bucht 4."
             | "station-kepler" -> "Orbitalwerft Kepler-07. Anflugkontrolle automatisiert, abgelaufene Kennungen werden abgewiesen."
             | "station-aether" -> "Relais Theta. Messbetrieb auf Kanal RT-9, Störungen im Nahbereich möglich."
-            | "station-bastion" -> "Sperrzone Morgenlicht. Zutritt nur mit aktiver Platin-Kennung. Nicht gelistete Schiffe werden eingezogen."
+            | "station-bastion" -> "Sperrzone Herrfort. Zutritt nur mit aktiver Platin-Kennung. Nicht gelistete Schiffe werden eingezogen."
             | "station-kaltstrom" -> "Destille Raureif · Kühlkreis unter Volllast für Morgenlicht. Bezahlung nur in Zellen oder Fracht."
             | "station-wracksaum" -> "Letzte Leine · Schlepper 44 im Einsatz. Annahme von Titanschrott und Kernen an Luke B."
             | "station-schleierpass" -> "Graue Wacht · Baken 1 bis 6 aktiv. Keine Gebühren für Durchflug, Warnung vor fremden Geleitrufen."

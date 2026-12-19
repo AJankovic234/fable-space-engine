@@ -23,6 +23,7 @@ type EnemyProfile =
       Shield: float
       FireInterval: float
       LaserDamage: float
+      AetherBeam: BeamProfile option
       AttackRange: float
       PreferredRange: float
       BreakDistance: float
@@ -48,6 +49,7 @@ module EnemyProfiles =
           Shield = 0.0
           FireInterval = 0.7
           LaserDamage = 4.0
+          AetherBeam = None
           AttackRange = 205.0
           PreferredRange = 115.0
           BreakDistance = 35.0
@@ -84,6 +86,7 @@ module EnemyProfiles =
     let private gunship =
         { drone with
             Name = "Kanonenboot"
+            AetherBeam = Some Beam.aether
             Color = "#ff798e"
             Tint = Vec3(1.3, 0.35, 0.5)
             CruiseSpeed = 23.0
@@ -230,8 +233,9 @@ module EnemyProfiles =
         if role = EnemyRole.Scout then Vec3(0.3, 0.45, 0.0) else Vec3.zero
 
     /// Vor Ship.reset aufrufen. Wiederverwendung eines Slots skaliert nie kumulativ.
-    let configure (ship: Ship) (role: EnemyRole) (level: int) =
+    let configureForFaction (ship: Ship) (role: EnemyRole) (level: int) aether =
         let p = profile role
+        ship.Beam <- if aether then Option.map Beam.create p.AetherBeam else None
         let progression = float (max 0 (min 12 (level - 1)))
         let healthScale = 1.0 + progression * 0.04
         ship.CruiseSpeed <- p.CruiseSpeed
@@ -253,3 +257,6 @@ module EnemyProfiles =
         ship.ObbHalf <- half * scale
         ship.GunLeft <- hull.GunLeft * scale
         ship.GunRight <- hull.GunRight * scale
+
+    /// Übungsziele und Piraten haben nur die konventionelle Bewaffnung des Rumpfs.
+    let configure ship role level = configureForFaction ship role level false

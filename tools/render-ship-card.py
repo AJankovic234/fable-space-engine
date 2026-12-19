@@ -1,29 +1,52 @@
-"""After npm run build:
-blender --background artifacts/werft/eisvogel.blend --python tools/render-ship-card.py -- eisvogel [--save-scene]
+"""After npm run build (or the check 'Fable und Tests'):
+blender --background artifacts/werft/eisvogel.blend --python tools/render-ship-card.py -- <ship|alle>
+        [--ansicht karte|verfolger|beide] [--bilder <folder>] [--save-scene] [--vorschau]
 
-Pass catalogue art names or kepler-bomber (with both mounted torpedoes) to select hulls.
-Re-renders a shipyard card from the hull mesh the game draws. The camera and the positions of
-the lights come from the opened scene; their strength, the surround and the exposure are set
-below (YARD_LIGHT). With --save-scene the scene's own model of each rendered hull is replaced
-by the game mesh and the .blend is saved, so a later render from the scene cannot fall back
-to an outdated model.
+Ships are the catalogue art names or kepler-bomber (with both mounted torpedoes); 'alle' selects
+all seven, no name selects eisvogel. Re-renders a shipyard card from the hull mesh the game draws,
+including its vertex normals. The camera direction and the positions of the lights come from the
+opened scene; their strength, the surround and the exposure are set below (YARD_LIGHT). Large
+hulls are scaled by their span into that light rig.
+
+--ansicht    karte (default) renders the card into public/assets/ships, verfolger renders the
+             angle of the game's chase camera into --bilder only, beide does both.
+--bilder     copies <ship>.webp (the card as it was, kept once in artifacts/werft/vorher),
+             <ship>-neu.webp and <ship>-verfolger.webp into the folder. With 'alle' and beide the
+             three pictures become one panel <ship>-tafel.webp.
+--save-scene replaces the scene's own model of each rendered hull by the game mesh and saves the
+             .blend, so a later render from the scene cannot fall back to an outdated model.
+--vorschau   renders into --bilder only; no project file changes. Excludes --save-scene.
 """
 import colorsys
 import json
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import bpy
-from mathutils import Vector
+import numpy as np
+from mathutils import Matrix, Vector
 
 root = Path(__file__).resolve().parents[1]
-args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-save_scene = "--save-scene" in args
-names = [arg for arg in args if not arg.startswith("--")] or ["eisvogel"]
+cards = root / "public" / "assets" / "ships"
+archive = root / "artifacts" / "werft" / "vorher"
+SHIPS = ("kutter", "lastkahn", "sperber", "eisvogel", "sturmfalke", "sozialraupe", "kepler-bomber")
+VIEWS = ("karte", "verfolger", "beide")
 # The scene's AgX view transform washes out paint. Lit surfaces get this much extra saturation
 # so the weathered hull colours read as they do in the game, without turning back into candy.
 PAINT_SATURATION = 1.15
+WIDTH, HEIGHT = 720, 400
+# The light rig is set up for the 4.4 m starter hulls. Anything longer than LARGE_SPAN metres (the
+# 25 m DAA hulls) is shrunk so its span becomes LIGHT_SPAN, which puts every large hull alike into
+# it. LIGHT_SPAN = 4.75 m equals the earlier fixed factor of 0.19 at a span of 25 m.
+LARGE_SPAN, LIGHT_SPAN = 12.0, 4.75
+# Chase camera offsets of src/Camera.fs in game coordinates (Y up, bow towards -Z). Like
+# Camera.framePlayer, the two DAA classes have their own; every other hull uses standardChase.
+STANDARD_CHASE = (0.0, 4.4, 14.0)
+FRIGATE_CHASE = (0.0, 10.05, 35.5)
+TRANSPORTER_CHASE = (0.0, 11.4, 42.5)
 
 # The cards are lit like a dock at night, not like a showroom: a dark cold surround, one hard
 # key, hardly any fill, a cool edge to cut the silhouette out of the panel and a sodium-vapour
@@ -39,42 +62,127 @@ YARD_LIGHT = {
     },
 }
 
+
+def fail(reason, remedy):
+    sys.exit(f"render-ship-card: {reason}\nAusweg: {remedy}")
+
+
+def options(args):
+    """Read and check the command line before anything is written."""
+    picked, view, images, save_scene, preview = [], "karte", None, False, False
+    rest = iter(args)
+    for arg in rest:
+        if arg == "--save-scene":
+            save_scene = True
+        elif arg == "--vorschau":
+            preview = True
+        elif arg in ("--ansicht", "--bilder"):
+            value = next(rest, None)
+            if not value or value.startswith("--"):
+                fail(f"{arg} braucht einen Wert.",
+                     "--ansicht karte|verfolger|beide bzw. --bilder <Ordner> angeben.")
+            if arg == "--ansicht":
+                view = value
+            else:
+                images = Path(value).resolve()
+        elif arg.startswith("--"):
+            fail(f"Unbekannter Schalter {arg}.",
+                 "Erlaubt sind --ansicht, --bilder, --save-scene und --vorschau.")
+        else:
+            picked.append(arg)
+
+    unknown = [name for name in picked if name != "alle" and name not in SHIPS]
+    if unknown:
+        fail(f"Unbekanntes Schiff: {', '.join(unknown)}.",
+             f"Erlaubte Namen: {', '.join(SHIPS)} oder alle.")
+    if view not in VIEWS:
+        fail(f"Unbekannte Ansicht {view}.", f"Erlaubt sind {', '.join(VIEWS)}.")
+    if images is None and (preview or view != "karte"):
+        fail("Verfolgeransicht und --vorschau brauchen einen Bilderordner.",
+             "--bilder <Ordner> ergänzen.")
+    if preview and save_scene:
+        fail("--vorschau und --save-scene schließen sich aus.", "Einen der beiden Schalter weglassen.")
+    if images is not None:
+        if images.is_relative_to(root / "public") or images.is_relative_to(archive):
+            fail("Der Bilderordner würde Werftkarten oder Vorher-Bilder überschreiben.",
+                 "Einen Ordner außerhalb von public/ und artifacts/werft/vorher/ wählen.")
+        if images.exists() and not images.is_dir():
+            fail("--bilder zeigt auf eine Datei.", "Einen Ordner angeben.")
+
+    names = list(SHIPS) if "alle" in picked else list(dict.fromkeys(picked)) or ["eisvogel"]
+    panels = "alle" in picked and view == "beide"
+    return names, view, images, save_scene, preview, panels
+
+
+names, view, images, save_scene, preview, panels = options(
+    sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+
+for module in ("PlayerMeshes.js", "ShipCatalog.js", "ProceduralMeshes.js"):
+    if not (root / "build" / module).is_file():
+        fail(f"build/{module} fehlt, der Spielcode ist noch nicht übersetzt.",
+             "Zuerst den Prüfbefehl 'Fable und Tests' (npm test) laufen lassen.")
+
 # Transfer the same triangles, colours and emissions that WebGL draws.
 extract = """
 import { PlayerMeshes_models as models, PlayerMeshes_bomber as bomber, PlayerMeshes_torpedo as torpedo } from './build/PlayerMeshes.js';
-import { ShipCatalog_hulls as hulls } from './build/ShipCatalog.js';
-import { ShipHardpoints_bomberRails as rails } from './build/ProceduralMeshes.js';
+import { ShipCatalog_hulls as hulls, ShipCatalog_turretMounts as turretMounts } from './build/ShipCatalog.js';
+import { ShipHardpoints_bomberRails as rails, ShipHardpoints_daaTurrets as mounts, ShipHardpoints_raupeTurrets as roof,
+         ProceduralMeshes_autoTurret as turret, ProceduralMeshes_autoTurretBase as base } from './build/ProceduralMeshes.js';
 const pick = JSON.parse(process.argv[1]);
 const byName = new Map(hulls.map((hull, i) => [hull.Art, models[i]]));
 const extract = mesh => [Array.from(mesh.Vertices), Array.from(mesh.Indices)];
-function card(name) {
-    if (name !== 'kepler-bomber') {
-        if (!byName.has(name)) throw new Error('Unknown ship card: ' + name);
-        return extract(byName.get(name)());
-    }
-    const [vertices, indices] = extract(bomber());
-    const payload = torpedo();
-    for (const rail of rails) {
-        const start = vertices.length / 10;
-        const mounted = payload.Vertices.slice();
-        for (let i = 0; i < mounted.length; i += 10) {
-            mounted[i] += rail.X;
-            mounted[i + 1] += rail.Y;
-            mounted[i + 2] += rail.Z;
+function attach([vertices, indices], part, socket, yaw = 0) {
+    const start = vertices.length / 10;
+    const mounted = part.Vertices.slice();
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (let i = 0; i < mounted.length; i += 10) {
+        for (const k of [i, i + 3]) {
+            const x = mounted[k], z = mounted[k + 2];
+            mounted[k] = c*x + s*z;
+            mounted[k + 2] = -s*x + c*z;
         }
-        for (const value of mounted) vertices.push(value);
-        for (const index of payload.Indices) indices.push(start + index);
+        mounted[i] += socket.X;
+        mounted[i + 1] += socket.Y;
+        mounted[i + 2] += socket.Z;
     }
-    return [vertices, indices];
+    for (const value of mounted) vertices.push(value);
+    for (const index of part.Indices) indices.push(start + index);
 }
-console.log(JSON.stringify(pick.map(card)));
+function card(name) {
+    const hull = name === 'kepler-bomber' ? bomber : byName.get(name);
+    if (!hull) throw new Error('Unknown ship card: ' + name);
+    const result = extract(hull());
+    if (name === 'kepler-bomber') {
+        const payload = torpedo();
+        for (const rail of rails) attach(result, payload, rail);
+    } else if (name === 'sturmfalke' || name === 'sozialraupe') {
+        const foot = base(), head = turret();
+        const transport = name === 'sozialraupe';
+        for (const mount of transport ? roof : mounts) {
+            attach(result, foot, mount);
+            const yaw = transport ? (mount.Z > 8 ? 2.91 : -0.21) : -Math.sign(mount.X) * (mount.Z < 0 ? 0.15 : 0.55);
+            attach(result, head, mount, yaw);
+        }
+    }
+    return result;
+}
+function shipClass(name) {
+    // Like Camera.framePlayer, go by catalogue index: only the two DAA classes have own mounts.
+    const own = turretMounts(hulls.findIndex(hull => hull.Art === name));
+    return own === roof ? 'transporter' : own === mounts ? 'frigate' : 'standard';
+}
+console.log(JSON.stringify(pick.map(name => [...card(name), shipClass(name)])));
 """
-meshes = json.loads(subprocess.check_output(
-    ["node", "--input-type=module", "-e", extract, json.dumps(names)], cwd=root))
+try:
+    meshes = json.loads(subprocess.check_output(
+        ["node", "--input-type=module", "-e", extract, json.dumps(names)], cwd=root))
+except (OSError, subprocess.CalledProcessError) as error:
+    fail(f"Die Schiffsmodelle ließen sich nicht aus build/ lesen ({error}).",
+         "Node installieren bzw. den Prüfbefehl 'Fable und Tests' erneut laufen lassen.")
 
 scene = bpy.context.scene
-scene.render.resolution_x = 720
-scene.render.resolution_y = 400
+scene.render.resolution_x = WIDTH
+scene.render.resolution_y = HEIGHT
 scene.render.resolution_percentage = 100
 scene.render.film_transparent = True
 scene.render.image_settings.file_format = "WEBP"
@@ -114,6 +222,11 @@ def material(key):
     return mat
 
 
+def blender_axes(x, y, z):
+    """Game Y is up and the bow points to -Z."""
+    return (x, -z, y)
+
+
 def frame_hull(camera, points):
     """Fit the model silhouette with the same margin on every landscape card."""
     bpy.context.view_layer.update()
@@ -127,9 +240,74 @@ def frame_hull(camera, points):
     camera.data.ortho_scale = max(right - left, (top - bottom) * aspect) / 0.89
 
 
-for name, (vertices, indices) in zip(names, meshes):
-    # Vertex layout: position, normal, colour, emissive. Game Y is up and the bow points to -Z.
-    points = [(vertices[i], -vertices[i + 2], vertices[i + 1]) for i in range(0, len(vertices), 10)]
+def render(camera_matrix, points, filepath):
+    scene.camera.matrix_world = camera_matrix
+    frame_hull(scene.camera, points)
+    scene.render.filepath = filepath
+    bpy.ops.render.render(write_still=True)
+
+
+def chase_camera(ship_class):
+    """The yard camera moved behind and above the ship, at the chase angle of the game."""
+    chase = {"frigate": FRIGATE_CHASE, "transporter": TRANSPORTER_CHASE}.get(ship_class, STANDARD_CHASE)
+    offset = Vector(blender_axes(*chase))
+    location = offset.normalized() * yard_camera.translation.length
+    return Matrix.LocRotScale(location, (-location).to_track_quat("-Z", "Y"), None)
+
+
+def compose(sources, target):
+    """Put the pictures side by side; a missing one leaves its place empty."""
+    cells = []
+    for source in sources:
+        cell = np.zeros((HEIGHT, WIDTH, 4), dtype=np.float32)
+        if source.exists():
+            image = bpy.data.images.load(str(source))
+            if tuple(image.size) != (WIDTH, HEIGHT):
+                image.scale(WIDTH, HEIGHT)
+            image.pixels.foreach_get(cell.ravel())
+            bpy.data.images.remove(image)
+        cells.append(cell)
+    panel = bpy.data.images.new("panel", WIDTH * len(cells), HEIGHT, alpha=True)
+    panel.pixels.foreach_set(np.concatenate(cells, axis=1).ravel())
+    panel.filepath_raw = str(target)
+    panel.file_format = "WEBP"
+    panel.save()
+    bpy.data.images.remove(panel)
+
+
+def shoot(name, ship_class, points, folder):
+    """Render the requested views of one hull and collect its pictures in folder."""
+    card = cards / (name + ".webp")
+    if view != "verfolger":
+        before = card
+        if folder:
+            stored = archive / (name + ".webp")
+            if not preview and not stored.exists() and card.exists():
+                archive.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(card, stored)
+            before = stored if stored.exists() else card
+            if before.exists():
+                shutil.copyfile(before, folder / (name + ".webp"))
+        if preview:
+            render(yard_camera, points, str(folder / (name + "-neu.webp")))
+        else:
+            render(yard_camera, points, bpy.path.relpath(str(card)))
+            if folder:
+                shutil.copyfile(card, folder / (name + "-neu.webp"))
+    if view != "karte":
+        # A saved scene must keep the card camera, or the next run would start from behind.
+        kept, scale = scene.camera.matrix_world.copy(), scene.camera.data.ortho_scale
+        render(chase_camera(ship_class), points, str(folder / (name + "-verfolger.webp")))
+        scene.camera.matrix_world, scene.camera.data.ortho_scale = kept, scale
+
+
+yard_camera = scene.camera.matrix_world.copy()
+if images:
+    images.mkdir(parents=True, exist_ok=True)
+for name, (vertices, indices, ship_class) in zip(names, meshes):
+    # Vertex layout: position, normal, colour, emissive.
+    points = [blender_axes(*vertices[i:i + 3]) for i in range(0, len(vertices), 10)]
+    normals = [blender_axes(*vertices[i + 3:i + 6]) for i in range(0, len(vertices), 10)]
     faces = [tuple(indices[i:i + 3]) for i in range(0, len(indices), 3)]
     data = bpy.data.meshes.new(name + "-card")
     data.from_pydata(points, [], faces)
@@ -141,11 +319,23 @@ for name, (vertices, indices) in zip(names, meshes):
             slots[key] = len(slots)
             data.materials.append(material(key))
         polygon.material_index = slots[key]
+    # Shade exactly like the game: its own vertex normals, flat or smooth as the mesh says.
+    data.polygons.foreach_set("use_smooth", [True] * len(data.polygons))
+    data.normals_split_custom_set([normals[loop.vertex_index] for loop in data.loops])
     model = bpy.data.objects.new(name + "-card", data)
     scene.collection.objects.link(model)
-    frame_hull(scene.camera, points)
-    scene.render.filepath = bpy.path.relpath(str(root / "public" / "assets" / "ships" / (name + ".webp")))
-    bpy.ops.render.render(write_still=True)
+    span = max(max(axis) - min(axis) for axis in zip(*points))
+    if span > LARGE_SPAN:
+        model.scale = (LIGHT_SPAN / span,) * 3
+    bpy.context.view_layer.update()
+    placed = [model.matrix_world @ Vector(p) for p in points]
+    if panels:
+        with tempfile.TemporaryDirectory(dir=images) as scratch:
+            shoot(name, ship_class, placed, Path(scratch))
+            compose([Path(scratch) / (name + suffix + ".webp") for suffix in ("", "-neu", "-verfolger")],
+                    images / (name + "-tafel.webp"))
+    else:
+        shoot(name, ship_class, placed, images)
     model.hide_render = True
 
 if save_scene:
@@ -156,5 +346,7 @@ if save_scene:
         model = bpy.data.objects[name + "-card"]
         model.name = model.data.name = name
         model.hide_render = False
+    # The .blend is public: never keep a path into the picture folder in it.
+    scene.render.filepath = bpy.path.relpath(str(cards / (names[-1] + ".webp")))
     bpy.context.preferences.filepaths.save_version = 0  # no .blend1 backup next to the repo file
     bpy.ops.wm.save_mainfile()

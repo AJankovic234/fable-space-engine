@@ -10,7 +10,7 @@ type MissionStage =
 [<RequireQualifiedAccess>]
 module Mission =
     let stages =
-        [| { Name = "HALDENS RUH"
+        [| { Name = "GÜTSEL"
              Objective = "Räume die erste Patrouille aus dem Sprungkorridor."
              Hint = "Drohnen feuern im Schwarm gleichzeitig. Mit T ein Ziel wählen und der Vorhaltemarke folgen."
              Enemies = [| EnemyRole.Drone; EnemyRole.Drone; EnemyRole.Drone; EnemyRole.Scout |] }
@@ -20,7 +20,7 @@ module Mission =
              Enemies = [| EnemyRole.Scout; EnemyRole.Drone; EnemyRole.Drone; EnemyRole.Scout; EnemyRole.Drone; EnemyRole.Scout |] }
            { Name = "BLOCKADE"
              Objective = "Zerschlage die Kanonenboote und ihre Eskorte."
-             Hint = "Kanonenboote halten Abstand. In der Feuerpause zeigen sie die Breitseite: dann angreifen."
+             Hint = "Glüht das Bugrohr rot, flieg quer zum Strahl oder geh hinter einem Asteroiden in Deckung."
              Enemies = [| EnemyRole.Gunship; EnemyRole.Drone; EnemyRole.Drone; EnemyRole.Scout; EnemyRole.Drone; EnemyRole.Gunship; EnemyRole.Scout; EnemyRole.Drone |] }
            { Name = "SCHWERES GESCHWADER"
              Objective = "Schalte die Bomber im inneren Asteroidenfeld aus."
@@ -44,6 +44,7 @@ module Mission =
         ship.ShieldRechargeDelay <- Combat.ShieldRegenDelay
         ship.LaserDamage <- 12.0
         ship.FireInterval <- 0.13
+        Ship.configureHull ship false false
         ship.PiercingShots <- false
         ship.ScatterShots <- false
         ship.BoltSpeedScale <- 1.0
@@ -55,20 +56,30 @@ module Mission =
 
     let applyLoadout (ship: Ship) (modules: int[]) pilot fleet =
         let hull = ShipCatalog.hulls.[fleet.Active]
+        let daa = fleet.Active = ShipCatalog.Daa
+        let raupe = fleet.Active = ShipCatalog.Raupe
         let trained = PilotSkills.level pilot 2 >= 1
         let turns = hull.Handling * ShipCatalog.handlingMultiplier fleet.Kit * (if trained then 1.2 else 1.0)
         ship.LaserDamage <- ShipCatalog.laser hull fleet.Kit modules.[0] trained
         ship.FireInterval <- ShipCatalog.fireInterval fleet.Kit
+        Ship.configureHull ship daa raupe
         ship.PiercingShots <- ShipCatalog.piercing fleet.Kit
         ship.ScatterShots <- ShipCatalog.scatter fleet.Kit
         ship.BoltSpeedScale <- ShipCatalog.boltSpeedMultiplier fleet.Kit
         ship.ShieldRechargeDelay <- ShipCatalog.rechargeDelay fleet.Kit
-        ship.MaxPitchRate <- Ship.cutterPitch * turns
-        ship.MaxYawRate <- Ship.cutterYaw * turns
+        let profile = hull.Profile
+        ship.MaxPitchRate <- Ship.cutterPitch * turns * profile.Pitch
+        ship.MaxYawRate <- Ship.cutterYaw * turns * profile.Yaw
         ship.MaxRollRate <- Ship.cutterRoll * turns
+        ship.RollAgility <- profile.Roll
+        ship.TurnResponse <- profile.Response
+        ship.TurnRelease <- profile.Release
+        ship.DriftDamping <- profile.Drift
+        ship.BrakeDamping <- profile.Brake
         ship.CruiseSpeed <- ShipCatalog.cruise hull fleet.Kit trained
-        ship.BoostSpeed <- ShipCatalog.boostSpeed fleet.Kit
-        ship.BrakeAssist <- if trained then 1.35 else 1.0
+        let boost = if daa then 150.0 elif raupe then 24.0 else Ship.cutterBoost
+        ship.BoostSpeed <- ShipCatalog.boostSpeedFor boost fleet.Kit
+        ship.BrakeAssist <- ShipCatalog.brakeAssist fleet.Active trained
 
     let applyPilot ship modules pilot = applyLoadout ship modules pilot (ShipCatalog.create ())
 

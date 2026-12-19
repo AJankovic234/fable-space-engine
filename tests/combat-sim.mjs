@@ -2,7 +2,7 @@
 // Grundlage für tests/combat.test.mjs und das Audit tests/combat-audit.mjs).
 // Ein Skript-Pilot fliegt den Spielerkutter: Vorhalt, 1,5°-Feuerkegel, wandernder Zielfehler,
 // optional Ausweichen auf sichtbare Aufladung. Deterministisch über den festen World-Rng.
-import { EnemyProfiles_profile as profile, EnemyProfiles_configure as configure } from "../build/EnemyProfiles.js";
+import { EnemyProfiles_profile as profile, EnemyProfiles_configureForFaction as configure } from "../build/EnemyProfiles.js";
 import { AI_createBrain as createBrain, AI_reset as resetBrain, AI_update as updateAI } from "../build/AI.js";
 import {
   ShipModule_reset as resetShip,
@@ -87,7 +87,7 @@ export function createSim(options = {}) {
 export function spawn(sim, index, role, position, level = 0) {
   const { world, brains } = sim;
   const enemy = world.Enemies[index];
-  configure(enemy, role, level);
+  configure(enemy, role, level, sim.options.aether ?? false);
   if (sim.options.legacy) legacyShape(enemy, role);
   const toPlayer = sub(world.Player.Position, position);
   resetShip(enemy, position, lookRotation(len(toPlayer) > 1e-3 ? toPlayer : new Vec3(0, 0, -1), new Vec3(0, 1, 0)));
@@ -255,7 +255,7 @@ const upgradeOrder = [0, 1, 2, 0, 1];
 /// Ein Missionsabschnitt mit dem Verstärkungstakt aus Main (3 zu Beginn, dann Zweiergruppen,
 /// Bossreserve und Eskortenruf über Encounters).
 export function stage(wave, options = {}) {
-  const sim = createSim(options);
+  const sim = createSim({ aether: true, ...options });
   const player = sim.world.Player;
   const levels = new Int32Array(3);
   for (let i = 0; i < wave - 1; i++) applyUpgrade(player, levels, upgradeOrder[i]);

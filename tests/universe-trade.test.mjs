@@ -121,7 +121,7 @@ test("trading arbitrage works between MiningDepot and Refinery and updates stati
   assert.ok(bought.CreditsDelta + sold.CreditsDelta + rest.CreditsDelta > 0, "Travel between specialized stations remains profitable");
 });
 
-test("Kaltstrom buys fuel from Helios and supplies cryo ore for the way back", () => {
+test("Eissen buys fuel from Helios and supplies cryo ore for the way back", () => {
   const helios = createMarket(tryFindSector("slag-refinery"));
   const kaltstrom = createMarket(tryFindSector("kaltstrom"));
   const wracksaum = createMarket(tryFindSector("wracksaum"));

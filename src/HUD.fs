@@ -65,8 +65,8 @@ type Hud =
       mutable Trading: bool
       mutable Trips: int
       mutable TradeProfit: int
-      mutable TurretOwned: bool
-      mutable TurretTarget: int
+      mutable TurretCount: int
+      mutable TurretsTracking: int
       mutable MissileAmmo: int
       mutable MissileCapacity: int
       mutable MissileReserve: int
@@ -260,8 +260,8 @@ module Hud =
           Trading = true
           Trips = 0
           TradeProfit = 0
-          TurretOwned = false
-          TurretTarget = -1
+          TurretCount = 0
+          TurretsTracking = 0
           MissileAmmo = Missiles.MaxAmmo
           MissileCapacity = Missiles.MaxAmmo
           MissileReserve = 0
@@ -893,7 +893,7 @@ module Hud =
                 match entry with
                 | Some ship ->
                     let p = ship.Position
-                    let reach = if ship.Broadcast then 850.0 else 600.0
+                    let reach = if ship.Broadcast || Traffic.models.[int ship.Class].FleetRole <> "" then 850.0 else 600.0
                     if Vec3.distanceSq p position <= reach*reach then
                         project hud viewProj p.X p.Y p.Z
                         if onScreen hud then
@@ -911,7 +911,13 @@ module Hud =
                 | None -> ()
             match contact with
             | Some ship ->
-                let tint = if Traffic.models.[int ship.Class].Aether then Amber else Cyan
+                let model = Traffic.models.[int ship.Class]
+                let tint =
+                    if Traffic.isStealth model then "#5ee8ff"
+                    elif Traffic.isNox model then "#ff6e5c"
+                    elif Traffic.isFta model then "#ffce7b"
+                    elif model.FleetRole <> "" then "#d2abff"
+                    elif model.Aether then Amber else Cyan
                 let distance = int (Vec3.distance ship.Position position)
                 queueMarker hud HudContacts.Circle sx sy 4.0 tint 36 false ship.Name (ship.Detail + " · " + string distance + " m")
             | None -> ()
@@ -947,12 +953,28 @@ module Hud =
         for s in SectorSights.forSector sector do
             let distance = Vec3.distance s.Position position
             if distance > s.Radius then
-                let p = s.Position + Vec3(0.0, s.Radius * 0.45, 0.0)
+                let p = s.Position + Vec3(0.0, min 200.0 (s.Radius * 0.45), 0.0)
                 project hud viewProj p.X p.Y p.Z
                 if onScreen hud then
-                    let near = distance < 700.0 && not hud.InCombat
+                    // Ferne Orte nennen Namen und Distanz, sobald die Nase auf sie zeigt.
+                    let aimed = Math.Sqrt((hud.ScreenX - hud.Width * 0.5) ** 2.0 + (hud.ScreenY - hud.Height * 0.5) ** 2.0) < hud.Height * 0.2
+                    let near = (distance < 700.0 || aimed) && not hud.InCombat
                     queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 4.0 Cyan 25 (not near)
                         (s.Name + " · " + string (int distance) + " m") ""
+
+    /// Das Wanderfeld: Name und Distanz, sobald es nah ist oder die Nase darauf zeigt.
+    let drawDrift (hud: Hud) (viewProj: Mat4) (orbit: DriftOrbit option) (centre: Vec3 option) (position: Vec3) =
+        match orbit, centre with
+        | Some o, Some c ->
+            let distance = Vec3.distance c position
+            if distance > o.Tube then
+                project hud viewProj c.X c.Y c.Z
+                if onScreen hud then
+                    let aimed = Math.Sqrt((hud.ScreenX - hud.Width * 0.5) ** 2.0 + (hud.ScreenY - hud.Height * 0.5) ** 2.0) < hud.Height * 0.2
+                    let near = (distance < 900.0 || aimed) && not hud.InCombat
+                    queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 5.0 Green 28 (not near)
+                        (o.Name + " · " + string (int distance) + " m") "Treibt auf eigener Bahn · etwas Erz im Pulk"
+        | _ -> ()
 
     /// Sektorlage: der offene Einsatz (am Bildrand als Peilung) und die Erznester des
     /// Sektors mit ihren noch ungebrochenen Erzadern.
@@ -1025,7 +1047,7 @@ module Hud =
                     queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 6.0 (if veins > 0 then Amber else CyanDim) 40 hud.InCombat
                         ("Erznest " + nest.Name + " · " + string (int distance) + " m") detail
         match op with
-        | Some op when Vec3.distance position outer.Port < 1450. ->
+        | Some op when Vec3.distance position outer.Port < Universe.reach sector ->
             let p = op.Position
             let distance = Vec3.distance p position
             let x,y,glyph = bearing p HudContacts.Diamond
@@ -1689,8 +1711,12 @@ module Hud =
             fill ctx Amber
             ctx.fillText (string hud.Credits + " CR", w-28.0, walletY+8.0)
             ctx.font <- FontSmall
-            fill ctx (if hud.TurretOwned then Cyan else TextDim)
-            let turret = if not hud.TurretOwned then "AUTO-TURRET · WERFT: 350 CR" elif hud.TurretTarget >= 0 then "AUTO-TURRET · ZIEL ERFASST" else "AUTO-TURRET · SUCHT ZIEL"
+            fill ctx (if hud.TurretCount > 0 then Cyan else TextDim)
+            let turret =
+                match hud.TurretCount with
+                | 0 -> "AUTO-TURRET · WERFT: 350 CR"
+                | 1 -> if hud.TurretsTracking > 0 then "AUTO-TURRET · ZIEL ERFASST" else "AUTO-TURRET · SUCHT ZIEL"
+                | n -> sprintf "%d TÜRME · %d MIT ZIEL" n hud.TurretsTracking
             ctx.fillText (turret, w-28.0, walletY+43.0)
             fill ctx (if hud.CargoUsed >= hud.CargoCapacity then Amber else Cyan)
             ctx.fillText ("FRACHT " + string hud.CargoUsed + "/" + string hud.CargoCapacity + " t" + (if hud.CargoUsed >= hud.CargoCapacity then " · VOLL → STATION" else " · KRYO-ERZ BERGEN"),w-28.0,walletY+67.0,200.0)

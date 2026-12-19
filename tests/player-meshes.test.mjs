@@ -6,17 +6,25 @@ import {
   ShipLife_warm as warm, ShipLife_strobe as strobe,
 } from "../build/PlayerMeshes.js";
 import {
-  ShipHardpoints_playerEngineLeft as engineLeft, ShipHardpoints_playerEngineRight as engineRight,
   ShipHardpoints_playerGunLeft as gunLeft, ShipHardpoints_playerGunRight as gunRight,
-  ShipHardpoints_playerObbCenter as obbCenter, ShipHardpoints_playerObbHalf as obbHalf,
+  ShipHardpoints_daaMainLeft as daaMainLeft, ShipHardpoints_daaMainRight as daaMainRight,
+  ShipHardpoints_daaGunLeft as daaLeft, ShipHardpoints_daaGunRight as daaRight,
+  ShipHardpoints_playerObbCenter as center, ShipHardpoints_playerObbHalf as half,
+  ShipHardpoints_daaObbCenter as daaCenter, ShipHardpoints_daaObbHalf as daaHalf,
+  ShipHardpoints_daaTurret as daaTurret, ShipHardpoints_daaTurrets as daaTurrets,
+  ShipHardpoints_daaIntakeZ as intakeZ,
+  ShipHardpoints_raupeObbCenter as raupeCenter, ShipHardpoints_raupeObbHalf as raupeHalf,
+  ShipHardpoints_raupeGunLeft as raupeLeft, ShipHardpoints_raupeGunRight as raupeRight,
+  ShipHardpoints_raupeTurret as raupeTurret, ShipHardpoints_raupeTurrets as raupeTurrets,
+  ShipHardpoints_raupeSections as sections, DeckCargo_raupeMounts as raupeMounts,
   ShipHardpoints_bomberRails as rails,
   DeckCargo_bays as bays, DeckCargo_haulerMounts as haulerMounts, DeckCargo_escortMounts as escortMounts,
-  DeckCargo_courierMounts as courierMounts,
+  DeckCargo_courierMounts as courierMounts, DeckCargo_daaMounts as daaMounts,
 } from "../build/ProceduralMeshes.js";
-import { Turret_Mount as turretMount } from "../build/Turret.js";
+import { Turret_Mount as standardMount } from "../build/Turret.js";
 import { ShipCatalog_hulls as catalog } from "../build/ShipCatalog.js";
 
-const names = ["cutter", "hauler", "sparrow", "kingfisher"];
+const names = ["cutter", "hauler", "sparrow", "kingfisher", "sturmfalke", "sozialraupe"];
 
 /** Vertices as [x, y, z, emissive] and triangles as vertex triples. */
 const read = (mesh) => {
@@ -48,6 +56,13 @@ const nearest = (points, p, glowing = false) => {
   return best;
 };
 
+// Verify the full octagonal lip on the exit plane, including centering and bore size.
+const boreAt = (points, center, radius) => {
+  const rim = points.filter(([x,y,z]) => Math.abs(z-center.Z) < 1e-5 &&
+    Math.abs(Math.hypot(x-center.X, y-center.Y)-radius) < 1e-5);
+  return new Set(rim.map(([x,y]) => x + "," + y)).size === 8;
+};
+
 test("every player hull stays within one 16-bit mesh and inside the flight envelope", () => {
   for (const [i, points] of [...player, bomberMesh, read(torpedo())].entries()) {
     assert.ok(points.length > 300 && points.length <= 65535, `mesh ${i}: ${points.length} vertices`);
@@ -57,47 +72,93 @@ test("every player hull stays within one 16-bit mesh and inside the flight envel
   player.forEach((points, i) => {
     const min = [0, 1, 2].map((k) => Math.min(...points.map((p) => p[k])));
     const max = [0, 1, 2].map((k) => Math.max(...points.map((p) => p[k])));
-    // The collision box is shared by all hulls. Only masts and lamps may rise above it.
+    // Both large hulls have their own boxes. Only masts and lamps may rise above them.
+    const frigate = names[i] === "sturmfalke";
+    const [obbCenter, obbHalf] = frigate ? [daaCenter, daaHalf] :
+      names[i] === "sozialraupe" ? [raupeCenter, raupeHalf] : [center, half];
+    if (frigate) {
+      assert.ok(max[0] - min[0] > 11 && max[2] - min[2] > 18);
+      assert.equal(hulls[i].Engines.length, 5);
+    }
     assert.ok(max[0] <= obbCenter.X + obbHalf.X + 0.02 && min[0] >= obbCenter.X - obbHalf.X - 0.02, `${names[i]} width ${min[0]}..${max[0]}`);
-    assert.ok(min[2] >= obbCenter.Z - obbHalf.Z - 0.06 && max[2] <= engineLeft.Z + 1e-6, `${names[i]} length ${min[2]}..${max[2]}`);
+    const exhaust = Math.max(...hulls[i].Engines.map(([e]) => e.Z));
+    assert.ok(min[2] >= obbCenter.Z - obbHalf.Z - 0.06 && max[2] <= exhaust + 1e-6, `${names[i]} length ${min[2]}..${max[2]}`);
     assert.ok(min[1] >= obbCenter.Y - obbHalf.Y - 0.08 && max[1] <= obbCenter.Y + obbHalf.Y + 0.28, `${names[i]} height ${min[1]}..${max[1]}`);
     assert.ok(max[0] - min[0] > 3.6 && max[2] - min[2] > 4.3, `${names[i]} fills the envelope`);
   });
 });
 
+test("the Sturmfalke has a tapered bow and two complete illuminated intake rings", () => {
+  const i = names.indexOf("sturmfalke"), points = player[i];
+  const span = axis => Math.max(...points.map(p => p[axis])) - Math.min(...points.map(p => p[axis]));
+  assert.ok(span(2) > 25 && span(2) > 2 * span(0));
+  assert.ok(points.filter(p => p[2] < -11.6).every(p => Math.abs(p[0]) < 1));
+  for (const [engine] of hulls[i].Engines.slice(0, 2)) {
+    const rim = new Set();
+    for (const [x,y,z,glow] of points) {
+      if (glow < 0.95 || Math.abs(z-intakeZ) > 0.6) continue;
+      const dx = x-engine.X, dy = (y-engine.Y)*0.96 + (z-intakeZ)*0.28;
+      if (Math.abs(Math.hypot(dx,dy)-1.32) < 0.02) {
+        rim.add(Math.round(16*Math.atan2(dy,dx)/Math.PI) & 31);
+      }
+    }
+    assert.equal(rim.size, 32);
+  }
+});
+
+test("the Sozialraupe carries five modules on paired landing feet and three roof mounts", () => {
+  const i = names.indexOf("sozialraupe"), points = player[i];
+  assert.equal(raupeTurrets.length, 3);
+  assert.equal(hulls[i].Engines.length, 3);
+  assert.equal(sections.length, 5);
+  for (const z of sections) for (const side of [-1, 1]) {
+    assert.ok(points.some(p => p[0]*side > 2.5 && p[1] < -3.9 && Math.abs(p[2]-z) < 0.55));
+    assert.ok(points.some(p => p[0]*side > 2.5 && p[3] > 0.6 && Math.abs(p[2]-z) < 0.45));
+  }
+});
+
 test("engine bells open at the flame hardpoints and glow inside", () => {
   for (const [i, points] of [...player, bomberMesh].entries()) {
-    for (const engine of [engineLeft, engineRight]) {
+    const hull = hulls[i] ?? bomberHull;
+    for (const [engine, radius] of hull.Engines) {
       // A rim vertex sits on the exit plane; the glowing core lies inside the bell.
-      const rim = points.filter((p) => Math.abs(p[2] - engine.Z) < 1e-6 && Math.hypot(p[0] - engine.X, p[1] - engine.Y) < 0.4);
+      const radial = p => Math.hypot(p[0] - engine.X, p[1] - engine.Y);
+      const rim = points.filter((p) => Math.abs(p[2] - engine.Z) < 1e-6 && radial(p) < radius * 1.18);
       assert.ok(rim.length >= 12, `hull ${i}: bell rim at the exit plane`);
-      const core = points.filter((p) => p[3] > 0.9 && Math.hypot(p[0] - engine.X, p[1] - engine.Y) < 0.25 && p[2] < engine.Z && p[2] > engine.Z - 0.5);
+      const core = points.filter((p) => p[3] > 0.9 && radial(p) < radius * 0.74 && p[2] < engine.Z && p[2] > engine.Z - 1.48*radius);
       assert.ok(core.length >= 3, `hull ${i}: glowing core`);
-      assert.ok(!points.some((p) => p[2] > engine.Z + 1e-6), `hull ${i}: nothing behind the exit plane`);
+      assert.ok(!points.some((p) => p[2] > engine.Z + 1e-6 && radial(p) < radius), `hull ${i}: nothing in the exhaust`);
     }
   }
 });
 
 test("laser muzzles sit on the gun hardpoints with a free line of fire", () => {
   for (const [i, points] of [...player, bomberMesh].entries()) {
-    for (const gun of [gunLeft, gunRight]) {
-      assert.ok(nearest(points, gun) < 0.11, `hull ${i}: muzzle at the hardpoint`);
+    const guns = names[i] === "sturmfalke" ? [daaMainLeft, daaMainRight, daaLeft, daaRight] :
+      names[i] === "sozialraupe" ? [raupeLeft, raupeRight] : [gunLeft, gunRight];
+    for (const gun of guns) {
+      assert.ok(guns[0] !== gunLeft ? boreAt(points, gun, 0.22) : nearest(points, gun) < 0.11, `hull ${i}: muzzle at the hardpoint`);
       const blocked = points.some((p) => p[2] < gun.Z - 0.01 && Math.hypot(p[0] - gun.X, p[1] - gun.Y) < 0.09);
       assert.ok(!blocked, `hull ${i}: geometry in front of the muzzle`);
     }
   }
 });
 
-test("the turret flange rests on a clear deck ring on every hull", () => {
-  const flange = turretMount.Y - 0.48;
+const turretMounts = i => names[i] === "sturmfalke" ? [daaTurret, ...daaTurrets] :
+  names[i] === "sozialraupe" ? [raupeTurret, ...raupeTurrets] : [standardMount];
+
+test("each turret flange rests on a clear deck ring on every hull", () => {
   player.forEach((points, i) => {
-    for (const [dx, dz] of [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45], [0.36, 0.36], [-0.36, -0.36]]) {
-      const deck = deckHeight(points, turretMount.X + dx, turretMount.Z + dz);
-      assert.ok(deck <= flange + 0.02 && deck >= flange - 0.01, `${names[i]}: deck ${deck} under the flange at ${dx},${dz}`);
+    for (const turretMount of turretMounts(i)) {
+      const flange = turretMount.Y - 0.48;
+      for (const [dx, dz] of [[0, 0], [0.45, 0], [-0.45, 0], [0, 0.45], [0, -0.45], [0.36, 0.36], [-0.36, -0.36]]) {
+        const deck = deckHeight(points, turretMount.X + dx, turretMount.Z + dz);
+        assert.ok(deck <= flange + 0.02 && deck >= flange - 0.01, `${names[i]}: deck ${deck} under the flange at ${dx},${dz}`);
+      }
+      // The rotating head sweeps a disc above the flange.
+      const sweep = points.some((p) => p[1] > flange + 0.05 && Math.hypot(p[0] - turretMount.X, p[2] - turretMount.Z) < 0.5);
+      assert.ok(!sweep, `${names[i]}: superstructure inside the turret ring`);
     }
-    // The rotating head sweeps a disc above the flange.
-    const sweep = points.some((p) => p[1] > flange + 0.05 && Math.hypot(p[0] - turretMount.X, p[2] - turretMount.Z) < 0.5);
-    assert.ok(!sweep, `${names[i]}: superstructure inside the turret ring`);
   });
 });
 
@@ -111,15 +172,15 @@ test("upgrade sockets lie on the skin of their hull", () => {
         const skin = deckHeight(points, socket.X, socket.Z);
         assert.ok(Math.abs(skin - socket.Y) <= tolerance, `${names[i]} ${kind}: socket ${socket.Y} above skin ${skin}`);
         // Modules stay clear of the turret ring.
-        if (kind !== "relay") assert.ok(Math.hypot(socket.X - turretMount.X, socket.Z - turretMount.Z) > 0.55 + 0.1, `${names[i]} ${kind} inside the turret ring`);
+        if (kind !== "relay") assert.ok(turretMounts(i).every(m => Math.hypot(socket.X - m.X, socket.Z - m.Z) > 0.65), `${names[i]} ${kind} inside the turret ring`);
       }
       assert.ok(sockets.length === 1 || sockets[0].X === -sockets[1].X, `${names[i]} ${kind} mirrored`);
     }
   });
 });
 
-test("freight places are free and supported: cutter basket, hauler cassettes, sparrow wings, kingfisher skids", () => {
-  const [cutter, hauler, sparrow, kingfisher] = player;
+test("freight places are free and supported on each hull", () => {
+  const [cutter, hauler, sparrow, kingfisher, sturmfalke, raupe] = player;
   for (const bay of bays) {
     const floor = deckHeight(cutter, bay.X, bay.Z);
     assert.ok(Math.abs(floor - bay.Y) < 0.02, `basket floor ${floor} under bay ${bay.Z}`);
@@ -129,11 +190,12 @@ test("freight places are free and supported: cutter basket, hauler cassettes, sp
   // The rear gate stays below a stacked crate so the chase camera sees the load.
   const gate = cutter.filter((p) => Math.abs(p[0] - bays[0].X) < 0.3 && p[2] > 1.1 && p[2] < 1.25);
   assert.ok(Math.max(...gate.map((p) => p[1])) < bays[0].Y + 0.2);
-  for (const [name, points, mounts] of [["hauler", hauler, haulerMounts], ["sparrow", sparrow, escortMounts], ["kingfisher", kingfisher, courierMounts]]) {
+  for (const [name, points, mounts] of [["hauler", hauler, haulerMounts], ["sparrow", sparrow, escortMounts], ["kingfisher", kingfisher, courierMounts], ["sturmfalke", sturmfalke, daaMounts], ["sozialraupe", raupe, raupeMounts]]) {
+    const obbHalf = name === "sturmfalke" ? daaHalf : name === "sozialraupe" ? raupeHalf : half;
     for (const mount of mounts) {
       const top = deckHeight(points, mount.X, mount.Z);
       assert.ok(top <= mount.Y + 0.03 && top >= mount.Y - 0.06, `${name}: freight at ${mount.Y} on surface ${top}`);
-      assert.ok(Math.abs(mount.X) <= obbHalf.X && Math.hypot(mount.X - turretMount.X, mount.Z - turretMount.Z) > 0.85);
+      assert.ok(Math.abs(mount.X) <= obbHalf.X && turretMounts(names.indexOf(name)).every(t => Math.hypot(mount.X - t.X, mount.Z - t.Z) > 0.85));
     }
   }
 });
@@ -147,7 +209,7 @@ test("navigation lights, beacons and retro nozzles exist on the model", () => {
     }
     assert.equal(hull.Retros.length, 2);
     for (const nozzle of hull.Retros) {
-      assert.ok(nearest(points, nozzle) < 0.08, `hull ${i}: retro nozzle`);
+      assert.ok(["sturmfalke", "sozialraupe"].includes(names[i]) ? boreAt(points, nozzle, 0.17) : nearest(points, nozzle) < 0.08, `hull ${i}: retro nozzle`);
       const blocked = points.some((p) => p[2] < nozzle.Z - 0.01 && Math.hypot(p[0] - nozzle.X, p[1] - nozzle.Y) < 0.03);
       assert.ok(!blocked, `hull ${i}: retro nozzle fires into the hull`);
     }

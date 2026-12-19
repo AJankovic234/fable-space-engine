@@ -85,6 +85,16 @@ type Ship =
       mutable MaxPitchRate: float
       mutable MaxYawRate: float
       mutable MaxRollRate: float
+      // --- Flugprofil, wirkt nur im assistierten Flug des Spielers ---
+      /// Wie schnell die Drehraten dem Steuerbefehl folgen bzw. ausdrehen (1/s).
+      mutable TurnResponse: float
+      mutable TurnRelease: float
+      /// Daempfung der Geschwindigkeit ohne und mit Bremse (1/s).
+      mutable DriftDamping: float
+      mutable BrakeDamping: float
+      /// Rollfaktor des Rumpfs. Getrennt von MaxRollRate, damit configureHull ihn
+      /// restlos zuruecknimmt (der Bomber setzt keine eigene Rollrate).
+      mutable RollAgility: float
       // --- Kollision ---
       /// Radius der Huellkugel um Position (Broad Phase).
       mutable Radius: float
@@ -94,6 +104,9 @@ type Ship =
       // --- Bewaffnung ---
       mutable GunLeft: Vec3
       mutable GunRight: Vec3
+      mutable Beam: BeamState option
+      mutable IsDaaFrigate: bool
+      mutable IsRaupe: bool
       mutable FireInterval: float
       /// Schaden pro Bolt (veraenderlich: das Wave-System skaliert die Gegner).
       mutable LaserDamage: float
@@ -159,6 +172,10 @@ module Ship =
     let cutterPitch = 1.12
     let cutterYaw = 1.08
     let cutterRoll = 1.65
+    let cutterResponse = 7.0
+    let cutterRelease = 11.5
+    let cutterDrift = 2.5
+    let cutterBrake = 6.25
 
     let private create
         (team: Team)
@@ -200,11 +217,19 @@ module Ship =
           MaxPitchRate = pitchRate
           MaxYawRate = yawRate
           MaxRollRate = rollRate
+          TurnResponse = cutterResponse
+          TurnRelease = cutterRelease
+          DriftDamping = cutterDrift
+          BrakeDamping = cutterBrake
+          RollAgility = 1.0
           Radius = radius
           ObbCenter = obbCenter
           ObbHalf = obbHalf
           GunLeft = gunLeft
           GunRight = gunRight
+          Beam = None
+          IsDaaFrigate = false
+          IsRaupe = false
           FireInterval = fireInterval
           LaserDamage = laserDamage
           PiercingShots = false
@@ -243,6 +268,29 @@ module Ship =
             100.0
             100.0
 
+    let configureHull (ship: Ship) daa raupe =
+        let select standard frigate hauler = if daa then frigate elif raupe then hauler else standard
+        ship.IsDaaFrigate <- daa
+        ship.IsRaupe <- raupe
+        ship.TurnResponse <- cutterResponse
+        ship.TurnRelease <- cutterRelease
+        ship.DriftDamping <- cutterDrift
+        ship.BrakeDamping <- cutterBrake
+        ship.RollAgility <- 1.0
+        ship.GunLeft <- select ShipHardpoints.playerGunLeft ShipHardpoints.daaMainLeft ShipHardpoints.raupeGunLeft
+        ship.GunRight <- select ShipHardpoints.playerGunRight ShipHardpoints.daaMainRight ShipHardpoints.raupeGunRight
+        ship.Radius <- select ShipHardpoints.playerRadius ShipHardpoints.daaRadius ShipHardpoints.raupeRadius
+        ship.ObbCenter <- select ShipHardpoints.playerObbCenter ShipHardpoints.daaObbCenter ShipHardpoints.raupeObbCenter
+        ship.ObbHalf <- select ShipHardpoints.playerObbHalf ShipHardpoints.daaObbHalf ShipHardpoints.raupeObbHalf
+
+    /// Torfreiraum langer Schiffe nach dem Querschnitt bemessen.
+    let gateRadius (ship: Ship) =
+        if ship.IsDaaFrigate || ship.IsRaupe then
+            let x = ship.ObbHalf.X
+            let y = ship.ObbHalf.Y + abs ship.ObbCenter.Y
+            sqrt (x * x + y * y)
+        else ship.Radius
+
     /// Gegner: etwas langsamer und traeger als der Spieler, damit man ihn ausmanoevrieren kann.
     let createInterceptor () : Ship =
         create
@@ -264,6 +312,7 @@ module Ship =
 
     /// Setzt ein Schiff mit voller Energie an eine neue Position (Start, Respawn).
     let reset (ship: Ship) (position: Vec3) (rotation: Quat) =
+        ship.Beam |> Option.iter Beam.reset
         ship.Position <- position
         ship.Rotation <- rotation
         ship.PrevPosition <- position
@@ -332,11 +381,12 @@ module Flight =
 
         // Drehung: Die Drehraten laufen dem Steuerbefehl traege nach und werden
         // dann im LOKALEN System per Quaternion integriert (kein Gimbal Lock).
-        let activeBlend = 1.0 - exp (-(if assisted then 7.0 else AngularResponse) * dt)
-        let releaseBlend = if assisted then 1.0 - exp (-11.5 * dt) else activeBlend
+        let activeBlend = 1.0 - exp (-(if assisted then ship.TurnResponse else AngularResponse) * dt)
+        let releaseBlend = if assisted then 1.0 - exp (-ship.TurnRelease * dt) else activeBlend
+        let rollLimit = if assisted then ship.MaxRollRate * ship.RollAgility else ship.MaxRollRate
         ship.PitchRate <- ship.PitchRate + (c.Pitch * ship.MaxPitchRate - ship.PitchRate) * (if c.Pitch = 0.0 then releaseBlend else activeBlend)
         ship.YawRate <- ship.YawRate + (c.Yaw * ship.MaxYawRate - ship.YawRate) * (if c.Yaw = 0.0 then releaseBlend else activeBlend)
-        ship.RollRate <- ship.RollRate + (c.Roll * ship.MaxRollRate - ship.RollRate) * (if c.Roll = 0.0 then releaseBlend else activeBlend)
+        ship.RollRate <- ship.RollRate + (c.Roll * rollLimit - ship.RollRate) * (if c.Roll = 0.0 then releaseBlend else activeBlend)
         ship.Rotation <- Quat.integrateLocal ship.Rotation ship.PitchRate ship.YawRate ship.RollRate dt
 
         // Translation: Schub entlang der Nase, isotrope Daempfung. Der Schub ist so
@@ -350,7 +400,9 @@ module Flight =
                 c.Throttle * ship.CruiseSpeed + ship.Boost * ship.BoostSpeed
 
         let drag =
-            if assisted then (if c.Brake then 6.25 * ship.BrakeAssist else 2.5)
+            if assisted then
+                if c.Brake then ship.BrakeDamping * ship.BrakeAssist
+                else ship.DriftDamping
             else (if c.Brake then BrakeDrag else Drag)
         let forward = Quat.forward ship.Rotation
         let decay = exp (-drag * dt)
@@ -884,6 +936,7 @@ module Flashes =
 type World =
     { Player: Ship
       mutable Customs: CapitalFlightState option
+      CruiserBeam: BeamState
       mutable Pilot: PilotProgress
       mutable SectorIndex: int
       /// Feste Anzahl Plaetze; unbenutzte haben Alive = false.
@@ -903,6 +956,7 @@ module World =
     let create (maxEnemies: int) : World =
         { Player = Ship.createPlayer ()
           Customs = None
+          CruiserBeam = Beam.create Beam.aether
           Pilot = PilotSkills.create ()
           SectorIndex = 0
           Enemies = Array.init maxEnemies (fun _ -> Ship.createInterceptor ())
@@ -911,7 +965,7 @@ module World =
           // gleichzeitig (Summe der CombatVfx.budget rund 4700). Nur aktive Partikel
           // kosten Rechenzeit; die Reserve haelt Funken und Spuren ungedrosselt.
           Particles = ParticlePool.create 6144
-          Asteroids = AsteroidField.create 768
+          Asteroids = AsteroidField.create 1024
           Flashes = JS.Constructors.Float32Array.Create(Flashes.Slots * Flashes.Stride)
           Events = ResizeArray<GameEvent>(64)
           Rng = Rng(20261117)
@@ -922,6 +976,7 @@ module World =
     /// Der Zufallsgenerator laeuft weiter, jedes Spiel bekommt also ein anderes Feld.
     let reset (world: World) (asteroidCount: int) =
         world.Customs <- None
+        Beam.reset world.CruiserBeam
         world.Lasers.Count <- 0
         world.Particles.Count <- 0
         world.Events.Clear()
@@ -1979,17 +2034,85 @@ module CapitalCombat =
                     ship.Position <- ship.Position + normal * depth
                     ship.Velocity <- ship.Velocity - normal * min 0.0 (Vec3.dot ship.Velocity normal)
 
+[<RequireQualifiedAccess>]
+module BeamCombat =
+    /// Gleiche Deckung wie bei Bolzen, aber ohne Schaden am Hindernis.
+    let clear (world: World) (a: Vec3) (b: Vec3) =
+        let field = world.Asteroids
+        let d = field.Data
+        let mutable i = 0
+        let mutable visible = StationCollision.laserHit (StationCollision.forSector world.SectorIndex) a.X a.Y a.Z b.X b.Y b.Z > 1.0
+        while visible && i < field.Count do
+            let k = i * AsteroidField.Stride
+            visible <- Collision.segmentSphere a.X a.Y a.Z b.X b.Y b.Z
+                           (float d.[k]) (float d.[k+1]) (float d.[k+2]) (float d.[k+6]) < 0.0
+            i <- i + 1
+        visible
+
+    let private track (world: World) beam (mount: Vec3) dt =
+        let target = world.Player
+        let offset = target.Position - mount
+        let distance = Vec3.length offset
+        let p = beam.Profile
+        let mutable strength = 0.0
+        if target.Alive && Beam.inCone beam offset distance then
+            let a, b = beam.Emitter, target.Position
+            let t = Collision.segmentObb target a.X a.Y a.Z b.X b.Y b.Z 0.0
+            let impact = Vec3.lerp a b (if t >= 0.0 then t else 1.0)
+            if clear world a impact then
+                beam.Impact <- impact
+                strength <- Beam.power p distance
+        let exposure = Beam.advance beam strength dt
+        if exposure > 0.0 then
+            world.Events.Add(PlayerHitFrom(Vec3.normalize (beam.Emitter - target.Position)))
+            Damage.ship world target (Beam.damage p target.Shield exposure)
+
+    let ship (world: World) (source: Ship) beam dt =
+        if not source.Alive || not beam.Trigger then
+            Beam.advance beam 0.0 dt |> ignore
+        else
+            // Der Kegel steht beim ersten Aufglühen fest. Nachdrehen des Schiffs
+            // verschiebt ihn erst beim nächsten Ladevorgang.
+            if beam.Charge <= 0.0 then beam.Axis <- Quat.forward source.Rotation
+            beam.Emitter <- source.Position + Quat.rotateVec3 source.Rotation source.GunRight
+            track world beam source.Position dt
+
+    /// Die erste intakte Batterie richtet sich vor dem Aufglühen aus. Danach kann
+    /// der Pilot ihren Kegel verlassen, auch wenn der Laserturm weiter nachführt.
+    let cruiser (world: World) (state: CapitalFlightState) dt =
+        let beam = world.CruiserBeam
+        let index = if state.Guns.[0] > 0.0 then 0 else 1
+        let gun = CapitalFlight.position + CapitalFlight.gunOffsets.[index]
+        let offset = world.Player.Position - gun
+        if state.Guns.[index] <= 0.0 || offset.Z <= 0.0 then
+            Beam.advance beam 0.0 dt |> ignore
+        else
+            if beam.Charge > 0.0 && Vec3.distance gun beam.Emitter > CapitalFlight.muzzleReach + 0.1 then
+                Beam.interrupt beam
+            if beam.Charge <= 0.0 then
+                beam.Axis <- Vec3.normalize offset
+                beam.Emitter <- gun + beam.Axis * CapitalFlight.muzzleReach
+            track world beam gun dt
+
+    let reflect (world: World) =
+        let mutable count = 0
+        let cancel beam =
+            if beam.Firing then
+                Beam.interrupt beam
+                count <- count + 1
+        for ship in world.Enemies do
+            if ship.Alive then ship.Beam |> Option.iter cancel
+        cancel world.CruiserBeam
+        count
+
 module Physics =
 
     let private normal = JS.Constructors.Float32Array.Create 3
 
-    /// Feuert aus beiden Kanonen je einen Bolt (aus dem Pool).
+    /// Alle Kanonen teilen sich eine Salve, einen Cooldown und ein Soundereignis.
     let private fire (world: World) (ship: Ship) slot =
         let q = ship.Rotation
         let forward = Quat.forward q
-        let vx = forward.X * Combat.LaserSpeed + ship.Velocity.X
-        let vy = forward.Y * Combat.LaserSpeed + ship.Velocity.Y
-        let vz = forward.Z * Combat.LaserSpeed + ship.Velocity.Z
         let left = ship.Position + Quat.rotateVec3 q ship.GunLeft
         let right = ship.Position + Quat.rotateVec3 q ship.GunRight
         let dmg = if ship.Overdrive > 0.0 then ship.LaserDamage * 1.3 else ship.LaserDamage
@@ -2006,26 +2129,24 @@ module Physics =
             if ok then
                 LaserPool.tag world.Lasers owner
                 if ship.PiercingShots then world.Lasers.Piercing.[world.Lasers.Count - 1] <- 1uy
-            ok
-        let mutable leftFired = false
-        let mutable rightFired = false
-        if ship.Convergence > 1.0 then
-            // Beide Bolts laufen auf den Punkt `Convergence` vor der Nase zu.
-            let focus = Vec3.mulAdd ship.Position forward ship.Convergence
-            let l = Vec3.normalize (focus - left)
-            let r = Vec3.normalize (focus - right)
-            leftFired <- spawnBolt left l
-            rightFired <- spawnBolt right r
-        else
-            leftFired <- spawnBolt left forward
-            rightFired <- spawnBolt right forward
-        if ship.ScatterShots then
-            let side = Quat.right q
-            let outerL = Vec3.normalize (forward - side * 0.055)
-            let outerR = Vec3.normalize (forward + side * 0.055)
-            if spawnBolt left outerL then leftFired <- true
-            if spawnBolt right outerR then rightFired <- true
-        if leftFired || rightFired then
+
+        let converging = ship.Convergence > 1.0
+        let focus = if converging then Vec3.mulAdd ship.Position forward ship.Convergence else Vec3.zero
+        let firePair left right =
+            spawnBolt left (if converging then Vec3.normalize (focus - left) else forward)
+            spawnBolt right (if converging then Vec3.normalize (focus - right) else forward)
+            if ship.ScatterShots then
+                let spread = Quat.right q * 0.055
+                spawnBolt left (Vec3.normalize (forward - spread))
+                spawnBolt right (Vec3.normalize (forward + spread))
+
+        let before = world.Lasers.Count
+        firePair left right
+        if ship.IsDaaFrigate then
+            firePair
+                (ship.Position + Quat.rotateVec3 q ShipHardpoints.daaGunLeft)
+                (ship.Position + Quat.rotateVec3 q ShipHardpoints.daaGunRight)
+        if world.Lasers.Count > before then
             let m = (left + right) * 0.5 + forward * 0.8
             Effects.muzzleFlash world m.X m.Y m.Z ship.Radius (ship.Team = Team.Player)
             world.Events.Add(LaserFired(ship.Team, ship.Position, slot))
@@ -2086,8 +2207,12 @@ module Physics =
                 elif ship.Team = Team.Player then
                     if ship.Boost > 0.45 then
                         // Boostspur: zwei helle Baender hinter den Duesen
-                        let pL = ship.Position + Quat.rotateVec3 ship.Rotation ShipHardpoints.playerEngineLeft
-                        let pR = ship.Position + Quat.rotateVec3 ship.Rotation ShipHardpoints.playerEngineRight
+                        let left, right =
+                            if ship.IsDaaFrigate then ShipHardpoints.daaEngineLeft, ShipHardpoints.daaEngineRight
+                            elif ship.IsRaupe then ShipHardpoints.raupeEngineLeft, ShipHardpoints.raupeEngineRight
+                            else ShipHardpoints.playerEngineLeft, ShipHardpoints.playerEngineRight
+                        let pL = ship.Position + Quat.rotateVec3 ship.Rotation left
+                        let pR = ship.Position + Quat.rotateVec3 ship.Rotation right
                         Effects.burst world ParticleKind.Glow 2 pL.X pL.Y pL.Z (v.X * 0.2) (v.Y * 0.2) (v.Z * 0.2) 0.12 1.0 5.0 0.28 0.55 0.22 0.40 0.22 0.80 1.40
                         Effects.burst world ParticleKind.Glow 2 pR.X pR.Y pR.Z (v.X * 0.2) (v.Y * 0.2) (v.Z * 0.2) 0.12 1.0 5.0 0.28 0.55 0.22 0.40 0.22 0.80 1.40
                 elif ship.Boost > 0.3 || Vec3.lengthSq v > 34.0 * 34.0 then
@@ -2337,7 +2462,9 @@ module Physics =
                                 world.Events.Add(CollisionImpact(ship.Position, impact, ship.Team = Team.Player))
                                 if ship.Team = Team.Player then
                                     world.Events.Add(PlayerHitFrom(Vec3.normalize (Vec3(-nx, -ny, -nz))))
-                                Damage.ship world ship ((impact - 6.0) * 0.9)
+                                // Die Stoßdämpfer der Sozialraupe schützen nur das eigene Schiff.
+                                let damage = (impact - 6.0) * 0.9
+                                Damage.ship world ship (if ship.IsRaupe then damage * 0.6 else damage)
                                 // Wer schnell genug rammt, zertruemmert kleine Brocken
                                 Damage.asteroid world k (impact * 0.5) ship.Team
 
@@ -2400,13 +2527,20 @@ module Physics =
             stepShip world enemies.[i] i dt
 
         updateLasers world dt
+        for enemy in enemies do
+            match enemy.Beam with
+            | Some beam -> BeamCombat.ship world enemy beam dt
+            | None -> ()
         AsteroidField.update world.Asteroids dt
 
         collideShipAsteroids world world.Player
         match world.Customs with
         | Some state ->
             CapitalCombat.separate world.Player
-            if state.Role <> 0 then CapitalCombat.defend world state dt
+            if state.Role <> 0 then
+                CapitalCombat.defend world state dt
+                BeamCombat.cruiser world state dt
+            else Beam.reset world.CruiserBeam
         | None -> ()
 
         for i in 0 .. enemies.Length - 1 do

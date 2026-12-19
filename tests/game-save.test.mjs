@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GameSave_capture as capture, GameSave_decode as decode, GameSave_restore as restore } from '../build/GameSave.js';
+import { GameSave_capture as capture, GameSave_decode as decode, GameSave_restore as restore,
+  GameSave_captureTurret as captureTurret, GameSave_restoreBattery as restoreBattery } from '../build/GameSave.js';
+import { ShipCatalog_startFleet as startFleet } from '../build/ShipCatalog.js';
 import { AsteroidFieldModule_clearDockingArea as clearDockingArea, WorldModule_create as createWorld, WorldModule_reset as resetWorld, ShipModule_reset as resetShip, LaserPoolModule_spawn as laser, Physics_step as step } from '../build/PhysicsAndPool.js';
 import { AI_createBrain as createBrain, AI_reset as resetBrain } from '../build/AI.js';
 import { EnemyProfiles_configure as configure } from '../build/EnemyProfiles.js';
@@ -40,6 +42,17 @@ function fixture() {
   return r;
 }
 function read(value) { const result=decode(typeof value==='string'?value:json(value));assert.equal(result.tag,0,result.fields[0]);return result.fields[0]; }
+
+test('fleet response timers are optional in old saves and validated in trade runs', () => {
+  const data = JSON.parse(json(snapshot(fixture())));
+  assert.equal(read(data).Run.Defense, undefined);
+  data.Run.Defense = {CoverReady: 21, ReserveReady: 35, VeilReady: 63.5};
+  assert.deepEqual(read(data).Run.Defense, data.Run.Defense);
+  for (const key of Object.keys(data.Run.Defense)) {
+    const invalid = {...data.Run.Defense, [key]: -1};
+    assert.equal(decode(json({...data, Run:{...data.Run, Defense:invalid}})).tag, 1);
+  }
+});
 
 test('POI jobs preserve completed sites, partial readings and remote bearings in trade saves', () => {
   const data=JSON.parse(json(snapshot(fixture())));
@@ -224,6 +237,57 @@ test('old saves fly the cutter; the fleet, kit, large hold and damaged ship surv
   load();
   assert.equal(restored.w.Player.ShieldRechargeDelay, 2);
   assert.equal(restored.w.Player.ShieldDelay, 0.75);
+});
+
+test('the DAA hangar restores its four guns and speed without persisting the start code', () => {
+  const data = snapshot(rig(), {...run(), Fleet: startFleet(4, 'DAAone')});
+  assert.ok(!json(data).includes('DAAone'));
+  data.Cargo.Capacity = 16;
+  const saved = read(data), dest = rig();
+  restore(saved, dest.w, dest.brains, dest.wallet, dest.cargo, dest.markets, dest.levels, dest.turret, dest.pickups);
+  assert.equal(dest.w.Player.IsDaaFrigate, true);
+  assert.equal(dest.w.Player.CruiseSpeed, 165);
+  assert.equal(dest.w.Player.BoostSpeed, 150);
+  assert.equal(dest.cargo.Capacity, 16);
+});
+
+test('the four DAA turrets persist independently of the shop turret and reset for legacy saves', () => {
+  const data = snapshot(rig(), {...run(), Fleet: startFleet(4, 'DAAone')});
+  data.Cargo.Capacity = 16;
+  const legacy = read(data);
+  data.DaaTurrets = Array.from({length: 4}, (_, i) =>
+    captureTurret(Object.assign(turret(), {Cooldown: .05*(i+1), LastBarrel: i%2, Target: i})));
+  const heads = Array.from({length: 4}, () => turret());
+  const saved = read(data);
+  restoreBattery(heads, saved);
+  assert.equal(saved.Wallet.TurretOwned, false);
+  assert.deepEqual(heads.map(captureTurret), data.DaaTurrets);
+  restoreBattery(heads, legacy);
+  assert.deepEqual(heads, Array.from({length: 4}, () => turret()));
+  const other = snapshot(rig(), {...run(), Fleet: startFleet(0, '')});
+  other.DaaTurrets = data.DaaTurrets;
+  assert.equal(decode(json(other)).tag, 1);
+  data.DaaTurrets[3].Cooldown = -1;
+  assert.equal(decode(json(data)).tag, 1);
+  data.DaaTurrets.pop();
+  assert.equal(decode(json(data)).tag, 1);
+});
+
+test('the Sozialraupe saves a full 144 t hold and three independent roof turrets', () => {
+  const data = snapshot(rig(), {...run(), Fleet: startFleet(5, '')});
+  data.Cargo.Capacity = 144;
+  data.Cargo.Quantities[1] = 144;
+  data.DaaTurrets = Array.from({length: 3}, (_, i) => captureTurret(Object.assign(turret(), {Target: i})));
+  const dest = rig(), saved = read(data);
+  restore(saved, dest.w, dest.brains, dest.wallet, dest.cargo, dest.markets, dest.levels, dest.turret, dest.pickups);
+  assert.equal(dest.w.Player.IsRaupe, true);
+  assert.equal(dest.w.Player.CruiseSpeed, 36);
+  assert.equal(dest.cargo.Quantities[1], 144);
+  const heads = Array.from({length: 3}, () => turret());
+  restoreBattery(heads, saved);
+  assert.deepEqual(heads.map(h => h.Target), [0, 1, 2]);
+  data.DaaTurrets.push(captureTurret(turret()));
+  assert.equal(decode(json(data)).tag, 1);
 });
 
 test('combat saves keep the selected and purchased hulls and restore the fitted hull', () => {

@@ -15,6 +15,7 @@ import {
   Sound_setListener as setListener,
   Sound_setFlightContext as setFlightContext,
   Sound_setSceneMode as setSceneMode,
+  Sound_setJumpSilence as setJumpSilence,
   Sound_setMusicCombat as setMusicCombat,
   Sound_setMusicAether as setMusicAether,
   Sound_updateEngine as updateEngine,
@@ -200,6 +201,23 @@ test('mixer volumes clamp, persist to localStorage and update audio busses', asy
   assert.ok(Math.abs(gains[0].gain.value - 0.56) < 1e-6);
 });
 
+test('jump silence follows the master fader without changing user volumes or mute', () => {
+  const { gains } = createAudioHarness();
+  const s = createSound();
+  unlockSound(s);
+  setVolumes(s, 0.75, 0.4, 0.6, 0.8);
+  const master = gains[0].gain;
+  setJumpSilence(s, true);
+  assert.equal(master.value, 0);
+  assert.deepEqual([...getVolumes(s)], [0.75, 0.4, 0.6, 0.8]);
+  setJumpSilence(s, false);
+  assert.equal(master.value, 0.56 * 0.75);
+  setJumpSilence(s, true);
+  toggleMute(s);
+  setJumpSilence(s, false);
+  assert.equal(master.value, 0);
+});
+
 test('3D spatial panning and rear attenuation follow listener orientation', async () => {
   const { panners, filters } = createAudioHarness();
   const s = createSound();
@@ -314,6 +332,7 @@ test('scene mode separates menu silence, paused space ambience and hangar audio,
   const musicAetherGain = gains[gains.length - 1];
   const musicCombatGain = gains[gains.length - 2];
   const musicCalmGain = gains[gains.length - 3];
+  const musicBus = gains[gains.length - 4];
   assert.ok(musicCalmGain.gain.value > 0.0, 'Expected calm music active in peaceful space');
   assert.equal(musicAetherGain.gain.value, 0.0);
 
@@ -328,6 +347,17 @@ test('scene mode separates menu silence, paused space ambience and hangar audio,
   updateEngine(s, true, 0.6, 0.5);
   assert.ok(musicCombatGain.gain.value > 0.0, 'Expected combat music gain > 0 during battle');
   assert.equal(musicAetherGain.gain.value, 0.0);
+  // The final prologue exchange fades the whole score even while both flags remain set.
+  setSceneMode(s, 0);
+  updateEngine(s, false, 0, 0);
+  assert.equal(musicBus.gain.value, 0);
+  assert.equal(musicCombatGain.gain.value, 0);
+  assert.equal(musicAetherGain.gain.value, 0);
+  assert.equal(musicCalmGain.gain.value, 0);
+  setSceneMode(s, 1);
+  updateEngine(s, true, 0.6, 0.5);
+  assert.ok(musicBus.gain.value > 0);
+  assert.ok(musicCombatGain.gain.value > 0);
   setMusicCombat(s, false);
   setMusicAether(s, false);
 

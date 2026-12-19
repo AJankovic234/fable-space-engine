@@ -75,6 +75,64 @@
         <span id="recovery-trace"></span>
         <div class="recovery-meter" aria-hidden="true"><i></i></div>
       </aside>
+      <section id="prologue-overlay" hidden aria-label="Prolog Null-Signatur">
+        <video id="prologue-video" hidden playsinline muted></video>
+        <div id="prologue-veil" aria-hidden="true"></div>
+        <div id="prologue-title" hidden><span>SPACE</span> <strong>2601</strong> <span>AE</span></div>
+        <span id="prologue-beacon-dot" hidden aria-hidden="true"></span>
+        <header class="prologue-bar">
+          <div class="prologue-bar-left">
+            <span id="prologue-status">SEKTOR: [KEIN REGISTER]</span>
+            <span id="prologue-sig-pill" hidden>[SIG: —]</span>
+          </div>
+          <div class="prologue-bar-actions">
+            <button id="prologue-skip-opening" type="button" hidden>Gefecht starten <kbd>Leertaste</kbd></button>
+            <button id="prologue-trigger-jump" type="button" hidden>Notfall-Protokoll testen</button>
+            <button id="prologue-skip" type="button">Überspringen <kbd>K</kbd></button>
+          </div>
+        </header>
+        <div id="prologue-battle-hud" hidden>
+          <div id="prologue-wing" hidden></div>
+          <div class="prologue-osmium">
+            <span>FTA OSMIUM</span>
+            <div class="prologue-meter"><i id="prologue-osmium-bar"></i></div>
+          </div>
+          <div id="prologue-multilock" hidden>WARNUNG: MEHRFACH-AUFSCHALTUNG</div>
+          <div class="prologue-target-box">
+            <span class="prologue-label">ZIEL</span>
+            <strong id="prologue-target">KEIN ZIEL</strong>
+          </div>
+          <div id="prologue-weapon">
+            <div><kbd>1</kbd> <strong id="prologue-slot">ZWILLINGSLASER</strong></div>
+            <div id="prologue-arc-status">Wechsel zur Kettenblitz-Lanze</div>
+            <div class="prologue-meter cyan"><i id="prologue-arc-bar"></i></div>
+            <div id="prologue-chain" hidden></div>
+            <div id="prologue-support" hidden></div>
+          </div>
+          <div class="prologue-vitals">
+            <label>SCHILD <div class="prologue-meter cyan"><i id="prologue-shield-bar"></i></div></label>
+            <label>HÜLLE <div class="prologue-meter hull"><i id="prologue-hull-bar"></i></div></label>
+            <label>BOOST <div class="prologue-meter boost"><i id="prologue-boost-bar"></i></div></label>
+          </div>
+          <div class="prologue-controls-hint">
+            Maus / WASD · Shift Boost · X Bremse<br>
+            Leertaste Feuer · 1 Waffe<br>
+            T Zielwechsel · N Nächstes Ziel<br>
+            J Torpedo anfordern<br>
+            C Kamera · K Überspringen
+          </div>
+        </div>
+        <div id="prologue-protocol" hidden>
+          <div id="prologue-protocol-lines"></div>
+        </div>
+        <footer id="prologue-radio" hidden aria-live="polite" aria-atomic="true">
+          <div class="prologue-radio-head">
+            <strong id="prologue-radio-speaker"></strong>
+            <span id="prologue-radio-channel"></span>
+          </div>
+          <p id="prologue-radio-text"></p>
+        </footer>
+      </section>
     </div>
     <div id="error" hidden></div>
     <main id="flight-menu" hidden aria-labelledby="flight-title">
@@ -85,7 +143,7 @@
           <p class="menu-location">Bergbau-Depot Kestrel</p>
           <p>»Deine Kennung steht auf rot, ich weiß. Flieg an Dock zwei rein. Wenn oben einer fragt, sag einfach, Voss hat dich durchgewunken.« – Voss</p>
         </div>
-        <p id="menu-record">Vier Startschiffe am Bergbau-Depot Kestrel</p>
+        <p id="menu-record">Vier Startschiffe und eine DAA-Schnellfregatte mit Code</p>
         <details id="menu-pilot">
           <summary>
             <img id="pilot-badge-img" src="/assets/emblems/emblem-kestrel.svg" alt="Piloten-Emblem" />
@@ -112,6 +170,7 @@
           <button id="menu-new-game" class="menu-launch" type="button">Neues Spiel<kbd id="menu-new-key">Enter ↵</kbd></button>
         </div>
         <div class="menu-actions">
+          <button id="menu-prologue" type="button">Prolog spielen</button>
           <button id="menu-intro" type="button">Intro-Film ▸</button>
           <button id="menu-combat" type="button">Kampfmission <kbd>F2</kbd></button>
           <button id="menu-saves" type="button">Spielstände <kbd>F8</kbd></button>
@@ -211,7 +270,12 @@
           <fieldset class="start-choice" aria-describedby="start-ownership">
             <legend id="start-lineup">Schwierigkeit im Handelsflug</legend>
             <div id="start-hulls"></div>
-            <p id="start-ownership">Dein Startschiff ist kostenlos. Die drei anderen kannst du später an Ausrüstungshäfen kaufen.</p>
+            <p id="start-ownership">Dein Startschiff ist kostenlos. Die anderen Serienmodelle kannst du später an Ausrüstungshäfen kaufen.</p>
+            <div id="start-clearance" hidden>
+              <label for="start-code">DAA-Startcode</label>
+              <input id="start-code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="start-code-status">
+              <small id="start-code-status" role="status"></small>
+            </div>
             <p id="start-save-note" hidden>Beim Start mit dem gewählten Schiff wird der automatische Spielstand ersetzt.</p>
           </fieldset>
         </div>
@@ -398,7 +462,7 @@
           <article class="equipment flagship">
             <div class="card-top"><span class="pill">AUTONOME BEWAFFNUNG</span><kbd>1</kbd></div>
             <div class="turret-art"><img src="/assets/auto-turret.webp" alt="Drehbarer automatischer Laserturm mit zwei Rohren und türkisfarbenem Zielsensor" /><span class="art-caption">SENTINEL / AT-01</span></div>
-            <div class="equipment-copy"><h2>Auto-Turret</h2><p>Der Turm verfolgt den nächsten Gegner in Sichtweite. Verdeckt ein Asteroid die Schussbahn, hält er das Feuer.</p><div class="specs"><span><b>280 m</b> Reichweite</span><span><b>10</b> Schaden je Treffer</span><span><b>2</b> Rohre im Wechsel</span></div></div>
+            <div class="equipment-copy"><h2 id="turret-title">Auto-Turret</h2><p>Der Turm verfolgt den nächsten Gegner in Sichtweite. Verdeckt ein Asteroid die Schussbahn, hält er das Feuer.</p><div class="specs"><span><b>280 m</b> Reichweite</span><span><b>10</b> Schaden je Treffer</span><span><b>2</b> Rohre im Wechsel</span></div></div>
             <button id="buy-0" class="buy-button" type="button" aria-label="Auto-Turret kaufen"><span>INSTALLIEREN</span><strong id="price-0">350 CR</strong><span aria-hidden="true">↗</span></button>
           </article>
           <div class="module-stack">

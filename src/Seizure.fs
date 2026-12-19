@@ -20,8 +20,8 @@ module Seizure =
             let stop = sector.Outpost.Position + layBy
             Some { Entry=a; Exit=b; Bend=stop*2.0 - (a+b)*0.5; Offset=offset; Name=name }
         match sector.Id with
-        | "slag-refinery" -> crossing "outer-belt" "kaltstrom" (Vec3(138.,142.,224.)) 14.0 "Schichtfähre Neunte Sohle"
-        | "kepler-yard" -> crossing "slag-refinery" "morgenlicht-bastion" (Vec3(355.,190.,224.)) 71.0 "Schichtfähre Kepler-07"
+        | "slag-refinery" -> crossing "outer-belt" "kaltstrom" (Vec3(138.,142.,224.)) 14.0 "Schichtfähre Ofenhausen"
+        | "kepler-yard" -> crossing "slag-refinery" "morgenlicht-bastion" (Vec3(355.,190.,224.)) 71.0 "Schichtfähre »Rheinorange«"
         | _ -> None)
 
     let clock site worldTime = (worldTime + site.Offset) % period

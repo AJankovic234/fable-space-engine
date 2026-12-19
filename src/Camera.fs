@@ -100,6 +100,19 @@ module Camera =
     [<Literal>]
     let ShakeAngle = 0.012
 
+    let private standardChase = Vec3(0.0, 4.4, 14.0)
+    let private frigateChase = Vec3(0.0, 10.05, 35.5)
+
+    let private transporterChase = Vec3(0.0,11.4,42.5)
+
+    let framePlayer (camera: Camera) (ship: Ship) =
+        let chase, cockpit =
+            if ship.IsRaupe then transporterChase, ShipHardpoints.raupeCockpit
+            elif ship.IsDaaFrigate then frigateChase, ShipHardpoints.daaCockpit
+            else standardChase, ShipHardpoints.playerCockpit
+        camera.ChaseOffset <- chase
+        camera.CockpitOffset <- cockpit
+
     let create () : Camera =
         let degrees = System.Math.PI / 180.0
 
@@ -111,7 +124,7 @@ module Camera =
           OpticsActive = false
           View = Mat4.create ()
           Projection = Mat4.create ()
-          ChaseOffset = Vec3(0.0, 4.4, 14.0)
+          ChaseOffset = standardChase
           Zoom = 1.0
           CockpitOffset = Vec3(0.0, 0.52, -0.55)
           RotationStiffness = 7.0
@@ -120,7 +133,7 @@ module Camera =
           BoostFov = 14.0 * degrees
           BoostPullback = 0.25
           Near = 0.3
-          Far = 6000.0
+          Far = 24000.0
           SpeedFeel = 0.0
           Bank = 0.0
           Jolt = Quat.identity }
@@ -163,17 +176,17 @@ module Camera =
 
     /// Fuehrt die Kamera dem Ziel nach. `boost` in 0..1 steuert Rueckfall und FOV.
     /// Die Glaettungsfaktoren 1 - exp(-k * dt) sind bildratenunabhaengig.
-    let update (camera: Camera) (targetPosition: Vec3) (targetRotation: Quat) (boost: float) (dt: float) =
+    let updateWithChaseResponse (camera: Camera) (targetPosition: Vec3) (targetRotation: Quat) (boost: float) (response: float) (dt: float) =
         let fovTarget = targetFov camera boost + SpeedFov * camera.SpeedFeel
         camera.Fov <- camera.Fov + (fovTarget - camera.Fov) * (1.0 - exp (-5.0 * dt))
 
         match camera.Mode with
         | Chase ->
             camera.Rotation <-
-                Quat.slerp camera.Rotation (targetRotation * chaseTilt) (1.0 - exp (-camera.RotationStiffness * dt))
+                Quat.slerp camera.Rotation (targetRotation * chaseTilt) (1.0 - exp (-camera.RotationStiffness * response * dt))
 
             let desired = Quat.rotateVec3 (camera.Rotation * inverseChaseTilt) (camera.ChaseOffset * chaseDistanceFactor camera boost)
-            camera.Offset <- Vec3.lerp camera.Offset desired (1.0 - exp (-camera.PositionStiffness * dt))
+            camera.Offset <- Vec3.lerp camera.Offset desired (1.0 - exp (-camera.PositionStiffness * response * dt))
             camera.Position <- targetPosition + camera.Offset
         | Cockpit ->
             // Rotation starr, der Offset gleitet beim Umschalten weich ins Cockpit.
@@ -188,6 +201,9 @@ module Camera =
                     Vec3.lerp camera.Offset desired (1.0 - exp (-18.0 * dt))
 
             camera.Position <- targetPosition + camera.Offset
+
+    let update camera targetPosition targetRotation boost dt =
+        updateWithChaseResponse camera targetPosition targetRotation boost 1.0 dt
 
     /// Kamerawackeln als kleine Drehung um alle drei Achsen. Mehrere unharmonische
     /// Sinus wirken wie Rauschen; je Achse hoechstens `min amount 2 * ShakeAngle`.

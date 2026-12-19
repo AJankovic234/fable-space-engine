@@ -18,9 +18,9 @@ module OuterRoutes =
           Port = port; Origin = port + offset; Relay = port + relayOffset; Archive = port + offset + archiveOffset }
 
     let sites =
-        [| site 0 "Wrack der Kestrel-04" "Schlepper Vier" "Der Schlepper setzt hinter dem Haldenkamm gelbe Arbeitslichter."
+        [| site 0 "Wrack der Kestrel-04" "Schlepper Vier" "Der Schlepper steigt weit über die Gürtelebene und setzt dort gelbe Arbeitslichter."
                "Der Flugschreiber sitzt im abgerissenen Bug." "Der Schlepper hat die Bruchstelle mit einer Schleppöse gesichert. Haldens Kennung ist lesbar." 210
-               (v -2180. 260. -840.) (v -920. 240. -130.) (v -68. 15. 4.)
+               (v -2900. 2600. -2800.) (v -1200. 1050. -1100.) (v -68. 15. 4.)
            site 1 "Schachtofen 9" "Kühltanker Neun" "Der Tanker folgt der erstarrten Schlackezunge bis zum alten Kühlkreis."
                "Am kalten Ende der Leitung liegt der Arbeitsnachweis." "38 Marken hängen noch an der Schichtuhr. Die letzte Kühllieferung ging an einen längst stillgelegten Ofen." 280
                (v -2400. -260. 1150.) (v -1050. -125. 540.) (v 64. 34. 15.)
@@ -31,13 +31,13 @@ module OuterRoutes =
                "Im offenen Dock sendet die Startfreigabe noch auf der alten Frequenz." "Kein Antrieb an Bord, aber die Helling richtet den Kolonierumpf noch immer auf den Startkorridor aus." 370
                (v 1960. 370. -2160.) (v 850. 170. -550.) (v -64. 38. 24.)
            site 4 "Gebrochener Resonanzring" "Peilgitter Band 7" "Das Horchgitter schwenkt zwischen dem Pulsar und einer zweiten Quelle."
-               "Das abgelöste Segment antwortet oberhalb der Ringmitte. Dort erneut G drücken." "Fremde Keramik antwortet genau einen Puls zu früh. Die zweite Frequenz liefert eine Kreuzpeilung auf einen Eiskörper im Kaltstrom." 420
+               "Das abgelöste Segment antwortet oberhalb der Ringmitte. Dort erneut G drücken." "Fremde Keramik antwortet genau einen Puls zu früh. Die zweite Frequenz liefert eine Kreuzpeilung auf einen Eiskörper in Eissen." 420
                (v -1890. 740. -2490.) (v -770. 275. -710.) (v 158. -38. 12.)
            site 5 "Vances Sleeve-Satellit" "Registerpatrouille" "Die Registerpatrouille dreht an der Grenze des Finsternisschattens."
                "Der Satellit ist von der Schattenseite erreichbar. Die Patrouille meldet ihren Vorbeiflug." "Die Wiederherstellungsakte wurde zuletzt von Sleeve Nummer sieben geöffnet." 490
                (v -2710. -360. -1730.) (v -1100. -165. -400.) (v 20. 50. 18.)
            site 6 "Wandernde Eislinse" "Vermesser Raureif" "Ein Vermesser kreuzt den Kometenschweif. Ein dunkler Körper driftet gegen das Eis."
-               "Die schwarze Linse wirft den Puls zur Quelle zurück. G in ihrer Nähe drücken." "Unter dem Eis trägt die Linse dieselbe Teilung wie Thetas Ring. Ihr gebrochener Strahl weist ins Zollfeuer des Schleierpasses." 360
+               "Die schwarze Linse wirft den Puls zur Quelle zurück. G in ihrer Nähe drücken." "Unter dem Eis trägt die Linse dieselbe Teilung wie Thetas Ring. Ihr gebrochener Strahl weist ins Zollfeuer von Bielefehlt." 360
                (v 2580. 420. 1980.) (v 265. 145. 790.) (v -142. 45. 88.)
            site 7 "Der stumme Konvoi" "Bergungstender" "Am verstummten Konvoi brennt auf einem vermeintlichen Wrack ein Manövrierlicht."
                "Steuerdüsen am Erzleichter. Wer den Bogen auf der anderen Seite fliegt, erreicht das Frachtregister ungesehen." "Die Versicherung hat den Konvoi aufgegeben. Sein Frachtregister reicht für die Bergungsprämie." 560
@@ -64,7 +64,8 @@ module OuterRoutes =
 
     let guidePose sector time =
         let s = sites.[sector]
-        let phase = time * 0.035 + float sector
+        // Die lange Strecke in Gütsel fliegt der Schlepper in gemächlicherem Takt.
+        let phase = time * (if sector = 0 then 0.022 else 0.035) + float sector
         let axis = Vec3.normalize (s.Origin - s.Relay)
         if sector = 4 || sector = 8 then
             let aim = axis + Vec3.unitY * (0.12 * sin phase)

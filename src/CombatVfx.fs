@@ -86,6 +86,9 @@ module CombatVfx =
           Halo = halo
           Muzzle = muzzle }
 
+    /// Weißer Kern mit karminroter Korona. Die tatsächliche Länge kommt aus der Sichtlinie.
+    let beamStyle = style 1.85 0.055 0.23 0.54 1.0 2.3 3.8
+
     /// Spielerwaffen bleiben kuehl (gruen, tuerkis, violett, blau), Gegner warm
     /// (orange bis magenta): Freund und Feind sind auf einen Blick getrennt.
     let boltStyles: BoltStyle[] =

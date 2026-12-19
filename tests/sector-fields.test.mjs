@@ -59,8 +59,9 @@ test('rocks keep station and gates free, and ore sits under a crust away from th
       }
     }
     if (['kepler-yard','aether-relay'].includes(sector.Id)) assert.equal(field.Count, 0);
-    else assert.ok(ore >= 8 && ore <= 90, `${sector.Id} has ${ore} ore rocks`);
-    // Nur Haldens Ruh hat drei Startbrocken auf dem Weg zur Station; sonst höchstens ein Streufund.
+    // Gütsel ist auf zwölf Kilometer ausgebaut und hat vier Nester statt zwei.
+    else assert.ok(ore >= 8 && ore <= (sector.Id === 'outer-belt' ? 115 : 90), `${sector.Id} has ${ore} ore rocks`);
+    // Nur Gütsel hat drei Startbrocken auf dem Weg zur Station; sonst höchstens ein Streufund.
     assert.ok(nearStation <= (sector.Id === 'outer-belt' ? 4 : 2), `${sector.Id}: ${nearStation} ore rocks near the station`);
   });
 });
@@ -170,4 +171,88 @@ test('operation texts name the place in correct German', () => {
   }
   const op = planOp(0, 1, 0, new Vec3(0, 0, 0));
   assert.match(op.Detail, /^Piraten (am|an der) /);
+});
+
+test('Gütsel names its three nests and five work sites, one in every direction from the depot', () => {
+  assert.deepEqual(places(0).slice(0, 4).map(([name]) => name), ['Kestrel-Ader', 'Haldenkamm', 'Firstenstock', 'Bertas Schürze']);
+  assert.deepEqual(places(0).slice(4).map(([name]) => name),
+    ['Bohrturm Alte Hoffnung', 'Bohrturm Neues Glück', 'Sohle Dreizehn', 'Mastenreihe Letzte Schicht', 'Gerippe Kumpel Anton',
+     'Brocken Dicke Berta', 'Schiffsfriedhof Stille Schicht', 'Kometenkern Grubenlampe', 'Förderturm Zeche Null', 'Totfeld Stummer Hund']);
+  // Der Außenring liegt fünf bis sechs Kilometer vom Depot, hinter Toren und Nestern.
+  for (const [, p] of places(0).slice(9)) assert.ok(distance(p, sectors[0].Outpost.Position) > 4500 && distance(p, sectors[0].Outpost.Position) < 6500);
+  assert.equal(placeAt('Sohle Dreizehn'), 'an der Sohle Dreizehn');
+  assert.equal(placeAt('Mastenreihe Letzte Schicht'), 'an der Mastenreihe Letzte Schicht');
+  assert.equal(placeAt('Bohrturm Alte Hoffnung'), 'am Bohrturm Alte Hoffnung');
+});
+
+test('Ofenhausen names its work sites after the tap field and the slag drill', () => {
+  assert.deepEqual(places(1).slice(2).map(([name]) => name), ['Abstichfeld', 'Schlackebohrer Glück auf']);
+  assert.equal(placeAt('Abstichfeld'), 'am Abstichfeld');
+});
+
+test('Echo Wesel names all five work sites around the free port', () => {
+  const names = places(2).slice(2).map(([name]) => name);
+  assert.deepEqual(names, ['Notbojenring', 'Bohrdeck Eselsbrücke', 'Schmugglerwinkel', 'Echoloch', 'Kipperkai']);
+  for (const name of names) assert.equal(placeAt(name), 'am ' + name);
+});
+
+test('Docksburg keeps the east quay first and names the two slipways after their hulls', () => {
+  assert.deepEqual(places(3).map(([name]) => name), ['Werftkai Ost', 'Kielblock 0412', 'Rumpf Jahrnull']);
+  assert.equal(placeAt('Kielblock 0412'), 'am Kielblock 0412');
+});
+
+test('Bochummen keeps listening post Band 7 first and names the antenna field and the barrier buoys', () => {
+  assert.deepEqual(places(4).map(([name]) => name), ['Horchposten Band 7', 'Antennenwald', 'Bermudadreieck']);
+});
+
+test('Herrfort names both gun platforms as work sites, with the feminine article', () => {
+  assert.deepEqual(places(5).map(([name]) => name), ['Wallader', 'Plattform Herrgottsfrühe', 'Plattform Herrschaftszeiten']);
+  assert.equal(placeAt('Plattform Herrgottsfrühe'), 'an der Plattform Herrgottsfrühe');
+});
+
+test('Eissen names its open work site after the comet tail', () => {
+  assert.deepEqual(places(6).map(([name]) => name), ['Reifnest', 'Glasbruch', 'Raureif-Grat', 'Kometenschweif']);
+});
+
+test('Dortmond names the cruiser bow and the salvage drill', () => {
+  assert.deepEqual(places(7).map(([name]) => name), ['Konvoierz', 'Bug der Langen Leine', 'Bergungsbohrer Export']);
+});
+
+test('Bielefehlt names both beacon rows', () => {
+  assert.deepEqual(places(8).map(([name]) => name), ['Zollschatten', 'Sparrenburger Reihe', 'Teuto-Reihe']);
+});
+
+import { DriftStream_orbit as driftOrbit, DriftStream_steer as steerDrift, DriftStream_centroid as driftCentre, DriftStream_point as orbitPoint, DriftStream_angleOf as orbitAngle } from '../build/SectorFields.js';
+import { AsteroidFieldModule_update as moveRocks } from '../build/PhysicsAndPool.js';
+
+test('the drifting field in Gütsel circles its orbit as one herd, clear of station, gates, nests and shipping lanes', () => {
+  const orbit = driftOrbit(0);
+  assert.ok(orbit && driftOrbit(1) === undefined);
+  const sector = sectors[0];
+  for (let k = 0; k < 144; k++) {
+    const p = orbitPoint(orbit, k * Math.PI / 72);
+    assert.ok(distance(p, sector.Outpost.Position) > 1200);
+    for (const gate of sector.Gates) assert.ok(distance(p, gate.Position) > 700);
+    for (const [, place] of places(0)) assert.ok(distance(p, place) > 600);
+    assert.equal(inLane(0, p, orbit.Tube + 80), false, 'the herd crosses a shipping lane');
+  }
+  const field = seeded(0, 21);
+  const still = new Map();
+  const inTube = k => distance(at(field, k), orbitPoint(orbit, orbitAngle(orbit, at(field, k)))) < orbit.Tube * 1.3;
+  let herd = 0;
+  for (let k = 0; k < field.Count; k++) if (inTube(k)) herd++; else still.set(k, at(field, k));
+  assert.ok(herd >= 25 && herd <= 34, `herd of ${herd}`);
+  const start = driftCentre(orbit, field);
+  let travelled = 0, previous = start;
+  // Fünf Minuten Flugzeit in Physikschritten.
+  for (let step = 0; step < 300 * 30; step++) {
+    steerDrift(orbit, field, 1 / 30);
+    moveRocks(field, 1 / 30);
+    if (step % 300 === 299) { const c = driftCentre(orbit, field); travelled += distance(c, previous); previous = c; }
+  }
+  assert.ok(travelled > 300 * orbit.Speed * 0.8 && travelled < 300 * orbit.Speed * 1.05, `the herd covered ${travelled.toFixed(0)} m`);
+  let together = 0;
+  for (let k = 0; k < field.Count; k++) if (inTube(k)) { together++; assert.ok(distance(at(field, k), previous) < 900, 'a rock left the herd'); }
+  assert.equal(together, herd, 'no rock lost or swept up');
+  for (const [k, p] of still) assert.equal(distance(at(field, k), p), 0, 'resting rock moved');
 });

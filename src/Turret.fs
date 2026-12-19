@@ -11,6 +11,10 @@ type AutoTurret =
 module Turret =
     let Range = 280.0
     let Mount = Vec3(0.0, 0.85, 0.65)
+    let mountFor (ship: Ship) =
+        if ship.IsDaaFrigate then ShipHardpoints.daaTurret
+        elif ship.IsRaupe then ShipHardpoints.raupeTurret
+        else Mount
     let create () = { Cooldown = 0.0; Rotation = Quat.identity; Target = -1; LastBarrel = -1; Flash = 0.0 }
     let reset (turret: AutoTurret) =
         turret.Cooldown <- 0.0
@@ -31,47 +35,123 @@ module Turret =
             i <- i + 1
         clear
 
-    /// Ein eigener schwenkender Turm: echte Projektile, Vorhalt und Sichtprüfung.
-    let update (world: World) (turret: AutoTurret) (owned: bool) (dt: float) =
+    let private tick (turret: AutoTurret) dt =
         turret.Flash <- max 0.0 (turret.Flash - dt * 8.0)
         turret.Cooldown <- max 0.0 (turret.Cooldown - dt)
         turret.Target <- -1
+
+    let private lead (player: Ship) (enemy: Ship) (origin: Vec3) =
+        let relative = enemy.Position - origin
+        let velocity = enemy.Velocity - player.Velocity
+        let time = Ballistics.interceptTime relative.X relative.Y relative.Z velocity.X velocity.Y velocity.Z Combat.LaserSpeed
+        enemy.Position + velocity * max 0.0 time
+
+    let private track (world: World) (turret: AutoTurret) (origin: Vec3) (aim: Vec3) dt =
+        let player = world.Player
+        let desired = Vec3.normalize (aim - origin)
+        let rotation = Quat.lookRotation desired (Quat.up player.Rotation)
+        turret.Rotation <- Quat.slerp turret.Rotation rotation (min 1.0 (dt * 9.0))
+        let forward = Quat.forward turret.Rotation
+        if turret.Cooldown <= 0.0 && Vec3.dot forward desired > 0.998 && clearShot world origin aim then
+            let barrel = if turret.LastBarrel = 0 then 1 else 0
+            let gun = if barrel = 0 then ShipHardpoints.turretGunLeft else ShipHardpoints.turretGunRight
+            let muzzle = origin + Quat.rotateVec3 turret.Rotation gun
+            let v = forward * Combat.LaserSpeed + player.Velocity
+            let q = turret.Rotation
+            if LaserPool.spawn world.Lasers muzzle.X muzzle.Y muzzle.Z v.X v.Y v.Z q.X q.Y q.Z q.W 10.0 Team.Player then
+                let boosted = PilotSkills.level world.Pilot 1 = 3
+                if boosted then world.Lasers.Piercing.[world.Lasers.Count-1] <- 1uy
+                turret.Cooldown <- if boosted then 0.36 / 1.4 else 0.36
+                turret.LastBarrel <- barrel
+                turret.Flash <- 1.0
+                world.Events.Add(TurretFired muzzle)
+
+    // Die Dachlafetten der Raupe stehen hintereinander. Bei flachem Schuss
+    // muss die Bahn seitlich an den benachbarten Türmen vorbeiführen.
+    let private roofArc (mount: Vec3) (dir: Vec3) =
+        dir.Y >= -0.07 &&
+        (dir.Y > 0.32 || abs dir.X > 0.35 ||
+         (mount.Z < 0.0 && dir.Z < 0.0) || (mount.Z > 8.0 && dir.Z > 0.0))
+
+    /// Ein eigener schwenkender Turm: echte Projektile, Vorhalt und Sichtprüfung.
+    let update (world: World) (turret: AutoTurret) (owned: bool) (dt: float) =
+        tick turret dt
         if owned && world.Player.Alive then
             let player = world.Player
-            let origin = player.Position + Quat.rotateVec3 player.Rotation Mount
+            let origin = player.Position + Quat.rotateVec3 player.Rotation (mountFor player)
             let mutable nearest = Range * Range
             for i in 0 .. world.Enemies.Length - 1 do
                 let enemy = world.Enemies.[i]
                 if enemy.Alive then
                     let distance = Vec3.distanceSq origin enemy.Position
-                    if distance < nearest && clearShot world origin enemy.Position then
+                    if distance < nearest && clearShot world origin enemy.Position &&
+                       (not player.IsRaupe || roofArc ShipHardpoints.raupeTurret
+                           (Quat.rotateVec3 (Quat.conjugate player.Rotation) (Vec3.normalize (lead player enemy origin - origin)))) then
                         nearest <- distance
                         turret.Target <- i
             if turret.Target >= 0 then
-                let enemy = world.Enemies.[turret.Target]
-                let relative = enemy.Position - origin
-                let velocity = enemy.Velocity - player.Velocity
-                let time = Ballistics.interceptTime relative.X relative.Y relative.Z velocity.X velocity.Y velocity.Z Combat.LaserSpeed
-                let aim = enemy.Position + velocity * max 0.0 time
-                let desired = Vec3.normalize (aim - origin)
-                let rotation = Quat.lookRotation desired (Quat.up player.Rotation)
-                turret.Rotation <- Quat.slerp turret.Rotation rotation (min 1.0 (dt * 9.0))
-                let forward = Quat.forward turret.Rotation
-                if turret.Cooldown <= 0.0 && Vec3.dot forward desired > 0.998 && clearShot world origin aim then
-                    let barrel = if turret.LastBarrel = 0 then 1 else 0
-                    let gun = if barrel = 0 then ShipHardpoints.turretGunLeft else ShipHardpoints.turretGunRight
-                    let muzzle = origin + Quat.rotateVec3 turret.Rotation gun
-                    let v = forward * Combat.LaserSpeed + player.Velocity
-                    let q = turret.Rotation
-                    if LaserPool.spawn world.Lasers muzzle.X muzzle.Y muzzle.Z v.X v.Y v.Z q.X q.Y q.Z q.W 10.0 Team.Player then
-                        let boosted = PilotSkills.level world.Pilot 1 = 3
-                        if boosted then world.Lasers.Piercing.[world.Lasers.Count-1] <- 1uy
-                        turret.Cooldown <- if boosted then 0.36 / 1.4 else 0.36
-                        turret.LastBarrel <- barrel
-                        turret.Flash <- 1.0
-                        world.Events.Add(TurretFired muzzle)
+                let aim = lead player world.Enemies.[turret.Target] origin
+                track world turret origin aim dt
             else
                 turret.Rotation <- Quat.slerp turret.Rotation player.Rotation (min 1.0 (dt * 3.0))
+
+    // Die Bugtürme decken den vorderen Halbkreis ab. Die höheren Gondeltürme
+    // schwenken auch nach achtern. Flache Schüsse quer über das Deck bleiben gesperrt.
+    let private inArc bow side (dir: Vec3) =
+        dir.Y >= -0.07 && (not bow || dir.Z <= 0.0) &&
+        (dir.Y > 0.35 || side * dir.X > (if bow then -0.90 else -0.65))
+
+    let private scan (world: World) (turret: AutoTurret) index yawCenter side dt =
+        let phase = world.Time * (0.46 + 0.04 * float index) + float index * 1.7
+        let yaw = yawCenter + 0.42 * sin phase
+        let direction = Vec3(side * sin yaw, 0.12 + 0.06 * cos phase, -cos yaw)
+        let rest = world.Player.Rotation * Quat.lookRotation direction Vec3.up
+        turret.Rotation <- Quat.slerp turret.Rotation rest (min 1.0 dt)
+
+    /// Die DAA-Zwillingstürme verteilen sich auf sichtbare Ziele im eigenen Feuerbereich.
+    let updateBattery (world: World) (heads: AutoTurret[]) (dt: float) =
+        let player = world.Player
+        if not (player.IsDaaFrigate || player.IsRaupe) || not player.Alive then
+            for turret in heads do reset turret
+        else
+            let inverse = Quat.conjugate player.Rotation
+            let mounts = if player.IsRaupe then ShipHardpoints.raupeTurrets else ShipHardpoints.daaTurrets
+            for index in 0 .. min heads.Length mounts.Length - 1 do
+                let turret = heads.[index]
+                let previous = turret.Target
+                tick turret dt
+                let mount = mounts.[index]
+                let origin = player.Position + Quat.rotateVec3 player.Rotation mount
+                let bow = mount.Z < 0.0
+                let side = if mount.X < 0.0 || (player.IsRaupe && index = 1) then -1.0 else 1.0
+                let mutable best = infinity
+                let mutable aim = Vec3.zero
+                for i in 0 .. world.Enemies.Length - 1 do
+                    let enemy = world.Enemies.[i]
+                    if enemy.Alive then
+                        let distance = Vec3.distanceSq origin enemy.Position
+                        if distance < Range * Range then
+                            // Freie Ziele zuerst. Kleine Abstandsänderungen sollen den Turm nicht umwerfen.
+                            let mutable assigned = 0
+                            for j in 0 .. index - 1 do
+                                if heads.[j].Target = i then assigned <- assigned + 1
+                            // Bug und Heck sichern zuerst die Längsachse, denn der
+                            // mittlere Turm kann nur seitlich oder nach oben feuern.
+                            let point = lead player enemy origin
+                            let local = Quat.rotateVec3 inverse (Vec3.normalize (point - origin))
+                            let flank = player.IsRaupe && index <> 1 && (abs local.X > 0.35 || local.Y > 0.32)
+                            let penalty = 2.0 * float assigned + (if flank then 1.0 else 0.0)
+                            let score = penalty * Range * Range + distance * (if previous = i then 0.85 else 1.0)
+                            if score < best then
+                                let clear = if player.IsRaupe then roofArc mount local else inArc bow side local
+                                if clear && clearShot world origin enemy.Position then
+                                    best <- score
+                                    aim <- point
+                                    turret.Target <- i
+                if turret.Target >= 0 then track world turret origin aim dt
+                else
+                    let yaw = if bow then 0.57 elif player.IsRaupe && index = 1 then 1.57 else 2.48
+                    scan world turret index yaw side dt
 
 type HomingMissile =
     { mutable Alive: bool
@@ -170,7 +250,10 @@ module Missiles =
                 let fwd = Quat.forward player.Rotation
                 let up = Quat.up player.Rotation
                 let side = Quat.right player.Rotation
-                let origin = player.Position + fwd * 3.0 - up * 0.9
+                let origin =
+                    if player.IsDaaFrigate then player.Position + fwd * 7.5 - up * 1.95
+                    elif player.IsRaupe then player.Position + fwd * 10.2 - up * 2.45
+                    else player.Position + fwd * 3.0 - up * 0.9
                 let spawnOne s (pos: Vec3) (dir: Vec3) (tIdx: int) =
                     let m = rack.Missiles.[s]
                     m.Alive <- true

@@ -36,6 +36,7 @@ module Sound =
         const pendingSamples = new Map();
         let audioGeneration = 0;
         let muted = false;
+        let jumpSilence = false;
 
         const AUDIO_KEY = "space2601.audio";
         const VOICES_KEY = "space2601.autoRadioVoice";
@@ -402,10 +403,14 @@ module Sound =
             return loads[key];
         }
 
+        function masterLevel() {
+            return muted || jumpSilence ? 0.0 : 0.56 * vol.master;
+        }
+
         function applyVolumesNow(now) {
             if (!ctx) return;
             const t = now !== undefined ? now : ctx.currentTime;
-            if (master) master.gain.setTargetAtTime(muted ? 0.0 : 0.56 * vol.master, t, 0.03);
+            if (master) master.gain.setTargetAtTime(masterLevel(), t, jumpSilence ? 0.004 : 0.03);
             if (sfxBus) sfxBus.gain.setTargetAtTime(vol.sfx, t, 0.03);
             if (radioOut) radioOut.gain.setTargetAtTime(vol.radio, t, 0.03);
             if (ambienceBus) ambienceBus.gain.setTargetAtTime(vol.ambience, t, 0.03);
@@ -422,7 +427,7 @@ module Sound =
                 compressor.release.value = 0.16;
 
                 master = ctx.createGain();
-                master.gain.value = muted ? 0.0 : 0.56 * vol.master;
+                master.gain.value = masterLevel();
                 master.connect(compressor);
                 compressor.connect(ctx.destination);
 
@@ -909,7 +914,9 @@ module Sound =
             { rateBase: 0.84, throttleRate: 0.22, boostRate: 0.30, freqBase: 150, freqThrottle: 260, freqBoost: 560, gainScale: 1.0 },
             { rateBase: 0.68, throttleRate: 0.16, boostRate: 0.22, freqBase: 118, freqThrottle: 195, freqBoost: 410, gainScale: 1.12 },
             { rateBase: 1.02, throttleRate: 0.28, boostRate: 0.36, freqBase: 205, freqThrottle: 330, freqBoost: 680, gainScale: 0.94 },
-            { rateBase: 0.93, throttleRate: 0.24, boostRate: 0.32, freqBase: 177, freqThrottle: 294, freqBoost: 610, gainScale: 0.98 }
+            { rateBase: 0.93, throttleRate: 0.24, boostRate: 0.32, freqBase: 177, freqThrottle: 294, freqBoost: 610, gainScale: 0.98 },
+            { rateBase: 1.08, throttleRate: 0.32, boostRate: 0.42, freqBase: 220, freqThrottle: 380, freqBoost: 820, gainScale: 0.95 },
+            { rateBase: 0.58, throttleRate: 0.14, boostRate: 0.21, freqBase: 94, freqThrottle: 165, freqBoost: 340, gainScale: 1.14 }
         ];
         const SECTOR_AMBIENCE = [
             { space: 0.075, nebula: 0.025, cap: 0.0 },
@@ -1078,6 +1085,11 @@ module Sound =
             },
             setSceneMode(mode) {
                 flightCtx.mode = mode;
+            },
+            setJumpSilence(silent) {
+                if (jumpSilence === silent) return;
+                jumpSilence = silent;
+                applyVolumesNow();
             },
             setMusicCombat(inCombat) {
                 musicCombat = !!inCombat;
@@ -1626,6 +1638,9 @@ module Sound =
     [<Emit("$0 && $0.setSceneMode($1)")>]
     let private emitSetSceneMode (_h: obj) (_mode: int) : unit = jsNative
 
+    [<Emit("$0 && $0.setJumpSilence($1)")>]
+    let private emitSetJumpSilence (_h: obj) (_silent: bool) : unit = jsNative
+
     [<Emit("$0 && $0.setMusicCombat($1)")>]
     let private emitSetMusicCombat (_h: obj) (_inCombat: bool) : unit = jsNative
 
@@ -1932,6 +1947,10 @@ module Sound =
 
     let setSceneMode (s: SoundEngine) (mode: int) =
         try emitSetSceneMode s.Handle mode with _ -> ()
+
+    /// Kurze Stille vor dem Phasenriss, einschließlich Hall und Echo.
+    let setJumpSilence (s: SoundEngine) (silent: bool) =
+        try emitSetJumpSilence s.Handle silent with _ -> ()
 
     /// Schaltet zwischen entspannter nordischer Flugmusik (false) und treibender War-Drum-Gefechtsmusik (true).
     let setMusicCombat (s: SoundEngine) (inCombat: bool) =

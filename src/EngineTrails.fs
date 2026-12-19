@@ -221,10 +221,11 @@ module EngineTrails =
         let r = if courier then 1.0 * bright else 0.30 * bright
         let g = if courier then 0.48 * bright else 0.62 * bright
         let b = if courier then 0.14 * bright else 1.0 * bright
-        let left = ShipHardpoints.playerEngineLeft
-        let right = ShipHardpoints.playerEngineRight
-        engine t system 0 position rotation left.X left.Y (left.Z + 0.25) spacing drive life size r g b
-        engine t system 1 position rotation right.X right.Y (right.Z + 0.25) spacing drive life size r g b
+        let left, radius = hull.Engines.[0]
+        let right = fst hull.Engines.[1]
+        let trailSize = size * sqrt (radius / 0.34)
+        engine t system 0 position rotation left.X left.Y (left.Z + 0.25) spacing drive life trailSize r g b
+        engine t system 1 position rotation right.X right.Y (right.Z + 0.25) spacing drive life trailSize r g b
 
         // Bremsduesen: Bremse (X) oder ein Schiff, das schneller ist als sein Schubhebel.
         let v = ship.Velocity
@@ -260,7 +261,7 @@ module EngineTrails =
             let front = i < 2
             let nozzle =
                 if front then hull.Retros.[min (hull.Retros.Length - 1) i]
-                else if i = 2 then ShipHardpoints.playerEngineLeft else ShipHardpoints.playerEngineRight
+                else if i = 2 then left else right
             let side = if nozzle.X < 0.0 then -1.0 else 1.0
             // Vorn feuert die Aussenseite der Kurve nach aussen, hinten die Innenseite.
             let lateral = if (front && side = yawSign) || (not front && side = -yawSign) then yawPush else 0.0
@@ -268,7 +269,7 @@ module EngineTrails =
             let lx = side * lateral
             let ly = (if front then -pitchSign else pitchSign) * vertical
             let push = max lateral vertical
-            let ox = if front then nozzle.X else nozzle.X + side * 0.45
+            let ox = if front then nozzle.X else nozzle.X + side * (radius + 0.11)
             let oy = if front then nozzle.Y else nozzle.Y + 0.22
             let oz = if front then nozzle.Z + 0.1 else nozzle.Z - 0.35
             place t position rotation ox oy oz
@@ -313,7 +314,12 @@ module EngineTrails =
                 match fleet.Contacts.[i] with
                 | Some ship when ship.Thrust > 0.03 && Vec3.distanceSq ship.Position eye <= Reach * Reach ->
                     let model = Traffic.models.[int ship.Class]
-                    let r,g,b = if model.Aether then 1.0,0.44,0.14 else 0.22,0.62,1.0
+                    let r,g,b =
+                        if Traffic.isStealth model then 0.16,0.78,1.28
+                        elif Traffic.isNox model then 1.25,0.32,0.07
+                        elif Traffic.isFta model then 1.0,0.52,0.22
+                        elif model.FleetRole <> "" then 0.62,0.22,1.0
+                        elif model.Aether then 1.0,0.44,0.14 else 0.22,0.62,1.0
                     for j in 0 .. model.Drives.Length - 1 do
                         let socket,size = model.Drives.[j]
                         let nozzle,radius = socket*ship.Scale,size*ship.Scale

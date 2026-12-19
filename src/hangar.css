@@ -321,10 +321,20 @@ kbd{font:11px Consolas,monospace;border:1px solid #476373;border-radius:4px;padd
 .start-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .start-option:hover { background: #213540; }
 .start-option:has(input:checked) { background: #213943; border-color: #8cc4c9; box-shadow: inset 3px 0 #8cc4c9; }
+.start-special { border-color: #507471; background: #122e31; }
+.start-special small { color: #e8c993; }
+.start-special:has(input:checked) { background: #194140; border-color: #edcc91; box-shadow: inset 3px 0 #edcc91; }
+#start-clearance:not([hidden]) { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 5px 12px; margin-top: 12px; }
+#start-clearance label { color: #edcc91; font-size: 14px; font-weight: 600; }
+#start-code { min-width: 0; padding: 6px 10px; color: #fff3d8; background: #08191f; border: 1px solid #709592; border-radius: 4px; font: 16px Consolas, monospace; letter-spacing: .12em; }
+#start-code:focus { outline: 2px solid #edc691; outline-offset: 1px; }
+#start-code-status { grid-column: 1 / -1; color: #a6dfcf; font-size: 12px; }
+#start-hangar:has(#start-launch:disabled) #start-code-status { color: #edcc91; }
 .start-option:has(input:focus-visible), .start-actions button:focus-visible { outline: 2px solid #edc691; outline-offset: 2px; }
 .start-actions { flex-direction: row-reverse; border-top: 1px solid #2d434e; }
 .start-actions button { min-height: 40px; padding: 8px 16px; border: 1px solid #526772; border-radius: 4px; background: #13232d; color: #e5eff0; font: 600 14px GameUI, "Segoe UI", sans-serif; cursor: pointer; }
 #start-launch { border-color: #a6d5d5; background: #aad9d7; color: #0b2025; }
+#start-launch:disabled { background: #223741; border-color: #435b64; color: #abbfc5; cursor: not-allowed; }
 @media (max-width: 660px) {
   .start-layout { display: flex; flex-direction: column; }
   .start-choice { order: -1; margin: 12px 15px; }
@@ -917,3 +927,163 @@ button[data-recording]:focus-visible, #contact-home:focus-visible { outline: 2px
   content: "NUR TON"; font: 600 11px/1 GameUI, "Segoe UI", sans-serif; letter-spacing: 0.14em; color: #7fa3b0;
 }
 .logbook-entry { color: #cdd9c9; }
+
+/* Prolog „Null-Signatur“ Overlay */
+#menu-prologue { border-color: #2c7a88 !important; color: #a7f4ff !important; background: #0b1c24 !important; }
+#menu-prologue:hover { background: #13313f !important; border-color: #4ce6ff !important; }
+#prologue-overlay {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  font: 13px/1.45 Consolas, ui-monospace, monospace; color: #d8f4f8;
+  overflow: hidden;
+}
+#prologue-overlay[hidden] { display: none; }
+#prologue-video {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; z-index: 0; background: #020408;
+}
+#prologue-video[hidden] { display: none; }
+#prologue-veil {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: rgba(2, 4, 8, 0);
+}
+#prologue-title {
+  position: absolute; inset: 0; z-index: 5; display: flex; align-items: baseline;
+  justify-content: center; gap: .52em; padding-top: calc(50dvh - .65em);
+  font: 300 clamp(24px, 5.2vw, 88px)/1 "Segoe UI", sans-serif;
+  color: #ceeff7; letter-spacing: .22em; text-shadow: 0 0 32px #65d9ff55;
+}
+#prologue-title strong { color: #fff; font-weight: 500; font-variant-numeric: tabular-nums; }
+#prologue-title span:last-child { color: #77dcf5; font-size: .55em; }
+#prologue-title[hidden], #prologue-overlay.credits .prologue-bar,
+body:has(#prologue-overlay.credits:not([hidden])) #open-saves { display: none; }
+#prologue-wing {
+  position: absolute; top: 16%; left: 50%; transform: translateX(-50%);
+  font-size: 12px; text-align: center; letter-spacing: .08em; color: #ffe2a2;
+  text-shadow: 0 1px 3px #000; background: #041019c9; padding: 5px 12px;
+  border-bottom: 1px solid #ffc96e80;
+}
+#prologue-beacon-dot {
+  position: absolute; z-index: 2; left: 50%; top: 44%;
+  width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+  background: #ff2b2b; box-shadow: 0 0 28px 10px rgba(255, 43, 43, 0.72);
+}
+#prologue-beacon-dot[hidden] { display: none; }
+.prologue-bar {
+  position: absolute; z-index: 4; top: 14px; left: 16px; right: 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.prologue-bar-left { display: flex; align-items: center; gap: 10px; }
+#prologue-status {
+  padding: 5px 10px; border-left: 2px solid #38e8ff;
+  background: rgba(6, 12, 20, 0.78); letter-spacing: .08em; font-size: 11px; color: #9eefff;
+}
+#prologue-sig-pill {
+  padding: 4px 8px; border: 1px solid #38e8ff; color: #d2fbff;
+  background: rgba(16, 62, 78, 0.72); font-size: 11px; letter-spacing: .1em;
+}
+#prologue-sig-pill[hidden] { display: none; }
+.prologue-bar-actions { display: flex; gap: 8px; pointer-events: auto; }
+.prologue-bar-actions button {
+  padding: 6px 12px; border: 1px solid #3c5b66; border-radius: 3px;
+  background: rgba(9, 17, 26, 0.88); color: #cdeaf0;
+  font: 12px/1.2 Consolas, monospace; cursor: pointer;
+}
+.prologue-bar-actions button:hover { border-color: #38e8ff; color: #fff; }
+.prologue-bar-actions button[hidden] { display: none; }
+.prologue-bar-actions kbd { color: #6ce8ff; margin-left: 5px; font-size: 11px; }
+#prologue-battle-hud { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+#prologue-battle-hud[hidden] { display: none; }
+.prologue-osmium {
+  position: absolute; top: 54px; left: 50%; transform: translateX(-50%);
+  width: min(320px, 60vw); text-align: center; font-size: 10px; letter-spacing: .12em; color: #f4be6b;
+}
+.prologue-meter {
+  height: 5px; margin-top: 3px; background: rgba(14, 24, 34, 0.82); border: 1px solid rgba(110, 150, 170, 0.35);
+}
+.prologue-meter i { display: block; height: 100%; background: #f4be6b; width: 100%; transition: width .12s linear; }
+.prologue-meter.cyan i { background: #38e8ff; }
+.prologue-meter.hull i { background: #dceef2; }
+.prologue-meter.boost i { background: #74f0b8; }
+#prologue-multilock {
+  position: absolute; top: 96px; left: 50%; transform: translateX(-50%);
+  padding: 6px 14px; border: 1px solid #ff4858; background: rgba(52, 8, 14, 0.88);
+  color: #ff9aa3; letter-spacing: .14em; font-size: 12px;
+  animation: prolog-blink .45s steps(2, start) infinite;
+}
+#prologue-multilock[hidden] { display: none; }
+@keyframes prolog-blink { to { opacity: .42; } }
+.prologue-target-box {
+  position: absolute; top: 56px; left: 16px;
+  padding: 6px 10px; background: rgba(6, 12, 20, 0.78); border-left: 2px solid #ff6472;
+}
+.prologue-target-box .prologue-label { display: block; font-size: 9px; letter-spacing: .14em; color: #ff8a95; }
+.prologue-target-box strong { font-size: 12px; color: #fff; }
+#prologue-weapon {
+  position: absolute; top: 56px; right: 16px; width: 202px; box-sizing: border-box;
+  padding: 7px 10px; background: rgba(6, 12, 20, .84); border-right: 2px solid #38e8ff;
+  color: #e4faff; font-size: 11px; letter-spacing: .04em;
+}
+#prologue-weapon kbd { color: #38e8ff; margin-right: 4px; }
+#prologue-arc-status { margin: 5px 0; color: #9ecad4; letter-spacing: 0; }
+#prologue-support {
+  margin-top: 7px; padding-top: 6px; border-top: 1px solid #795836;
+  letter-spacing: 0; color: #ffce84; line-height: 1.5; white-space: pre-line;
+}
+#prologue-weapon.low #prologue-arc-bar { background: #ffb268; animation: prolog-blink .75s steps(2, end) infinite; }
+#prologue-weapon.low #prologue-arc-status { color: #ffbf84; }
+#prologue-chain { margin-top: 6px; color: #89edff; text-shadow: 0 0 8px #15abef; }
+@media (max-width: 800px) {
+  #prologue-weapon { top: 114px; right: 10px; }
+}
+.prologue-vitals {
+  position: absolute; bottom: 18px; left: 16px; width: min(210px, 42vw);
+  display: grid; gap: 6px; padding: 8px 10px;
+  background: rgba(6, 12, 20, 0.80); border-left: 2px solid #38e8ff;
+}
+.prologue-vitals label { font-size: 9px; letter-spacing: .12em; color: #9ecad4; }
+#prologue-protocol {
+  position: absolute; top: 56px; left: 16px; max-width: calc(100% - 32px); z-index: 4; pointer-events: none;
+}
+#prologue-protocol[hidden] { display: none; }
+#prologue-protocol-lines {
+  padding: 7px 12px; border-left: 2px solid #38e8ff;
+  background: linear-gradient(90deg, #04111be0, #04111b66); letter-spacing: .06em;
+}
+#prologue-protocol-lines p { margin: 3px 0; font-size: 11px; color: #a7efff; }
+#prologue-protocol-lines p.accent { font-size: 14px; color: #fff; text-shadow: 0 0 12px #38e8ff; }
+@media (max-height: 560px), (max-width: 640px) {
+  #prologue-protocol-lines p:not(.accent):not(:last-child) { display: none; }
+}
+#prologue-protocol.glitch #prologue-protocol-lines {
+  animation: prolog-glitch .18s steps(2, end) infinite;
+}
+@keyframes prolog-glitch {
+  0% { transform: translate(-2px, 1px); filter: hue-rotate(15deg); }
+  50% { transform: translate(2px, -1px); filter: hue-rotate(-25deg); }
+  100% { transform: translate(0, 0); }
+}
+#prologue-radio {
+  position: absolute; z-index: 4; bottom: 20px; left: 50%; transform: translateX(-50%);
+  width: min(640px, calc(100% - 36px)); padding: 10px 16px;
+  background: rgba(6, 12, 20, 0.88); border-left: 3px solid #38e8ff;
+}
+#prologue-radio[hidden] { display: none; }
+#prologue-battle-hud:not([hidden]) ~ #prologue-radio { width: min(640px, calc(100% - 560px)); }
+#prologue-radio[data-faction="1"] { border-left-color: #f4be6b; }
+#prologue-radio[data-faction="2"] { border-left-color: #ff4858; }
+#prologue-radio[data-faction="3"] { border-left-color: #7ee3a2; }
+.prologue-radio-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 3px; font-size: 11px; letter-spacing: .08em; }
+#prologue-radio-speaker { color: #fff; }
+#prologue-radio-channel { color: #8cb2bf; }
+#prologue-radio-text { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; color: #e8f1f4; }
+@media (max-width: 940px) {
+  #prologue-battle-hud:not([hidden]) ~ #prologue-radio { bottom: 134px; width: min(600px, calc(100% - 64px)); }
+  .prologue-vitals { width: 170px; bottom: 12px; }
+  .prologue-controls-hint { display: none; }
+}
+.prologue-controls-hint {
+  position: absolute; bottom: 18px; right: 16px; text-align: right;
+  padding: 8px 10px; background: rgba(6, 12, 20, 0.80);
+  border-right: 2px solid rgba(56, 232, 255, 0.55);
+  font-size: 11px; line-height: 1.65; letter-spacing: .04em; color: #9ecad4;
+}

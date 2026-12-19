@@ -224,6 +224,45 @@ module ShipHardpoints =
     let bomberRails = [| Vec3(-1.53, 0.53, 0.10); Vec3(1.53, 0.53, 0.10) |]
     let playerGunLeft = Vec3(-1.25, -0.1, -0.95)
     let playerGunRight = Vec3(1.25, -0.1, -0.95)
+    let playerDrives = [| playerEngineLeft,0.34; playerEngineRight,0.34 |]
+
+    // Schnellfregatte: Maße in Metern, Hauptbatterie im Bug, Außenbatterie an den Schultern.
+    let daaMainLeft = Vec3(-0.49, -0.72, -12.56)
+    let daaMainRight = Vec3(0.49, -0.72, -12.56)
+    let daaGunLeft = Vec3(-2.70, -0.55, -5.74)
+    let daaGunRight = Vec3(2.70, -0.55, -5.74)
+    let daaEngineLeft = Vec3(-4.45, 0.63, 10.60)
+    let daaEngineRight = Vec3(4.45, 0.63, 10.60)
+    let daaIntakeZ = 2.57
+    let daaDrives =
+        [| daaEngineLeft,1.44; daaEngineRight,1.44
+           Vec3(-1.22,-0.13,6.55),0.515; Vec3(1.22,-0.13,6.55),0.515
+           Vec3(0.0,-0.08,7.58),0.58 |]
+    let daaObbCenter = Vec3(0.0,0.72,-2.10)
+    let daaObbHalf = Vec3(6.26,2.90,12.76)
+    let daaRadius = Vec3.length (daaObbHalf + Vec3(0.0,daaObbCenter.Y,-daaObbCenter.Z))
+    let daaCockpit = Vec3(0.0,1.44,-6.25)
+    // Serienbatterie von vorn nach hinten, jeweils Backbord und Steuerbord.
+    let daaTurrets =
+        [| Vec3(-2.05,1.93,-5.0); Vec3(2.05,1.93,-5.0)
+           Vec3(-4.45,3.13,5.20); Vec3(4.45,3.13,5.20) |]
+    // Freier Mittelsockel für den zusätzlich gekauften Sentinel.
+    let daaTurret = Vec3(0.0,1.93,2.52)
+
+    // Sozialraupe. Drei Dachlafetten und eine freie Fassung am vorletzten Modul.
+    let raupeGunLeft = Vec3(-0.96,-1.06,-12.58)
+    let raupeGunRight = Vec3(0.96,-1.06,-12.58)
+    let raupeEngineLeft = Vec3(-4.95,0.12,2.68)
+    let raupeEngineRight = Vec3(4.95,0.12,2.68)
+    let raupeDrives =
+        [| raupeEngineLeft,1.30; raupeEngineRight,1.30; Vec3(0.0,0.0,12.38),1.84 |]
+    let raupeObbCenter = Vec3(0.0,-0.17,-0.10)
+    let raupeObbHalf = Vec3(6.73,3.98,12.52)
+    let raupeRadius = Vec3.length (raupeObbHalf + Vec3(0.0,-raupeObbCenter.Y,-raupeObbCenter.Z))
+    let raupeCockpit = Vec3(0.0,0.89,-11.72)
+    let raupeSections = [| -5.92; -2.16; 1.60; 5.36; 9.12 |]
+    let raupeTurrets = [| for i in [0;2;4] -> Vec3(0.0,3.18,raupeSections.[i]) |]
+    let raupeTurret = Vec3(0.0,3.18,raupeSections.[3])
     /// Lokale Austrittsmitten des beweglichen Turret-Kopfes (vor Rueckstoss).
     let turretGunLeft = Vec3(-0.30, 0.20, -1.60)
     let turretGunRight = Vec3(0.30, 0.20, -1.60)
@@ -252,6 +291,8 @@ module DeckCargo =
     let haulerMounts = [| for z in [| 0.24; -0.59; -1.42 |] do for x in [| -1.0; 1.0 |] do yield Vec3(x,0.472,z) |]
     let escortMounts = [| Vec3(-1.52,0.05,0.92); Vec3(1.52,0.05,0.92) |]
     let courierMounts = [| for z in [| -0.99; -0.27; 0.45 |] do for x in [| -1.36; 1.36 |] do yield Vec3(x,0.42,z) |]
+    let daaMounts = [| for z in [| 3.87; 4.65 |] do for x in [| -1.32; 1.32 |] do yield Vec3(x,1.15,z) |]
+    let raupeMounts = [| for z in [| -2.92; -2.16; -1.40 |] do for x in [| -1.43; 1.43 |] do yield Vec3(x,2.47,z) |]
 
     let iter (cargo: CargoHold) visit =
         let used = TradeSystem.usedVolume cargo
@@ -1080,6 +1121,16 @@ module ProceduralMeshes =
     // ---------------------------------------------------------------------------------
 
     /// Instanz-Skalierung (Dicke, Dicke, Laenge) ergibt die endgueltige Form.
+    /// Gleichmäßiger Querschnitt von der Mündung (0) bis zum Auftreffpunkt (-Z).
+    let beamColumn () =
+        let b = MeshBuilder()
+        let ring z =
+            Array.init 10 (fun i ->
+                let angle = float i * Math.PI / 5.0
+                Vec3(0.5 * cos angle, 0.5 * sin angle, z))
+        b.Loft([| ring 0.0; ring -1.0 |], true, true, MeshColor.glow 1.0 1.0 1.0 1.0)
+        b.Build()
+
     let laserBolt () : MeshData =
         let b = MeshBuilder()
         let color = MeshColor.glow 1.0 1.0 1.0 1.0

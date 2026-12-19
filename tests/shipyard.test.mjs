@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ShipCatalog_create as fleet, ShipCatalog_equip as equip, ShipCatalog_startFleet as startFleet, ShipCatalog_valid as valid, RefitOrder } from '../build/ShipCatalog.js';
+import { ShipCatalog_hulls as catalog, ShipCatalog_flightFeel as flightFeel, ShipCatalog_startBrief as startBrief,
+  ShipCatalog_create as fleet, ShipCatalog_equip as equip,ShipCatalog_startFleet as startFleet, ShipCatalog_valid as valid, RefitOrder } from '../build/ShipCatalog.js';
 import { TradeSystem_createCargo as hold, TradeSystem_upgradeHullCargo as expand } from '../build/TradeSystem.js';
 import { Damage_ship as hit, Physics_step as step, WorldModule_create as world } from '../build/PhysicsAndPool.js';
 import { Mission_applyLoadout as loadout, Mission_resetPlayer as reset } from '../build/Mission.js';
@@ -9,17 +10,61 @@ const hull = i => new RefitOrder(0, [i]);
 const kit = i => new RefitOrder(1, [i]);
 const standard = { SignalLevel: 0, FixerLevel: 0 };
 
+test('start dialog and yard card describe the flight feel from catalog values with a decimal comma', () => {
+  const expected = [['0,3', 10], ['0,5', 14], ['0,2', 9], ['0,4', 13], ['0,3', 17], ['0,3', 6]];
+  const hint = 'Der erste Gegneranflug beginnt zwölf Sekunden nach dem Start.';
+  expected.forEach(([seconds, metres], i) => {
+    const sentence = `Volle Drehrate nach ${seconds} s, Bremsweg aus Reisetempo ${metres} m.`;
+    assert.equal(flightFeel(i, catalog[i].Cruise, false), sentence);
+    assert.equal(startBrief(i, true), `${catalog[i].FlightBrief} ${sentence}`);
+    assert.equal(startBrief(i, false), `${catalog[i].FlightBrief} ${sentence}` + (i < 4 ? ` ${hint}` : ''));
+  });
+  // Die Werftkarte rechnet Kurierdüsen und Ausbildung mit ein.
+  assert.match(flightFeel(0, 78, true), /Reisetempo 9 m\.$/);
+});
+
 test('a new pilot owns the chosen hull and buys the cutter at the same shipyard as any other hull', () => {
-  for (let i = 0; i < 4; i++) {
-    const ships = startFleet(i);
+  for (const i of [0, 1, 2, 3, 5]) {
+    const ships = startFleet(i, '');
     assert.equal(ships.Active, i);
     assert.equal(ships.Owned, 1 << i);
     assert.ok(valid(ships));
   }
-  const ships = startFleet(2), cargo = hold(8);
+  const ships = startFleet(2, ''), cargo = hold(8);
   assert.equal(equip(ships, cargo, 199, true, hull(0)).tag, 1);
   assert.equal(equip(ships, cargo, 200, true, hull(0)).fields[0], 200);
   assert.equal(equip(ships, cargo, 0, true, hull(2)).fields[0], 0);
+});
+
+test('the Sozialraupe carries 144 t plus extensions and cannot offload surplus cargo by refitting', () => {
+  const ships = fleet(), cargo = hold(24);
+  assert.equal(equip(ships, cargo, 1249, true, hull(5)).tag, 1);
+  assert.equal(equip(ships, cargo, 1250, true, hull(5)).fields[0], 1250);
+  assert.equal(cargo.Capacity, 152);
+  cargo.Quantities[1] = 100;
+  assert.equal(equip(ships, cargo, 0, true, hull(0)).tag, 1);
+  assert.equal(cargo.Capacity, 152);
+  cargo.Quantities[1] = 0;
+  assert.equal(equip(ships, cargo, 0, true, hull(0)).tag, 0);
+  assert.equal(cargo.Capacity, 24);
+  assert.equal(equip(ships, cargo, 0, true, hull(5)).fields[0], 0);
+  assert.equal(equip(ships, cargo, 5000, true, hull(4)).tag, 1);
+});
+
+test('only the exact start code grants the Sturmfalke, and only its owner can refit it', () => {
+  for (const code of ['', 'daaone', 'DAAOne', 'DAAone ', 'DAA']) {
+    assert.equal(startFleet(4, code), undefined);
+  }
+  const cargo = hold(16);
+  const ordinary = fleet();
+  assert.equal(equip(ordinary, cargo, 1_000_000, true, hull(4)).tag, 1);
+  assert.deepEqual(ordinary, fleet());
+  const owner = startFleet(4, 'DAAone');
+  assert.ok(valid(owner));
+  assert.deepEqual([owner.Active, owner.Owned], [4, 16]);
+  assert.equal(equip(owner, cargo, 200, true, hull(0)).fields[0], 200);
+  assert.equal(equip(owner, cargo, 0, true, hull(4)).fields[0], 0);
+  assert.equal(owner.Active, 4);
 });
 
 test('changing hulls preserves paid expansions and cargo, and owned ships are free to fly again', () => {

@@ -9,7 +9,7 @@ type OutfitVisuals =
 module OutfitVisuals =
     let create renderer =
         let batch geometry = lazy (
-            let item = Renderer.createBatch renderer (Renderer.createMesh renderer (geometry ())) 2 Opaque
+            let item = Renderer.createBatch renderer (Renderer.createMesh renderer (geometry ())) 4 Opaque
             item.Shininess <- 72.0
             item.Specular <- 0.55
             item)
@@ -18,13 +18,16 @@ module OutfitVisuals =
           Relay = batch UpgradeMeshes.relay
           Visible = ResizeArray<InstanceBatch>(4) }
 
-    let private guns =
-        [| ShipHardpoints.playerGunLeft; ShipHardpoints.playerGunRight |]
+    let private guns index =
+        (if index = ShipCatalog.Daa then
+            [| ShipHardpoints.daaMainLeft; ShipHardpoints.daaMainRight; ShipHardpoints.daaGunLeft; ShipHardpoints.daaGunRight |]
+         elif index = ShipCatalog.Raupe then [| ShipHardpoints.raupeGunLeft; ShipHardpoints.raupeGunRight |]
+         else [| ShipHardpoints.playerGunLeft; ShipHardpoints.playerGunRight |])
         |> Array.map (fun gun -> gun + Vec3(0.0, -0.18, -0.19))
 
     // Each row follows the skin of one hull (PlayerMeshes). The turret flange and freight bays stay clear.
     let private mounts =
-        PlayerMeshes.hulls |> Array.map (fun hull -> [| guns; hull.Shield; hull.Armour; [| hull.Relay |] |])
+        PlayerMeshes.hulls |> Array.mapi (fun i hull -> [| guns i; hull.Shield; hull.Armour; [| hull.Relay |] |])
 
     let clear outfit =
         for batch in outfit.Visible do InstanceBatch.clear batch
