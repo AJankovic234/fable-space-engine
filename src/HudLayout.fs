@@ -54,6 +54,14 @@ let targetBox width height walletVisible (sight: Rect) (reserved: ResizeArray<Re
         i <- i + 1
     best
 
+/// Das größere Instrument braucht eine freie rechte Spalte. Bei Platzmangel
+/// hat das Visier Vorrang und die kompakte Zielanzeige sucht ein freies Fach.
+let monitorBox width height (sight: Rect) (reserved: ResizeArray<Rect>) =
+    let panel = rect (width-236.0) 38.0 220.0 240.0
+    if width >= 680.0 && inside width height panel && not (overlaps panel sight)
+       && not (Seq.exists (overlaps panel) reserved) then panel
+    else targetBox width height false sight reserved
+
 /// Ein horizontaler/vertikaler Verweis beginnt erst ausserhalb des Ankers und
 /// seiner Schutzflaechen. Andere Marker und bereits gesetzte Texte sperren den Weg.
 let private leader (occupied: ResizeArray<Rect>) (a: Anchor) dx dy reach =

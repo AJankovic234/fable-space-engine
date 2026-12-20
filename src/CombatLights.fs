@@ -119,6 +119,7 @@ module CombatLights =
         match event with
         | ShipDestroyed(victim, position, slot) ->
             if victim = Team.Player then shipDestroyed pool world.Time world.Player position
+            elif victim = Team.Wingman then world.Wingman |> Option.iter (fun ship -> shipDestroyed pool world.Time ship position)
             elif slot >= 0 && slot < world.Enemies.Length then shipDestroyed pool world.Time world.Enemies.[slot] position
         | _ -> ()
 
@@ -179,6 +180,6 @@ module CombatLights =
                 let owner = int pool.Owner.[i]
                 let slot = owner - CombatVfx.OwnerEnemySlot
                 let role = if slot >= 0 && slot < brains.Length then int brains.[slot].Role else 0
-                let playerTeam = int pool.Team.[i] = int Team.Player
+                let playerTeam = int pool.Team.[i] <> int Team.Enemy
                 let style = CombatVfx.boltStyles.[CombatVfx.boltStyleId owner playerTeam overdrive focus role]
                 Lights.addPoint lights x y z BoltReach style.R style.G style.B BoltIntensity

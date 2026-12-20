@@ -16,6 +16,11 @@ type SkyBackdrop =
       /// Ansicht und Breite der aktuellen Textur; -1 = noch keine erzeugt.
       mutable BodyCell: int
       mutable BodyWidth: int
+      /// Helligkeit des Sternenhimmels und der Himmelskörper. Zwischensequenzen dunkeln
+      /// den Himmel ab oder blenden die Körper aus; im Flug stehen beide auf 1.
+      mutable Gain: float
+      mutable BodyGain: float
+      UGain: WebGLUniformLocation
       SectorCells: int[]
       Vao: WebGLVertexArrayObject
       UView: WebGLUniformLocation
@@ -412,6 +417,7 @@ uniform int uSector;
 uniform float uVeil;
 uniform vec3 uSun;
 uniform vec3 uSunColor;
+uniform vec2 uGain;
 out vec4 outColor;
         """ + Shaders.displayTransform + windowShader + """
 // Longitude and colour of the shared galactic band, indexed by sector.
@@ -442,7 +448,7 @@ void main() {
     if (ray.z < -0.1) {
         vec2 local=(ray.xy/-ray.z-SKY_MIN)/SKY_SIZE;
         if (all(greaterThanEqual(local,vec2(0))) && all(lessThanEqual(local,vec2(1)))) {
-            vec4 body=texture(uBodies,local);
+            vec4 body=texture(uBodies,local)*uGain.y;
             radiance=radiance*(1.0-body.a)+4.0*body.rgb*body.rgb;
         }
     }
@@ -450,6 +456,7 @@ void main() {
         float folds = 0.5 + 0.5*sin(ray.x*9.0 + ray.y*5.0 + 2.3*sin(ray.z*7.0));
         radiance = mix(radiance, vec3(0.12,0.075,0.17), uVeil*(0.52+0.28*folds));
     }
+    radiance *= uGain.x;
     outColor = vec4(uHdr ? radiance : displayColor(radiance), 1.0);
 }
 """
@@ -505,6 +512,9 @@ void main() {
           MaxBodyWidth = min 4096 limit
           BodyCell = -1
           BodyWidth = 0
+          Gain = 1.0
+          BodyGain = 1.0
+          UGain = gl.getUniformLocation (program, "uGain")
           SectorCells =
               Universe.sectors |> Array.map (fun s ->
                   let template = Universe.skyTemplate s.Id
@@ -582,6 +592,7 @@ void main() {
         gl.uniform1i (sky.UHdr, if renderer.Post.Hdr then 1.0 else 0.0)
         gl.uniform1i (sky.USector, float cell)
         gl.uniform1f (sky.UVeil, renderer.VeilDensity)
+        gl.uniform2f (sky.UGain, sky.Gain, sky.BodyGain)
         gl.uniform3fv (sky.USun, renderer.Lights.SunDirection)
         gl.uniform3fv (sky.USunColor, renderer.Lights.SunColor)
         gl.uniformMatrix4fv (sky.UView, false, camera.View.Data)

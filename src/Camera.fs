@@ -176,17 +176,17 @@ module Camera =
 
     /// Fuehrt die Kamera dem Ziel nach. `boost` in 0..1 steuert Rueckfall und FOV.
     /// Die Glaettungsfaktoren 1 - exp(-k * dt) sind bildratenunabhaengig.
-    let updateWithChaseResponse (camera: Camera) (targetPosition: Vec3) (targetRotation: Quat) (boost: float) (response: float) (dt: float) =
+    let update (camera: Camera) (targetPosition: Vec3) (targetRotation: Quat) (boost: float) (dt: float) =
         let fovTarget = targetFov camera boost + SpeedFov * camera.SpeedFeel
         camera.Fov <- camera.Fov + (fovTarget - camera.Fov) * (1.0 - exp (-5.0 * dt))
 
         match camera.Mode with
         | Chase ->
             camera.Rotation <-
-                Quat.slerp camera.Rotation (targetRotation * chaseTilt) (1.0 - exp (-camera.RotationStiffness * response * dt))
+                Quat.slerp camera.Rotation (targetRotation * chaseTilt) (1.0 - exp (-camera.RotationStiffness * dt))
 
             let desired = Quat.rotateVec3 (camera.Rotation * inverseChaseTilt) (camera.ChaseOffset * chaseDistanceFactor camera boost)
-            camera.Offset <- Vec3.lerp camera.Offset desired (1.0 - exp (-camera.PositionStiffness * response * dt))
+            camera.Offset <- Vec3.lerp camera.Offset desired (1.0 - exp (-camera.PositionStiffness * dt))
             camera.Position <- targetPosition + camera.Offset
         | Cockpit ->
             // Rotation starr, der Offset gleitet beim Umschalten weich ins Cockpit.
@@ -202,8 +202,16 @@ module Camera =
 
             camera.Position <- targetPosition + camera.Offset
 
-    let update camera targetPosition targetRotation boost dt =
-        updateWithChaseResponse camera targetPosition targetRotation boost 1.0 dt
+    /// Die Blicksteuerung ist in Verfolger- und Cockpitansicht für alle Schiffe gleich.
+    let followPilot camera position (rotation: Quat) speed turn boost lookBack lookX lookY reset dt =
+        let behind = if lookBack then rotation * Quat.fromAxisAngle Vec3.unitY System.Math.PI else rotation
+        let looking = lookX <> 0.0 || lookY <> 0.0
+        let view =
+            if looking then behind * Quat.fromAxisAngle Vec3.unitY (-lookX) * Quat.fromAxisAngle Vec3.unitX (-lookY)
+            else behind
+        if reset then snap camera position view
+        feel camera speed (if looking || lookBack then 0.0 else turn) dt
+        update camera position view boost dt
 
     /// Kamerawackeln als kleine Drehung um alle drei Achsen. Mehrere unharmonische
     /// Sinus wirken wie Rauschen; je Achse hoechstens `min amount 2 * ShakeAngle`.

@@ -70,11 +70,17 @@ type GameAction =
     | TargetNearest = 40
     | ToggleOptics = 41
     | OpenStarMap = 42
+    | PowerShields = 43
+    | PowerBalanced = 44
 
 type InputState =
     { /// Anzahl gehaltener physischer Tasten pro Aktion.
       Down: JS.Uint8Array
       HeldCodes: System.Collections.Generic.HashSet<string>
+      /// G mit Richtung verstärkt ein Feld. G allein gleicht erst beim Loslassen aus.
+      ShieldOrders: ResizeArray<int>
+      ShieldArrows: System.Collections.Generic.HashSet<string>
+      mutable ShieldChord: bool
       /// Pro Aktion: 1 = Taste wurde seit dem letzten endFrame neu gedrueckt.
       Pressed: JS.Uint8Array
       /// Virtueller Joystick der Maus, jeweils -1..1 (X rechts, Y unten).
@@ -107,7 +113,7 @@ type InputState =
 module Input =
 
     [<Literal>]
-    let private ActionCount = 43
+    let private ActionCount = 45
 
     /// Radiant Blickdrehung pro Pixel Mausweg beim freien Umsehen.
     [<Literal>]
@@ -197,6 +203,8 @@ module Input =
         | "Numpad3" -> int GameAction.UpgradeShield
         | "Digit4"
         | "Numpad4" -> int GameAction.UpgradeHull
+        | "Digit5" | "Numpad5" -> int GameAction.PowerShields
+        | "Digit6" | "Numpad6" -> int GameAction.PowerBalanced
         | "KeyB" -> int GameAction.OpenShop
         | "F2" -> int GameAction.StartCombat
         | "F8" -> int GameAction.OpenSaves
@@ -223,6 +231,9 @@ module Input =
 
     let reset (state: InputState) =
         state.HeldCodes.Clear()
+        state.ShieldOrders.Clear()
+        state.ShieldArrows.Clear()
+        state.ShieldChord <- false
         for i in 0 .. ActionCount - 1 do
             state.Down.[i] <- 0uy
             state.Pressed.[i] <- 0uy
@@ -242,6 +253,9 @@ module Input =
         let state =
             { Down = JS.Constructors.Uint8Array.Create ActionCount
               HeldCodes = System.Collections.Generic.HashSet<string>()
+              ShieldOrders = ResizeArray()
+              ShieldArrows = System.Collections.Generic.HashSet<string>()
+              ShieldChord = false
               Pressed = JS.Constructors.Uint8Array.Create ActionCount
               StickX = 0.0
               StickY = 0.0
@@ -273,6 +287,17 @@ module Input =
                 // Browser-Kuerzel (Strg+R, Alt+Tab ...) nicht abfangen
                 if action >= 0 && not (editing e) && not state.SaveDialogOpen && not (state.UiMode && key.code = "Tab") && not key.ctrlKey && not key.altKey && not key.metaKey then
                     if state.HeldCodes.Add key.code then
+                        if key.code = "KeyG" then state.ShieldChord <- false
+                        elif state.HeldCodes.Contains "KeyG" && not key.repeat then
+                            let direction =
+                                match key.code with
+                                | "ArrowUp" -> 0 | "ArrowRight" -> 1
+                                | "ArrowDown" -> 2 | "ArrowLeft" -> 3
+                                | _ -> -1
+                            if direction >= 0 then
+                                state.ShieldChord <- true
+                                state.ShieldOrders.Add direction
+                                state.ShieldArrows.Add key.code |> ignore
                         if state.Down.[action] = 0uy && not key.repeat then
                             state.Pressed.[action] <- 1uy
                         state.Down.[action] <- state.Down.[action] + 1uy
@@ -287,6 +312,8 @@ module Input =
             fun (e: Event) ->
                 let code = (unbox<KeyboardEvent> e).code
                 if state.HeldCodes.Remove code then
+                    if code = "KeyG" && not state.ShieldChord then state.ShieldOrders.Add -1
+                    state.ShieldArrows.Remove code |> ignore
                     let action = actionOfCode code
                     state.Down.[action] <- state.Down.[action] - 1uy
         )
@@ -391,6 +418,7 @@ module Input =
 
     /// Am Ende jedes Frames aufrufen: setzt die Flanken (Tasten und Klick) zurueck.
     let endFrame (state: InputState) =
+        state.ShieldOrders.Clear()
         for i in 0 .. ActionCount - 1 do
             state.Pressed.[i] <- 0uy
 
@@ -479,6 +507,12 @@ module Input =
     /// Roll-Befehl in -1..1, positiv = Rolle nach links.
     let roll (state: InputState) : float =
         held state GameAction.RollLeft - held state GameAction.RollRight
+
+    /// Genau einmal pro Physikschritt auslesen, auch bei mehreren Schritten pro Bild.
+    let flightAxes (state: InputState) gain dt =
+        let axes = struct (pitch state * gain, yaw state * gain, roll state)
+        centerStick state dt
+        axes
 
     /// Schubaenderung in -1..1 (Pfeiltasten bzw. R/F).
     let throttleChange (state: InputState) : float =

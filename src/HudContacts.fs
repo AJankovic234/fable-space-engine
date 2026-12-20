@@ -6,10 +6,61 @@ open Browser.Types
 open Fable.Core
 open SpaceEngine
 
-type Glyph = Square | Diamond | Circle | Bearing of dx: float * dy: float | CargoCrate
+/// Delta ist die Form der Verbündeten: auch ohne Farbe von Eckwinkeln (Gegner),
+/// Quadrat, Raute und Kreis (Navigation, Zivil) zu unterscheiden.
+type Glyph = Square | Diamond | Circle | Bearing of dx: float * dy: float | CargoCrate | Delta
 type Marker =
     { X: float; Y: float; Radius: float; Glyph: Glyph; Tint: string
       Title: string; Detail: string; Priority: int; Quiet: bool }
+
+/// Eine Farbsprache für alle Gefechte: Gegner rot, Verbündete grün, gewähltes Ziel gold.
+[<Literal>]
+let HostileTint = "rgba(255, 90, 70, 0.95)"
+[<Literal>]
+let FriendTint = "rgba(130, 240, 150, 0.95)"
+[<Literal>]
+let TargetTint = "#ffce79"
+/// Unbewaffnete Übungsziele tragen den Zielrahmen ohne Freund- oder Feindfarbe.
+[<Literal>]
+let PracticeTint = "rgba(205, 220, 240, 0.85)"
+
+// Fertige Texte, damit Marker je Frame keine Entfernungsangabe zusammensetzen.
+let private metres = Array.init 1000 (fun i -> string i + " m")
+let private kilometres = Array.init 990 (fun i -> string (i / 10 + 1) + "," + string (i % 10) + " km")
+
+/// "420 m", ab einem Kilometer "1,2 km".
+let distanceText (distance: float) =
+    let m = if distance > 0.0 then int (distance + 0.5) else 0
+    if m < 1000 then metres.[m]
+    else
+        let tenths = int (distance / 100.0 + 0.5)
+        if tenths < 1000 then kilometres.[tenths - 10] else string (tenths / 10) + " km"
+
+let friendTitle (name: string) distance = name + " · " + distanceText distance
+
+/// So viele der nächsten Gegner tragen immer eine Entfernung, Angreifer bis zum zweiten Rang.
+[<Literal>]
+let NearestShown = 3
+[<Literal>]
+let AttackersShown = 6
+
+let resetNearest (slots: float[]) =
+    for i in 0 .. slots.Length - 1 do slots.[i] <- infinity
+
+/// Hält die kleinsten Entfernungen aufsteigend. Freie Plätze bleiben unendlich.
+let offerNearest (slots: float[]) (distance: float) =
+    let mutable i = slots.Length - 1
+    if distance < slots.[i] then
+        while i > 0 && slots.[i - 1] > distance do
+            slots.[i] <- slots.[i - 1]
+            i <- i - 1
+        slots.[i] <- distance
+
+/// Entfernung am Marker: Ziel, die nächsten Kontakte und nahe Angreifer immer,
+/// alle anderen nur neben dem Visier. So bleibt ein volles Gefecht lesbar.
+let showsRange (nearest: float[]) isTarget attacking nearAim (distance: float) =
+    isTarget || nearAim || distance <= nearest.[NearestShown - 1]
+    || (attacking && distance <= nearest.[AttackersShown - 1])
 
 let private fill (ctx: CanvasRenderingContext2D) color = ctx.fillStyle <- U3.Case1 color
 let private stroke (ctx: CanvasRenderingContext2D) color = ctx.strokeStyle <- U3.Case1 color
@@ -37,6 +88,11 @@ let symbol (ctx: CanvasRenderingContext2D) glyph x y r =
         ctx.moveTo (x-dx*r-dy*r*0.7,y-dy*r+dx*r*0.7)
         ctx.lineTo (x+dx*r,y+dy*r)
         ctx.lineTo (x-dx*r+dy*r*0.7,y-dy*r-dx*r*0.7)
+    | Delta ->
+        ctx.moveTo (x,y-r)
+        ctx.lineTo (x+r*0.92,y+r*0.78)
+        ctx.lineTo (x-r*0.92,y+r*0.78)
+        ctx.closePath ()
     ctx.stroke ()
 
 let draw (ctx: CanvasRenderingContext2D) width height (reserved: ResizeArray<HudLayout.Rect>) (markers: ResizeArray<Marker>) =
@@ -85,27 +141,14 @@ let draw (ctx: CanvasRenderingContext2D) width height (reserved: ResizeArray<Hud
             | None -> ()
         ctx.restore ()
 
-let targetPanel (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Ship) (brain: AiBrain) distance closing training =
+let drawTargetHeader (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (name: string) distance closing =
     let x,y,w = box.X,box.Y,box.W
-    let name = if training then "Zieldrohne" else (EnemyProfiles.profile brain.Role).Name
-    let charging = not training && brain.WeaponCharge > 0.0
-    let state =
-        if training then "UNBEWAFFNET" elif brain.FiringBurst then "FEUERSALVE"
-        elif charging then "LÄDT AUF"
-        elif brain.Maneuver = AiManeuver.Reserve then "RESERVE"
-        elif brain.Maneuver = AiManeuver.Line then "FEUERLINIE"
-        elif brain.Maneuver = AiManeuver.Pincer then "ZANGE"
-        elif brain.Maneuver = AiManeuver.Withdrawal then "RÜCKZUG"
-        else
-            match brain.State with
-            | AiState.Attack -> "ANGRIFF" | AiState.Evade -> "MANÖVER"
-            | AiState.Patrol -> "PATROUILLE" | AiState.Chase -> "ANFLUG"
     ctx.save ()
     ctx.textAlign <- "left"
     ctx.textBaseline <- "middle"
     fill ctx "rgba(5,16,26,0.95)"
     ctx.fillRect (x,y,w,box.H)
-    fill ctx "#ffce79"
+    fill ctx TargetTint
     ctx.fillRect (x,y,3.0,box.H)
     ctx.font <- labelFont
     ctx.fillText ("ZIEL",x+12.0,y+16.0)
@@ -113,10 +156,34 @@ let targetPanel (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Sh
     ctx.font <- "600 16px ui-monospace, Consolas, monospace"
     ctx.fillText (name,x+54.0,y+16.0,w-65.0)
     ctx.font <- smallFont
-    ctx.fillText (string (int (round distance)) + " m",x+12.0,y+36.0)
+    ctx.fillText (distanceText distance,x+12.0,y+36.0)
     ctx.textAlign <- "right"
     let speed = int (round closing)
     ctx.fillText ("Ann. " + (if speed > 0 then "+" else "") + string speed + " m/s",x+w-10.0,y+36.0)
+    ctx.restore ()
+
+let drawTargetState (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) state urgent charge =
+    let x,y,w = box.X,box.Y+box.H-24.0,box.W
+    ctx.save ()
+    fill ctx (if urgent then "#663620" else "#172934")
+    ctx.fillRect (x+3.0,y,w-3.0,24.0)
+    fill ctx (if urgent then "#ffdc96" else "#cbdae0")
+    ctx.font <- labelFont
+    ctx.textAlign <- "left"
+    ctx.textBaseline <- "middle"
+    ctx.fillText ((if urgent then "!  " else "") + state,x+12.0,y+12.0,w-20.0)
+    if charge > 0.0 then
+        fill ctx "#ffbc62"
+        ctx.fillRect (x+4.0,y+21.0,(w-4.0)*min 1.0 charge,3.0)
+    ctx.restore ()
+
+let drawTargetPanel (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (name: string) distance closing
+                    shield maxShield hull maxHull state urgent charge =
+    drawTargetHeader ctx box name distance closing
+    let x,y,w = box.X,box.Y,box.W
+    ctx.save ()
+    ctx.font <- smallFont
+    ctx.textBaseline <- "middle"
     let meter left title value maximum tint =
         let fraction = if maximum > 0.0 then max 0.0 (min 1.0 (value/maximum)) else 0.0
         let barWidth = w*0.5-18.0
@@ -130,16 +197,33 @@ let targetPanel (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Sh
         ctx.fillRect (left,y+67.0,barWidth,4.0)
         fill ctx tint
         ctx.fillRect (left,y+67.0,barWidth*fraction,4.0)
-    meter (x+12.0) "Schild" enemy.Shield enemy.MaxShield "#72baff"
-    meter (x+w*0.5+6.0) "Hülle" enemy.Hull enemy.MaxHull "#eb997e"
-    let urgent = charging || (brain.FiringBurst && not training)
-    fill ctx (if urgent then "#663620" else "#172934")
-    ctx.fillRect (x+3.0,y+80.0,w-3.0,24.0)
-    fill ctx (if urgent then "#ffdc96" else "#cbdae0")
-    ctx.font <- labelFont
-    ctx.textAlign <- "left"
-    ctx.fillText ((if urgent then "!  " else "") + state,x+12.0,y+92.0)
-    if charging then
-        fill ctx "#ffbc62"
-        ctx.fillRect (x+4.0,y+101.0,(w-4.0)*min 1.0 brain.WeaponCharge,3.0)
+    meter (x+12.0) "Schild" shield maxShield "#72baff"
+    meter (x+w*0.5+6.0) "Hülle" hull maxHull "#eb997e"
     ctx.restore ()
+    drawTargetState ctx box state urgent charge
+
+let targetPanelWithId (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Ship) (brain: AiBrain) distance closing training suffix followsPilot =
+    // Asse unter den wendigen Jägern tragen ihren Rang im Namen.
+    let name =
+        if training then "Zieldrohne"
+        elif AI.nimble brain.Role && brain.Skill >= AI.AceSkill then (EnemyProfiles.profile brain.Role).Name + " · ASS"
+        else (EnemyProfiles.profile brain.Role).Name
+    let charging = not training && brain.WeaponCharge > 0.0
+    let state =
+        if training then "UNBEWAFFNET" elif brain.FiringBurst then "FEUERSALVE"
+        elif charging then "LÄDT AUF"
+        elif brain.Maneuver = AiManeuver.Reserve then "RESERVE"
+        elif brain.Maneuver = AiManeuver.Line then "FEUERLINIE"
+        elif brain.Maneuver = AiManeuver.Pincer then "ZANGE"
+        elif brain.Maneuver = AiManeuver.Withdrawal then "RÜCKZUG"
+        elif brain.Maneuver = AiManeuver.Tail then (if followsPilot then "IM HECK" else "JAGT FALKE 2")
+        elif brain.Maneuver = AiManeuver.Jink then "WEICHT AUS"
+        else
+            match brain.State with
+            | AiState.Attack -> "ANGRIFF" | AiState.Evade -> "MANÖVER"
+            | AiState.Patrol -> "PATROUILLE" | AiState.Chase -> "ANFLUG"
+    drawTargetPanel ctx box (name + suffix) distance closing enemy.Shield enemy.MaxShield enemy.Hull enemy.MaxHull
+        state (charging || ((brain.FiringBurst || brain.Maneuver = AiManeuver.Tail) && followsPilot && not training)) (if charging then brain.WeaponCharge else 0.0)
+
+let targetPanel ctx box enemy brain distance closing training =
+    targetPanelWithId ctx box enemy brain distance closing training "" true

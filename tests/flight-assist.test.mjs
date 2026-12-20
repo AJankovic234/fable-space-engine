@@ -12,6 +12,11 @@ import {
   ShipModule_reset as resetShip, Flight_step as step, Flight_adjustThrottle as adjustThrottle,
 } from "../build/PhysicsAndPool.js";
 import { Mission_resetPlayer as resetPlayer } from "../build/Mission.js";
+import { CameraModule_create as createCamera } from "../build/Camera.js";
+import {
+  Prologue_create as createPrologue, Prologue_skipOpening as skipOpening,
+  Prologue_captureInput as captureInput, Prologue_stepControlled as stepControlled,
+} from "../build/Prologue.js";
 import { Vec3, Vec3Module_zero as zero, QuatModule_identity as identity } from "../build/Math3D.js";
 
 const close = (actual, expected, label) =>
@@ -153,8 +158,8 @@ test("enemy reset, angular response and boost smoothing retain the original flig
 
 test("keyboard controls yaw with A/D, roll with Q/E and expose combat mode on F2", () => {
   withAttachedInput((state, window) => {
-    assert.equal(state.Down.length, 43);
-    assert.equal(state.Pressed.length, 43);
+    assert.equal(state.Down.length, 45);
+    assert.equal(state.Pressed.length, 45);
     window.emit("keydown", { code: "KeyJ" });
     assert.equal(state.Pressed[26], 1);
     window.emit("keyup", { code: "KeyJ" });
@@ -280,6 +285,201 @@ test("pitch inversion consistently reverses keyboard and mouse commands", () => 
   assert.ok(normal < 0);
   state.InvertPitch = true;
   close(pitch(state), -normal, "mouse pitch inversion");
+});
+
+test("Wraith samples each mouse step, including grouped frames, hold mode and flight optics", () => {
+  const sweep = (ticksPerFrame, hold, optics) => withAttachedInput((input, win, doc, canvas) => {
+    const s = createPrologue(), camera = createCamera();
+    skipOpening(s);
+    camera.OpticsActive = optics;
+    if (hold) toggleMouseMode(input);
+    canvas.emit("mousedown", { button: 0 });
+    doc.emit("mousemove", { movementX: 36, movementY: -18 });
+    for (let i = 0; i < 48; i += ticksPerFrame) {
+      captureInput(s, input);
+      for (let j = 0; j < ticksPerFrame; j++) stepControlled(s, input, camera, 1 / 120);
+      endFrame(input);
+    }
+    return s.Wraith;
+  });
+  const swipe = sweep(1, false, false);
+  assert.ok(swipe.YawRate < 0 && swipe.PitchRate > 0);
+  assert.deepEqual(sweep(8, false, false).Rotation, swipe.Rotation);
+  const held = sweep(4, true, false);
+  assert.ok(Math.abs(held.YawRate) > Math.abs(swipe.YawRate));
+  const magnified = sweep(4, true, true);
+  close(magnified.YawRate * 1.8, held.YawRate, "optics yaw");
+  close(magnified.PitchRate * 1.8, held.PitchRate, "optics pitch");
+});
+
+test("Wraith keeps target and throttle changes across a frame without a physics step", () => {
+  withAttachedInput((input, win, doc, canvas) => {
+    const s = createPrologue(), camera = createCamera();
+    skipOpening(s);
+    const target = s.TargetIdx, throttle = s.Wraith.Throttle;
+    win.emit("keydown", { code: "KeyT" });
+    canvas.emit("wheel", { deltaY: -100 });
+    captureInput(s, input);
+    endFrame(input);
+    captureInput(s, input);
+    stepControlled(s, input, camera, 1 / 120);
+    assert.notEqual(s.TargetIdx, target);
+    const next = s.TargetIdx;
+    stepControlled(s, input, camera, 1 / 120);
+    assert.equal(s.TargetIdx, next);
+    close(s.Wraith.Throttle, throttle + 0.1, "one wheel step");
+  });
+});
+
+test("Wraith keeps the lance on 1, presets 33% on 2 and strafes independently of throttle", () => {
+  withAttachedInput((input, win) => {
+    const s = createPrologue(), camera = createCamera(), w = s.Wraith;
+    skipOpening(s);
+    const frame = () => {
+      captureInput(s, input);
+      stepControlled(s, input, camera, 1 / 120);
+      endFrame(input);
+    };
+    const down = code => win.emit("keydown", { code });
+    const up = code => win.emit("keyup", { code });
+    down("Digit1");
+    frame();
+    assert.ok(w.Arc.Selected);
+    assert.equal(w.Throttle, 0.55);
+    down("Digit2");
+    down("ArrowRight");
+    down("ArrowUp");
+    frame();
+    assert.ok(w.Arc.Selected && w.Velocity.X > 0 && w.Velocity.Y > 0);
+    assert.equal(w.Throttle, 0.33);
+    up("ArrowRight");
+    up("ArrowUp");
+    down("KeyV");
+    down("KeyD");
+    const course = w.Velocity;
+    for (let i = 0; i < 36; i++) frame();
+    assert.ok(w.Drift && w.YawRate < 0);
+    assert.deepEqual(w.Velocity, course);
+    up("KeyV");
+    down("KeyR");
+    frame();
+    assert.ok(!w.Drift && w.Throttle > 0.33);
+    assert.notDeepEqual(w.Velocity, course);
+  });
+});
+
+test("Wraith matches a live target until a switch, loss, throttle change, boost or brake", () => {
+  withAttachedInput((input, win, doc, canvas) => {
+    const s = createPrologue(), camera = createCamera();
+    skipOpening(s);
+    const tap = code => {
+      if (code) win.emit("keydown", { code });
+      captureInput(s, input);
+      stepControlled(s, input, camera, 1 / 120);
+      endFrame(input);
+      if (code) win.emit("keyup", { code });
+    };
+    const enemy = s.Enemies[s.TargetIdx];
+    enemy.Velocity = new Vec3(36, 0, -48);
+    tap("KeyL");
+    assert.equal(s.Wraith.Throttle, 0.5);
+    enemy.Velocity = new Vec3(0, 0, -180);
+    tap("ArrowLeft");
+    assert.equal(s.Wraith.Throttle, 1);
+    tap("KeyT");
+    assert.equal(s.MatchTarget, -1);
+    for (const code of ["KeyL", "KeyF", "Digit2", "ShiftLeft", "KeyX", null]) {
+      tap("KeyL");
+      assert.equal(s.MatchTarget, s.TargetIdx);
+      if (!code) canvas.emit("wheel", { deltaY: 100 });
+      tap(code);
+      assert.equal(s.MatchTarget, -1, code ?? "wheel");
+    }
+    tap("KeyL");
+    s.Enemies[s.TargetIdx].Alive = false;
+    tap();
+    assert.equal(s.MatchTarget, -1);
+  });
+});
+
+test("B captures the current attacker once, leaving Claire's T shortcut and the existing target intact otherwise", () => {
+  withAttachedInput((input, win) => {
+    const s = createPrologue(), camera = createCamera();
+    skipOpening(s);
+    const current = s.TargetIdx;
+    const queue = code => {
+      win.emit("keydown", { code });
+      captureInput(s, input);
+      win.emit("keyup", { code });
+      endFrame(input);
+    };
+    const step = () => stepControlled(s, input, camera, 1 / 120);
+    queue("KeyB");
+    step();
+    assert.equal(s.TargetIdx, current);
+    const hunter = (current + 1) % s.Enemies.length;
+    s.Enemies[hunter].Objective = "WRAITH";
+    s.PursuerIdx = current;
+    s.OfferPursuer = true;
+    queue("KeyL");
+    queue("KeyB");
+    captureInput(s, input);
+    step();
+    assert.equal(s.TargetIdx, hunter);
+    assert.equal(s.MatchTarget, -1);
+    assert.ok(s.OfferPursuer);
+    s.Enemies[current].Objective = "WRAITH";
+    step();
+    assert.equal(s.TargetIdx, hunter);
+    queue("KeyT");
+    step();
+    assert.equal(s.TargetIdx, current);
+    assert.equal(s.OfferPursuer, false);
+  });
+});
+
+test("the Wraith can redirect a shield once per tap without strafing or losing reactor priority", () => {
+  withAttachedInput((input, win) => {
+    const s = createPrologue(), camera = createCamera(), w = s.Wraith;
+    skipOpening(s);
+    const down = (code, repeat = false) => win.emit("keydown", { code, repeat });
+    const up = code => win.emit("keyup", { code });
+    const frame = () => {
+      captureInput(s, input);
+      stepControlled(s, input, camera, 1 / 120);
+      endFrame(input);
+    };
+    for (const [code, priority] of [["Digit3",1],["Digit4",2],["Digit5",3],["Digit6",0]]) {
+      down(code);
+      up(code);
+      frame();
+      assert.equal(w.Power, priority);
+    }
+    down("Digit5");
+    down("KeyG");
+    down("ArrowRight");
+    down("ArrowRight", true);
+    up("KeyG");
+    frame();
+    frame();
+    assert.equal(w.Shields[1], 40);
+    close(w.Shield, 120, "reinforce cost");
+    assert.equal(w.Velocity.X, 0);
+    up("ArrowRight");
+    down("KeyG");
+    up("KeyG");
+    frame();
+    assert.deepEqual([...w.Shields], [30,30,30,30]);
+    assert.equal(w.Power, 3);
+    down("ArrowRight");
+    frame();
+    assert.ok(w.Velocity.X > 0);
+    down("KeyG");
+    down("ArrowDown");
+    win.emit("blur");
+    frame();
+    assert.equal(w.Shields[2], 30);
+  });
 });
 
 test("automatic stick centering is time-step invariant and does not alter held keyboard inputs", () => {

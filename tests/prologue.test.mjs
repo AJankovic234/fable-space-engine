@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Vec3, QuatModule_forward as forward, QuatModule_fromAxisAngle as fromAxisAngle, QuatModule_rotateVec3 as rotate } from '../build/Math3D.js';
-import { CameraModule_create as createCamera } from '../build/Camera.js';
+import { CameraModule_create as createCamera, CameraModule_update as chase } from '../build/Camera.js';
+import {
+  Flight_adjustThrottle as adjustThrottle, ShipModule_createPlayer as createPlayer,
+} from '../build/PhysicsAndPool.js';
+import { configure, step as fly } from '../build/DuelFlight.js';
 import { osmium } from '../build/FtaMeshes.js';
 import { StealthWingMeshes_wraith as wraith } from '../build/StealthWingMeshes.js';
 import {
@@ -37,6 +41,9 @@ import {
   Prologue_BeatClaireHit as beatClaireHit,
   Prologue_BeatBowCut as beatBowCut,
   Prologue_BeatClaireTrapped as beatClaireTrapped,
+  Prologue_filmCue as filmCue,
+  Prologue_wraithReveal as wraithReveal,
+  Prologue_tally as tally,
 } from '../build/Prologue.js';
 
 const advance = (state, seconds, input = emptyInput, dt = 0.05) => {
@@ -53,12 +60,12 @@ test('prologue initializes in Opening with full FTA fleet and 31 approved dialog
   assert.equal(phaseTag(s.Phase), 0); // Opening
   assert.equal(s.Allies.length, 6);
   const callsigns = s.Allies.map(a => a.Callsign);
-  assert.ok(callsigns.some(c => c.includes('Osmium')));
-  assert.ok(callsigns.some(c => c.includes('Wolfram')));
-  assert.ok(callsigns.some(c => c.includes('Iridium')));
-  assert.ok(callsigns.some(c => c.includes('Rhodium')));
-  assert.ok(callsigns.some(c => c.includes('Beryllium')));
-  assert.ok(callsigns.some(c => c.includes('Niob')));
+  assert.ok(callsigns.some(c => c.includes('Merian')));
+  assert.ok(callsigns.some(c => c.includes('Bollwerk')));
+  assert.ok(callsigns.some(c => c.includes('Kranich')));
+  assert.ok(callsigns.some(c => c.includes('Bora')));
+  assert.ok(callsigns.some(c => c.includes('Silex')));
+  assert.ok(callsigns.some(c => c.includes('Hagel')));
   assert.equal(scriptLines.length, 31);
   assert.equal(scriptLines[0].Id, 'prolog_01_wraith_init');
   assert.equal(scriptLines[30].Id, 'prolog_28_voss_dock');
@@ -234,7 +241,7 @@ test('cruisers arrive with dressed escorts, halt 2000 m out and hold the main ba
   assert.ok(s.FireFreeAt > 150 && s.Beats & beatBowCut);
   assert.ok(wolfram.Hull <= wolfram.MaxHull * 0.35);
   const heavy = s.Enemies.filter(e => e.Role === capital);
-  assert.deepEqual(heavy.map(e => e.Name), ['AETHER Smilodon', 'AETHER Panther', 'AETHER Panther']);
+  assert.deepEqual(heavy.map(e => e.Name), ['AETHER Tilgung', 'AETHER Storno', 'AETHER Regress']);
   for (const e of heavy) {
     assert.ok(Math.abs(dist(e.Position, e.Station)) < 5);
     assert.ok(fleetCenter.Z - e.Position.Z > capitalLine - 150);
@@ -247,7 +254,7 @@ test('cruisers arrive with dressed escorts, halt 2000 m out and hold the main ba
 // One complete battle without a single kill, recorded once.
 const chronicle = (() => {
   const s = battle();
-  const names = ['Osmium', 'Wolfram', 'Iridium', 'Rhodium', 'Beryllium', 'Niob'];
+  const names = ['Merian', 'Bollwerk', 'Kranich', 'Bora', 'Silex', 'Hagel'];
   const hulls = [0, 1, 2, 3].map(allyHull);
   const beats = {}, radio = {}, events = {}, gaps = {};
   let last, pierced = 0, tugFloor = Infinity, flagshipBeforeBreach = 0;
@@ -265,6 +272,8 @@ const chronicle = (() => {
     note('wave3', s.Wave3Spawned);
     note('marked', s.Marked);
     note('hunters', s.Flights.some(f => f.Hunt));
+    note('duel', s.Duel === 1);
+    note('duelOver', s.Duel > 1);
     note('fireFree', s.FireFree);
     note('breach', s.EscalationStarted);
     note('flagshipLost', !a[0].Alive);
@@ -295,7 +304,7 @@ test('every radio call has its moment on the battlefield, in script order', () =
   // Brenner announces the flank move, then the Wolfram starts it.
   near(beats[beatFlank], starts('prolog_03'));
   near(wolframMovedAt, starts('prolog_03'));
-  // Rhodium calls two swarms from above; Niob drops its stores.
+  // Bora calls two swarms from above; Hagel drops its stores.
   near(beats[beatDive], starts('prolog_06'));
   near(beats[beatSalvo], starts('prolog_08'));
   // The drones reach the tug before anyone reports it.
@@ -306,7 +315,11 @@ test('every radio call has its moment on the battlefield, in script order', () =
   assert.ok(beats[beatTugDown] >= ends('prolog_10') - 0.11 && beats[beatTugDown] < ends('prolog_10') + 2.6);
   assert.ok(beats[beatTugDown] < ends('prolog_11'));
   near(events.marked, ends('prolog_12'));
-  near(events.hunters, events.marked);
+  // AUDIT-09 first sends a single executor. The hunter pair follows once the duel is
+  // decided or its deadline of a minute has passed.
+  near(events.duel, events.marked);
+  assert.ok(events.hunters > events.marked + 1);
+  assert.ok(events.hunters <= Math.min(events.marked + 60, (events.duelOver ?? Infinity) + 22) + 0.11);
   near(beats[beatClaireHit], starts('prolog_12b'));
   near(events.fireFree, ends('prolog_15'));
   // The Panthers cut the Wolfram, then Niob reports it, then Claire is trapped.
@@ -328,13 +341,13 @@ test('every radio call has its moment on the battlefield, in script order', () =
 test('the FTA formation stays spread out and no hull is ever flown through', () => {
   const { gaps, pierced } = chronicle;
   assert.equal(pierced, 0);
-  assert.ok(gaps['Osmium-Wolfram'] > 200);
-  assert.ok(gaps['Osmium-Iridium'] > 250);
-  assert.ok(gaps['Wolfram-Iridium'] > 250);
-  assert.ok(gaps['Osmium-Rhodium'] > 70);
-  assert.ok(gaps['Wolfram-Rhodium'] > 100 && gaps['Iridium-Rhodium'] > 100);
-  assert.ok(gaps['Osmium-Niob'] > 150 && gaps['Wolfram-Niob'] > 100 && gaps['Iridium-Niob'] > 100);
-  assert.ok(gaps['Rhodium-Beryllium'] > 39 && gaps['Rhodium-Niob'] > 39 && gaps['Beryllium-Niob'] > 29);
+  assert.ok(gaps['Merian-Bollwerk'] > 200);
+  assert.ok(gaps['Merian-Kranich'] > 250);
+  assert.ok(gaps['Bollwerk-Kranich'] > 250);
+  assert.ok(gaps['Merian-Bora'] > 70);
+  assert.ok(gaps['Bollwerk-Bora'] > 100 && gaps['Kranich-Bora'] > 100);
+  assert.ok(gaps['Merian-Hagel'] > 150 && gaps['Bollwerk-Hagel'] > 100 && gaps['Kranich-Hagel'] > 100);
+  assert.ok(gaps['Bora-Silex'] > 39 && gaps['Bora-Hagel'] > 39 && gaps['Silex-Hagel'] > 29);
 });
 
 test('the tug holds until TARIFF-04 writes it off, and the flagship breaks on schedule without relief', () => {
@@ -574,7 +587,8 @@ test('hulls are solid: the Wraith bounces off, bolts end at the plating', () => 
 
 test('Rhodium shields the exposed Wraith at the cost of its own hull without taking over targeting', () => {
   const s = unguarded(battle());
-  const guard = s.Allies.find(a => a.Callsign.includes('Rhodium'));
+  const RHODIUM = 3;
+  const guard = s.Allies.find(a => a.Kind === RHODIUM);
   const w = s.Wraith;
   w.Velocity = new Vec3(0, 0, 0);
   w.Throttle = w.Shield = 0;
@@ -602,11 +616,11 @@ test('Rhodium shields the exposed Wraith at the cost of its own hull without tak
 
 test('the opening boost path clears the Osmium observatory', () => {
   const s = battle();
-  const flagship = s.Allies.find(a => a.Callsign === 'FTA Osmium');
+  const flagship = s.Allies.find(a => a.Callsign === 'FTA Merian');
   const heights = ({ Vertices: v }) => v.filter((_, i) => i % 10 === 1);
   const dome = flagship.Position.Y + Math.max(...heights(osmium()));
   const underside = Math.min(...heights(wraith()));
-  advance(s, 1.4, { ...emptyInput, Boost: true }, tick);
+  advance(s, 1.8, { ...emptyInput, Boost: true }, tick);
   assert.ok(s.Wraith.Position.Z < flagship.Position.Z);
   assert.ok(s.Wraith.Position.Y + underside > dome);
 });
@@ -639,24 +653,58 @@ test('a forward dash draws a counterattack and Claire breaks formation to cover 
   assert.ok(intercept && cover && rejoined);
 });
 
-test('Wraith turns tightly, tracks with the chase camera and settles on release', () => {
+test('prologue Wraith matches training through fine input, tight turns, drift, strafe and braking', () => {
+  const s = battle(), w = s.Wraith, ship = createPlayer();
+  configure(ship, -1);
+  ship.Position = w.Position;
+  ship.Velocity = w.Velocity = new Vec3(12, 0, -45);
+  ship.Controls.Throttle = w.Throttle;
+  const compare = (ticks, changes) => {
+    const input = { ...emptyInput, Throttle: -1, ...changes };
+    const c = ship.Controls;
+    c.Pitch = input.Pitch;
+    c.Yaw = input.Yaw;
+    c.Roll = input.Roll;
+    c.Boost = input.Boost;
+    c.Brake = input.Brake;
+    for (let i = 0; i < ticks; i++) {
+      c.Throttle = input.Throttle >= 0 ? input.Throttle : adjustThrottle(c.Throttle, input.ThrottleDelta, tick);
+      fly(ship, -1, true, input.Drift, input.StrafeX, input.StrafeY, tick);
+      step(s, input, tick);
+    }
+    assert.equal(w.Throttle, c.Throttle);
+    for (const key of ['PitchRate', 'YawRate', 'RollRate', 'Rotation', 'Boost', 'Velocity', 'Position'])
+      assert.deepEqual(w[key], ship[key], key);
+  };
+  compare(12, { Pitch: 0.02, Yaw: -0.035, Roll: 0.05, ThrottleDelta: 1 });
+  compare(42, { Throttle: 0.33, Pitch: 0.25, Yaw: 1, StrafeX: 1, StrafeY: -1 });
+  const course = w.Velocity;
+  compare(72, { Yaw: -1, Roll: 1, Drift: true });
+  assert.deepEqual(w.Velocity, course);
+  compare(12, { Drift: true, StrafeY: 1 });
+  compare(168, { Pitch: -0.5, Yaw: 1, Roll: -1, ThrottleDelta: 1 });
+  assert.equal(w.Throttle, 1);
+  compare(36, { Boost: true, Drift: true });
+  compare(24, {});
+  compare(60, { Brake: true, Boost: true, Drift: true, StrafeX: -1 });
+});
+
+test('Wraith chase camera follows a turn with main game damping', () => {
   const s = battle();
   const w = s.Wraith;
   const camera = createCamera();
+  const reference = createCamera();
   const stiffness = [camera.RotationStiffness, camera.PositionStiffness];
   updateCamera(s, camera, tick);
+  reference.Rotation = camera.Rotation;
   for (let i = 0; i < 60; i++) {
     step(s, { ...emptyInput, Yaw: 1, Throttle: 1 }, tick);
     updateCamera(s, camera, tick);
+    chase(reference, w.Position, w.Rotation, w.Boost, tick);
   }
-  const heading = q => Math.atan2(-forward(q).X, -forward(q).Z);
-  const turn = heading(w.Rotation);
-  assert.ok(turn > 1.15 && turn < 1.3);
-  assert.ok(Math.abs(heading(camera.Rotation) - turn) < 0.13);
+  assert.ok(forward(camera.Rotation).X < -0.3);
+  assert.deepEqual(camera.Rotation, reference.Rotation);
   assert.deepEqual([camera.RotationStiffness, camera.PositionStiffness], stiffness);
-  advance(s, 0.12, emptyInput, tick);
-  assert.ok(Math.abs(w.YawRate) < 0.07);
-  assert.ok(heading(w.Rotation) - turn < 0.08);
 });
 
 test('Wraith boost launches from idle, locks on depletion and yields immediately to the brake', () => {
@@ -664,12 +712,12 @@ test('Wraith boost launches from idle, locks on depletion and yields immediately
   const w = s.Wraith;
   w.Velocity = new Vec3(0, 0, 0);
   const boost = { ...emptyInput, Boost: true };
-  advance(s, 0.3, boost, tick);
-  assert.ok(-w.Velocity.Z > 230);
-  advance(s, 0.2, { ...boost, Brake: true, ThrottleDelta: 1 }, tick);
+  advance(s, 2.4, boost, tick);
+  assert.ok(-w.Velocity.Z > 244 && -w.Velocity.Z <= 245);
+  advance(s, 0.5, { ...boost, Brake: true, ThrottleDelta: 1 }, tick);
   assert.equal(w.Boost, 0);
   assert.equal(w.Throttle, 0);
-  assert.ok(Math.abs(w.Velocity.Z) < 3.1);
+  assert.ok(Math.abs(w.Velocity.Z) < 2.2);
   w.BoostReserve = 0.01;
   advance(s, 0.3, boost, tick);
   assert.ok(w.BoostLocked && w.Boost === 0);
@@ -959,6 +1007,17 @@ test('evacuation runs through the last Voss transmission, with a quiet interval 
   assert.equal(s.RadioQueue.length, 0);
 });
 
+test('the fleet return temporarily overrides held drift and lateral thrust', () => {
+  const s = battle(), w = s.Wraith;
+  w.Position = new Vec3(0, 0, -3970);
+  w.Velocity = new Vec3(0, 0, -120);
+  const input = { ...emptyInput, Throttle: 1, Drift: true, StrafeX: 1 };
+  step(s, input, tick);
+  assert.ok(s.Returning && !w.Drift);
+  for (let i = 0; i < 12 * 120 && s.Returning; i++) step(s, input, tick);
+  assert.ok(!s.Returning && w.Drift && w.Velocity.Z > 0);
+});
+
 test('boost turns back at the edge without a speed discontinuity', () => {
   const s = battle();
   const w = s.Wraith;
@@ -980,8 +1039,8 @@ test('boost turns back at the edge without a speed discontinuity', () => {
 
 test('the wing rescue follows the introduction even with rapid kills, then Claire drifts and finishes her warning', () => {
   const s = battle();
-  const claire = s.Allies.find(a => a.Callsign.includes('Beryllium'));
-  const flagship = s.Allies.find(a => a.Callsign.includes('Osmium'));
+  const claire = s.Allies.find(a => a.Callsign.includes('Silex'));
+  const flagship = s.Allies.find(a => a.Callsign.includes('Merian'));
   const input = { ...emptyInput, Throttle: -1, Fire: true, Boost: true };
   s.Kills = 12;
   const heard = [];
@@ -1028,10 +1087,10 @@ test('the wing rescue follows the introduction even with rapid kills, then Clair
   assert.ok(!s.EarlyDeath && s.FinalHitApplied);
 });
 
-test('Claire (Beryllium-2) plays her full 5-line tragic arc and is destroyed at prolog_18_beryllium_lost', () => {
+test('Claire (Silex) plays her full 5-line tragic arc and is destroyed at prolog_18_beryllium_lost', () => {
   const s = create();
   skipOpening(s);
-  const claire = s.Allies.find(a => a.Callsign.includes('Beryllium-2'));
+  const claire = s.Allies.find(a => a.Callsign.includes('Silex'));
   assert.ok(claire && claire.Alive);
   const totalSteps = Math.ceil((escalationFinalHit + 2.0) / 0.1);
   for (let i = 0; i < totalSteps && phaseTag(s.Phase) === 1; i++) {
@@ -1101,4 +1160,308 @@ test('musicMix drives the full 6-stage Prologue escalation curve', () => {
   skip(s);
   m = musicMix(s);
   assert.equal(m.Calm + m.Combat + m.Aether, 0);
+});
+
+// ---- Duel, final volley and battle tally ------------------------------------------------
+
+const safe = (s, seconds) => {
+  for (let i = 0; i < Math.round(seconds / 0.05); i++) {
+    s.Wraith.Shield = s.Wraith.MaxShield;
+    s.Wraith.Hull = s.Wraith.MaxHull;
+    step(s, emptyInput, 0.05);
+  }
+};
+
+// A battle that has just reached the write-off order: VOLLZUG-01 is inbound.
+const duel = () => {
+  const s = battle();
+  while (s.Duel === 0 && s.BattleTime < 200) safe(s, 0.05);
+  return s;
+};
+const boltAt = (s, target, team, damage) => {
+  const { X, Y, Z } = target.Position;
+  s.Bolts.push({ Alive: true, Team: team, Position: new Vec3(X, Y, Z - 2), PrevPosition: new Vec3(X, Y, Z + 2), Velocity: new Vec3(0, 0, 100), Life: 1, Damage: damage });
+};
+test('the write-off order sends VOLLZUG-01 alone: the hunter pair and the other flights hold off', () => {
+  const s = duel();
+  const ace = s.Enemies[s.AceIdx];
+  assert.equal(s.Duel, 1);
+  assert.equal(ace.Name, 'AETHER VOLLZUG-01');
+  assert.equal(s.TargetIdx, s.AceIdx);
+  assert.ok(dist(ace.Position, s.Wraith.Position) > 650, 'he starts outside weapon range');
+  assert.equal(s.Flights.some(f => f.Hunt), false);
+  let closest = Infinity, shots = 0;
+  const seen = new Set();
+  newBolts(s, seen);
+  for (let i = 0; i < 300; i++) {
+    safe(s, 0.05);
+    closest = Math.min(closest, dist(ace.Position, s.Wraith.Position));
+    shots += newBolts(s, seen).filter(b => dist(b.PrevPosition, ace.Position) < 30).length;
+  }
+  assert.ok(closest < 200, `he closes in (${closest.toFixed(0)} m)`);
+  assert.ok(shots >= 3, 'he fires in bursts');
+  assert.equal(s.Flights.some(f => f.Hunt), false);
+  assert.equal(tally(s).includes('DUELL'), false);
+});
+
+test('the duel runs over three rounds: two emergency shields, then the kill refills shield and afterburner', () => {
+  const s = duel();
+  const ace = s.Enemies[s.AceIdx];
+  const hull = ace.MaxHull;
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`);
+  // Fleet fire only scratches him: the duel belongs to the Wraith.
+  boltAt(s, ace, 1, 40);
+  safe(s, 0.05);
+  near(ace.Hull, hull - 10);
+  // However hard the hit, the first round ends at two thirds.
+  boltAt(s, ace, 0, 500);
+  safe(s, 0.05);
+  near(ace.Hull, hull * 2 / 3);
+  assert.equal(s.AceStage, 1);
+  boltAt(s, ace, 0, 500);
+  safe(s, 0.05);
+  near(ace.Hull, hull * 2 / 3);
+  safe(s, 1.6);
+  boltAt(s, ace, 0, 500);
+  safe(s, 0.05);
+  near(ace.Hull, hull / 3);
+  assert.equal(s.AceStage, 2);
+  safe(s, 1.6);
+  const kills = s.Kills;
+  s.Wraith.Shield = 4;
+  s.Wraith.BoostReserve = 0.1;
+  boltAt(s, ace, 0, 500);
+  step(s, emptyInput, 0.05);
+  assert.equal(ace.Alive, false);
+  assert.equal(s.Duel, 2);
+  assert.equal(s.Kills, kills + 1);
+  assert.equal(s.Wraith.Shield, s.Wraith.MaxShield);
+  assert.equal(s.Wraith.BoostReserve, 1);
+  assert.ok(tally(s).includes('DUELL GEWONNEN'));
+  // The hunter pair stays away for a while after the win.
+  safe(s, 15);
+  assert.equal(s.Flights.some(f => f.Hunt), false);
+});
+
+test('a duel that is not decided ends as lost or open, and the tally says which', () => {
+  const lost = unguarded(duel());
+  fatalBolt(lost);
+  step(lost, emptyInput, 0.05);
+  assert.equal(phaseTag(lost.Phase), 2);
+  assert.equal(lost.Duel, 3);
+  assert.ok(tally(lost).includes('DUELL VERLOREN'));
+
+  const open = duel();
+  fight(open, 500);
+  assert.equal(phaseTag(open.Phase), 2);
+  assert.equal(open.EarlyDeath, false);
+  assert.equal(open.Duel, 4);
+  assert.match(tally(open), /^0 ABSCHÜSSE · 0 SCHWERE · DUELL OFFEN · VERBAND \d:\d\d GEHALTEN$/);
+});
+
+test('the final salvo is seen before it lands: bolts converge on the Wraith 0.8 s ahead of the hit', () => {
+  const s = battle();
+  while (!s.FinalVolley && phaseTag(s.Phase) === 1 && s.BattleTime < 500) safe(s, 0.05);
+  assert.equal(phaseTag(s.Phase), 1);
+  const w = s.Wraith;
+  const inbound = s.Bolts.filter(b => b.Alive && b.Team === 2 && b.Damage < 0.1);
+  assert.ok(inbound.length >= 6);
+  const mark = new Vec3(w.Position.X + w.Velocity.X * 0.8, w.Position.Y + w.Velocity.Y * 0.8, w.Position.Z + w.Velocity.Z * 0.8);
+  for (const b of inbound) assert.ok(missBy(b, mark) < 14, 'aimed at where the Wraith will be');
+  const start = s.BattleTime;
+  fight(s, 500);
+  assert.equal(phaseTag(s.Phase), 2);
+  assert.ok(Math.abs(s.BattleTime - start - 0.8) < 0.11);
+});
+
+test('the Wraith waits cloaked, drops the field with the last cut and only then lights its engines', () => {
+  const s = create();
+  assert.equal(wraithReveal(s), 0);
+  advance(s, 12.8);
+  // Cloaked through the whole opening, also in the wide shot of the formation.
+  assert.equal(wraithReveal(s), 0);
+  let last = 0, rings = 0, hadRing = false, litAt = null, shownAt = null;
+  while (phaseTag(s.Phase) === 0) {
+    step(s, emptyInput, 1 / 120);
+    if (phaseTag(s.Phase) !== 0) break;
+    const reveal = wraithReveal(s);
+    assert.ok(reveal >= last && reveal <= 1);
+    last = reveal;
+    // The field collapses with one cyan ring.
+    const ring = s.Blasts.some(b => b.Kind === 1);
+    if (ring && !hadRing) rings++;
+    hadRing = ring;
+    if (shownAt === null && reveal === 1) shownAt = s.PhaseTime;
+    if (litAt === null && s.Wraith.Boost > 0) litAt = { at: s.PhaseTime, reveal };
+  }
+  assert.equal(rings, 1);
+  assert.ok(shownAt > 13.5 && shownAt < 14, `fully visible at ${shownAt.toFixed(2)} s`);
+  assert.ok(litAt.reveal > 0.3, `engines light at reveal ${litAt.reveal.toFixed(2)}`);
+  // The battle itself has no cloak: visible from the first frame, also when the opening is skipped.
+  assert.equal(wraithReveal(s), 1);
+  assert.equal(wraithReveal(battle()), 1);
+});
+
+// ---- Film and engine share one timeline ----------------------------------------------------
+
+const reel = s => { const [file, time, show] = filmCue(s); return { file, time, show }; };
+const lineDuration = id => scriptLines.find(l => l.Id.startsWith(id)).Duration;
+
+test('the opening is staged in the engine and hands over to a battle already under fire', () => {
+  const s = create();
+  advance(s, 4);
+  // No film lies over the opening any more: the engine shows the real formation.
+  assert.deepEqual(reel(s), { file: '', time: 0, show: 0 });
+  advance(s, 12.3);
+  assert.equal(phaseTag(s.Phase), 1);
+  assert.equal(s.FromFilm, true);
+  assert.equal(reel(s).show, 0);
+  // The fleets are already trading fire when the player takes over.
+  assert.ok(s.Bolts.filter(b => b.Alive).length >= 12);
+  // Starting the battle by key shows no film either.
+  assert.equal(reel(battle()).show, 0);
+});
+
+const far = (a, b) => Math.hypot(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+const flagshipAt = { X: 0, Y: 0, Z: -260 };
+
+test('the first wave flies in from far out as one strike group and opens fire from long range', () => {
+  const s = create();
+  const home = s.Enemies.map(e => ({ ...e.Position }));
+  const spread = () => Math.max(...s.Enemies.map(e => far(e.Position, s.Enemies[0].Position)));
+  const shape = () => s.Enemies.map(e => far(e.Position, s.Enemies[0].Position));
+  let last = Infinity, firstBolt = null, firstHit = null, group = null;
+  for (let i = 0; i < 16 * 20 - 1; i++) {
+    step(s, emptyInput, 0.05);
+    const lead = far(s.Enemies[0].Position, flagshipAt);
+    assert.ok(lead < last, 'the wave closes in all the time');
+    last = lead;
+    if (s.PhaseTime > 7 && s.PhaseTime < 10.6) {
+      // While the camera flies through it, all three flights form one staggered group that holds its shape.
+      assert.ok(spread() < 180, `one group: ${spread().toFixed(0)} m`);
+      group ??= shape();
+      shape().forEach((d, i) => assert.ok(Math.abs(d - group[i]) < 0.01));
+    }
+    if (firstBolt === null && s.Bolts.some(b => b.Team === 2)) firstBolt = { at: s.PhaseTime, range: lead };
+    if (firstHit === null && s.Allies.slice(0, 3).some(a => a.HitFlash > 0)) firstHit = s.PhaseTime;
+    if (s.PhaseTime < 1) assert.ok(lead > 3000, `far out at the start: ${lead.toFixed(0)} m`);
+  }
+  assert.equal(phaseTag(s.Phase), 0);
+  // They open fire once the camera rides with them, from more than two kilometres.
+  assert.ok(firstBolt.at > 7 && firstBolt.at < 7.6, `first salvo at ${firstBolt.at.toFixed(2)} s`);
+  assert.ok(firstBolt.range > 2000, `from ${firstBolt.range.toFixed(0)} m`);
+  // The first hits land while the picture shows the formation, before the Wraith starts.
+  assert.ok(firstHit > 10.6 && firstHit < 12.2, `first hit at ${firstHit.toFixed(2)} s`);
+  // Staged fire costs nothing: every hull is intact.
+  for (const ally of s.Allies) assert.equal(ally.Hull, ally.MaxHull, ally.Callsign);
+  // After the cut it fans out: at the end every ship is back at its own starting line.
+  assert.ok(spread() > 800);
+  for (let i = 0; i < home.length; i++) assert.ok(far(s.Enemies[i].Position, home[i]) < 8);
+});
+
+test('the opening changes nothing about the battle that follows', () => {
+  const watched = create(), skipped = battle();
+  // Only the salvo that is in flight at the hand-over is left; it was already in the picture.
+  let inFlight = [], others = 0;
+  while (phaseTag(watched.Phase) === 0) {
+    inFlight = watched.Bolts.filter(b => b.Team === 2).map(b => ({ ...b.Position }));
+    others = watched.Bolts.length - inFlight.length;
+    step(watched, emptyInput, 1 / 120);
+  }
+  assert.equal(others, 0);
+  assert.equal(inFlight.length, 10);
+  assert.ok(Math.abs(watched.TotalTime - 16) < 0.01);
+  const salvo = watched.Bolts.filter(b => b.Team === 2);
+  assert.equal(salvo.length, 10);
+  for (let i = 0; i < 10; i++) assert.ok(far(salvo[i].Position, inFlight[i]) < 4, `bolt ${i} continues its path`);
+  for (const bolt of salvo) assert.equal(bolt.Damage, 0.5);
+  // Ships stand exactly where a skipped opening puts them.
+  assert.equal(watched.Enemies.length, skipped.Enemies.length);
+  watched.Enemies.forEach((e, i) => {
+    assert.deepEqual({ ...e.Position }, { ...skipped.Enemies[i].Position });
+    assert.deepEqual({ ...e.Rotation }, { ...skipped.Enemies[i].Rotation });
+  });
+  watched.Allies.forEach((a, i) => {
+    assert.deepEqual({ ...a.Position }, { ...skipped.Allies[i].Position });
+    assert.equal(a.Hull, skipped.Allies[i].Hull);
+    assert.equal(a.HitFlash, 0);
+  });
+  assert.deepEqual({ ...watched.Wraith.Position }, { ...skipped.Wraith.Position });
+  assert.deepEqual({ ...watched.Wraith.Velocity }, { ...skipped.Wraith.Velocity });
+  assert.equal(watched.Blasts.length, 0);
+  assert.equal(watched.Seed, skipped.Seed);
+});
+
+test('the Wraith waits behind the formation with Claire and arrives at battle speed', () => {
+  const s = create();
+  advance(s, 6);
+  const hold = { ...s.Wraith.Position };
+  const claire = s.Allies[4];
+  // Behind and above the flagship, Claire on the port wing as in the battle.
+  assert.ok(hold.Z > 100 && hold.Y > 60);
+  assert.deepEqual([claire.Position.X - hold.X, claire.Position.Y - hold.Y, claire.Position.Z - hold.Z], [-108, 24, 82]);
+  advance(s, 6.8);
+  assert.deepEqual({ ...s.Wraith.Position }, hold, 'still waiting while the salvos come in');
+  assert.equal(s.Wraith.Boost, 0);
+  // Engines light with the last cut; the run ends at the battle start with the battle's speed.
+  let speed = 0;
+  while (phaseTag(s.Phase) === 0) {
+    const z = s.Wraith.Position.Z;
+    step(s, emptyInput, 1 / 120);
+    if (phaseTag(s.Phase) === 0) speed = (z - s.Wraith.Position.Z) * 120;
+  }
+  assert.ok(Math.abs(speed - 45) < 1, `arrives at ${speed.toFixed(1)} m/s`);
+  assert.deepEqual({ ...s.Wraith.Velocity }, { X: 0, Y: 0, Z: -45 });
+  assert.ok(Math.abs(claire.Position.X - s.Wraith.Position.X + 108) < 1e-9);
+});
+
+test('jump film and engine agree on snap, ejection and implosion', () => {
+  const s = battle();
+  triggerEmergencyTest(s);
+  const snapAt = emergencyJumpDuration - 0.6;
+  // The film's rift snaps at 7.4 s; it is preloaded and starts so that both snaps coincide.
+  advance(s, snapAt - 7.4 - 2);
+  assert.deepEqual(reel(s), { file: '02b-spurenvernichtung', time: 0, show: 0 });
+  advance(s, 2 + 3);
+  let cue = reel(s);
+  assert.equal(cue.show, 1);
+  assert.ok(Math.abs(cue.time - 3) < 0.06);
+  while (phaseTag(s.Phase) === 2 && !s.JumpSnapEmitted) step(s, emptyInput, 0.05);
+  assert.ok(Math.abs(reel(s).time - 7.4) < 0.06);
+  while (phaseTag(s.Phase) === 2) step(s, emptyInput, 0.05);
+  // Gütsel: the same film continues with the rift exit, then the engine holds the drift.
+  assert.equal(phaseTag(s.Phase), 3);
+  cue = reel(s);
+  assert.ok(cue.show === 1 && Math.abs(cue.time - 8) < 0.11);
+  advance(s, 4);
+  assert.equal(reel(s).show, 0);
+  const ejectAt = lineDuration('prolog_22');
+  while (!s.EjectEmitted) step(s, emptyInput, 0.05);
+  assert.ok(Math.abs(s.PhaseTime - ejectAt) < 0.06);
+  cue = reel(s);
+  assert.ok(cue.show === 1 && Math.abs(cue.time - 11.25) < 0.06, 'ejection flash');
+  while (!s.ImplodeEmitted) step(s, emptyInput, 0.05);
+  assert.ok(Math.abs(reel(s).time - 14.6) < 0.06, 'implosion');
+  assert.equal(s.WraithImploded, true);
+});
+
+test('the salvage film starts so that its clamp closes with the tug', () => {
+  const s = battle();
+  triggerEmergencyTest(s);
+  while (phaseTag(s.Phase) !== 4) step(s, emptyInput, 0.05);
+  // The tug comes in from far away; the capsule drifts alone, as the film shows it.
+  assert.ok(dist(s.TugPos, s.CapsulePos) > 400);
+  assert.equal(reel(s).file, '');
+  let started = -1;
+  while (!s.TugClampEmitted) {
+    step(s, emptyInput, 0.05);
+    if (started < 0 && reel(s).show > 0) started = s.PhaseTime;
+  }
+  const clampAt = 1.5 + lineDuration('prolog_24') + lineDuration('prolog_25') + lineDuration('prolog_26');
+  assert.ok(Math.abs(s.PhaseTime - clampAt) < 0.06);
+  assert.ok(Math.abs(started - (clampAt - 12.5)) < 0.06);
+  assert.ok(Math.abs(reel(s).time - 12.5) < 0.06);
+  assert.ok(Math.abs(s.CapsulePos.Z - s.TugPos.Z - 14.6) < 0.5);
+  advance(s, 4.5);
+  assert.equal(reel(s).show, 0);
 });

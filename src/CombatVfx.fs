@@ -120,6 +120,66 @@ module CombatVfx =
     let MuzzleTime = 0.055
 
     // ---------------------------------------------------------------------------------
+    //  Bildsprache: Form und Verhalten eines Bolts ueber die Farbe hinaus
+    // ---------------------------------------------------------------------------------
+
+    /// Durchgehende Spindel: Spieler, Geschuetze, Nox.
+    [<Literal>]
+    let LookSolid = 0
+
+    /// Guertel und FTA: analoge Technik. Helligkeit und Laenge rauschen, ab und zu
+    /// setzt der Bolt kurz aus ("Echtes Leben rauscht").
+    [<Literal>]
+    let LookFlicker = 1
+
+    /// AETHER: gleich helle Pakete in exakt gleichen Abstaenden, ohne jedes Flimmern.
+    [<Literal>]
+    let LookPackets = 2
+
+    /// Tarnflotte: Randfaeden um eine leere Mitte. Kein Lichthof, kein Muendungsblitz,
+    /// kein Licht auf der Umgebung. Von hinten bleibt nur ein Dreieck aus Punkten.
+    [<Literal>]
+    let LookHollow = 3
+
+    [<Literal>]
+    let Packets = 3
+
+    /// Anteil eines Pakets an seinem Abschnitt, der Rest ist Luecke.
+    [<Literal>]
+    let PacketFill = 0.78
+
+    [<Literal>]
+    let HollowStrands = 3
+
+    /// Abstand der Faeden von der Achse und ihre Dicke, beides in Bolt-Dicken.
+    [<Literal>]
+    let HollowRadius = 0.62
+
+    [<Literal>]
+    let HollowStrandWidth = 0.3
+
+    /// Umlauf der Faeden um die Achse in Radiant pro Sekunde.
+    [<Literal>]
+    let HollowSpin = 11.0
+
+    /// Helligkeit eines flackernden Bolts: drei Schwingungen ohne gemeinsamen Takt
+    /// (etwa 10, 6 und 4 Hz) und ein kurzer Aussetzer, wenn die langsamste oben steht.
+    /// `seed` trennt die Bolts voneinander. Ergebnis etwa 0,2 bis 1,1.
+    let flicker (seed: float) (time: float) : float =
+        let a = sin (time * 61.0 + seed * 12.9898)
+        let b = sin (time * 37.0 + seed * 78.233)
+        let c = sin (time * 23.0 + seed * 3.1717)
+        let level = 0.8 + 0.3 * (0.5 * a + 0.3 * b + 0.2 * c)
+        if c > 0.86 then level * 0.4 else level
+
+    /// Bildsprache eines Bolts im regulaeren Flug. Der Wingman fliegt fuer die FTA,
+    /// Gegner sind AETHER, ausser bei einem Nox-Ueberfall.
+    let boltLook (wingman: bool) (enemy: bool) (pirates: bool) : int =
+        if wingman then LookFlicker
+        elif enemy && not pirates then LookPackets
+        else LookSolid
+
+    // ---------------------------------------------------------------------------------
     //  Treffer
     // ---------------------------------------------------------------------------------
 
@@ -216,14 +276,33 @@ module CombatVfx =
         if r.Secondaries <= 1 then r.FirstSecondary
         else r.FirstSecondary + (r.LastSecondary - r.FirstSecondary) * float index / float (r.Secondaries - 1)
 
+    /// Stossringe der ersten Stufe: einer zur Kamera, einer in einer schraegen Ebene.
+    [<Literal>]
+    let BlastRings = 2
+
     /// Obergrenze aller Partikel einer Zerstoerung ueber alle Stufen, inklusive der
     /// unsichtbaren Zuender. Die erste Stufe zaehlt je Feuerball einen Lichtpuls und
-    /// einen Stossring mit.
+    /// die Stossringe mit.
     let budget (tier: int) : int =
         let r = recipe tier
         let fuses = r.Secondaries + (if r.Finale > 0.0 then 1 else 0)
-        r.Fire + r.Core + r.Sparks + r.Shards + r.Debris + r.Chunks + r.Smoke + blastPoints tier + 1
+        r.Fire + r.Core + r.Sparks + r.Shards + r.Debris + r.Chunks + r.Smoke + blastPoints tier + BlastRings
         + fuses + r.Secondaries * SecondaryParticles + finaleParticles tier
+
+    // ---------------------------------------------------------------------------------
+    //  Rueckmeldung
+    // ---------------------------------------------------------------------------------
+
+    /// Reichweite der Druckwelle einer Explosion der Groesse `size` in Metern.
+    let shakeReach (size: float) : float = Math.Min(900.0, 110.0 + size * 22.0)
+
+    /// Kamerawackeln (Einheiten wie Scene.Shake) durch eine Explosion der Groesse `size`
+    /// in `distance` Metern: grosse Schiffe ruetteln staerker und weiter, mit der
+    /// Entfernung faellt es linear auf 0.
+    let shake (size: float) (distance: float) : float =
+        let reach = shakeReach size
+        if distance >= reach then 0.0
+        else Math.Min(2.2, 0.75 + size * 0.07) * (1.0 - Math.Max(0.0, distance) / reach)
 
     // ---------------------------------------------------------------------------------
     //  Budget

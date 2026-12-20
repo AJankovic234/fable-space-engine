@@ -13,8 +13,15 @@ Three stages (run independently or together):
                  - public/assets/sfx/prolog_sfx_beacon_pulse.mp3
                  - public/assets/sfx/prolog_sfx_tug_clamp.mp3
 
-  2. --voices  Generate all 28 German voiceover clips (prolog_01..prolog_28)
+  2. --voices  Generate all 31 German voiceover clips (prolog_01..prolog_28)
                via Gemini 3.8 Flash TTS (Interactions REST API) ->
+               public/assets/sfx/<clipId>.mp3
+
+  2b. --voxtral Generate all 31 German voiceover clips (prolog_01..prolog_28)
+               via Mistral Voxtral 3 (voxtral-mini-tts-3-0) with inline
+               emotion/pace tags, per-character ref_audio cloning from clean
+               German samples, emotional fr_marie_* presets for Claire (Silex),
+               combat-radio compression/beds, and hard analog cutoffs ->
                public/assets/sfx/<clipId>.mp3
 
   3. --videos  Generate 3 × 16 s (6 × 8 s) cinema reels via Gemini Omni 1.2 Flash
@@ -68,25 +75,137 @@ DEFAULT_VOXTRAL_VOICE = "fr_marie_neutral"
 SR = 48000
 
 # --------------------------------------------------------------------------------------
-#  5 Mistral Voxtral TTS clips for BERYLLIUM-2 (Claire) — French accent, tragic arc
-#  Tuple: (stem, voxtral_input, expressiveness, cutoff_burst)
+#  31 Mistral Voxtral 3 (voxtral-mini-tts-3-0) clips for the entire Prologue
+#  Voice spec:
+#    ("preset", voice_id)                 -> built-in Mistral voice preset
+#    ("ref", filename, start_s, dur_s)    -> cloned via ref_audio (pre-cached in RAM
+#                                            before any prolog_*.mp3 is overwritten!)
+#
+#  Tuple: (stem, voice_spec, voxtral_input, expressiveness, flags)
+#    flags is a set/string containing any of:
+#      "battle" -> speech compression + RMS punch for combat clarity
+#      "alarm"  -> subtle (-24 dB) muffled bridge/cockpit stress bed
+#      "cutoff" -> hard mid-breath VHF static drop at end of line
 # --------------------------------------------------------------------------------------
-VOXTRAL_CLAIRE_CLIPS: list[tuple[str, str, float, bool]] = [
-    ("prolog_07_beryllium_wing",
-     "[emotion=determined][pace=fast] Abfangjäger auf Achse zwei! [emotion=curious] Hey, schwarzer Jäger ohne Kennung — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! [emotion=confident][pace=fast] Allez, bleib an meinem Flügel — allein fressen sie uns!",
-     1.7, False),
-    ("prolog_07b_beryllium_banter",
-     "[emotion=excited][pace=fast] Haha — magnifique! Hast du gesehen, wie der zerplatzt ist?! [emotion=happy] Wenn wir hier lebend rauskommen, schuldest du mir ’nen echten Kaffee auf der Osmium — [emotion=amused] kein Dock-Zeug!",
-     2.0, False),
-    ("prolog_12b_beryllium_hit",
-     "[emotion=angry][pace=fast] Merde! Steuerbord-Triebwerk brennt! [emotion=frustrated][pace=fast] Meine Schilde sind weg, ich krieg die nicht mehr aus dem Nacken — verdammt, das sind zu viele! [emotion=determined] Ich halt die Linie… bleib bei der Osmium, hörst du?!",
-     2.2, False),
-    ("prolog_16b_beryllium_trapped",
-     "[emotion=anxious][pace=fast] Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! [emotion=sad][pace=slow] Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! [emotion=anxious][pace=fast] Schwarzer — dreh ab, ich zieh die Staffel auf mich…",
-     2.4, False),
-    ("prolog_18_beryllium_lost",
-     "[emotion=anxious][pace=fast] Osmium ist weg! Alles was noch fliegt — raus hier! [emotion=sad][pace=fast] Schwarzer, bitte — lauf! [emotion=angry][pace=fast] Hinter dir, sie schalten alle auf dich—",
-     2.5, True),
+VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
+    # --- WRAITH-SYSTEM (calm, clinical, dry, zero radio bed) ---
+    ("prolog_01_wraith_init", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+     "[emotion=calm][pace=moderate] Gefechtsmodus aktiv. Transponder unterdrückt. Waffensysteme bereit.",
+     1.4, ""),
+    # --- FTA MERIAN (Reyes) ---
+    ("prolog_02_osm_ambush", ("ref", "story_act3_lind.wav", 1.2, 5.5),
+     "[emotion=urgent][pace=fast] Merian an gesamten Verband — AETHER-Kontakte aus dem toten Winkel! [emotion=surprised][pace=fast] Wie zum Teufel haben die uns hier draußen geortet?! [emotion=urgent][pace=fast] Alle Schiffe, sofort Gefechtsformation!",
+     3.7, "battle,alarm"),
+    # --- FTA BOLLWERK (Brenner) ---
+    ("prolog_03_wolfram_flank", ("ref", "prolog_14_wolfram_capitals.mp3", 0.2, 5.0),
+     "[emotion=determined][pace=fast] Bollwerk hat verstanden! Ich schieb den Brechkopf vor eure Steuerbordflanke — die müssen erst durch zehn Meter Stahl, bevor die an eure Kuppel kommen!",
+     3.6, "battle"),
+    # --- AETHER TARIFF-04 (sterile bureaucratic customs) ---
+    ("prolog_04_aether_tariff_open", ("ref", "story_vance_intro.wav", 0.2, 6.0),
+     "[emotion=calm][pace=moderate] Flugkontrolle Tariff Vier. Nicht angemeldete Fracht- und Forschungsschiffe im Sperrkorridor bestätigt. Keine Zollfreigabe, keine Ladepapiere.",
+     1.8, ""),
+    # --- AETHER AUDIT-09 (ice-cold write-off) ---
+    ("prolog_05_aether_audit_open", ("ref", "prolog_05_aether_audit_open.mp3", 0.15, 5.5),
+     "[emotion=critical][pace=moderate] Als schweren Schmuggel einstufen. Aufbringung ausgesetzt — sofortige Räumung freigegeben. Keine Fracht, keine Rückläufer.",
+     2.1, ""),
+    # --- BORA (corvette pilot) ---
+    ("prolog_06_rhodium_swarms", ("ref", "story_sera_ghosts.wav", 0.4, 5.8),
+     "[emotion=urgent][pace=fast] Hier Bora! Zwei Schwärme Abfangjäger stürzen von oben rein! Die kleben sich direkt an Silex — deckt ihre Flanke!",
+     3.6, "battle"),
+    # --- SILEX (Claire) — French accent, emotional tragic arc ---
+    ("prolog_07_beryllium_wing", ("preset", "fr_marie_excited"),
+     "[emotion=urgent][pace=fast] Hier Silex — Abfangjäger auf Achse zwei! [emotion=curious][pace=fast] Hey, schwarzer Jäger ohne Kennung — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! [emotion=determined][pace=fast] Allez, bleib an meinem Flügel — allein fressen die uns!",
+     3.4, "battle"),
+    ("prolog_07b_beryllium_banter", ("preset", "fr_marie_excited"),
+     "[emotion=excited][pace=fast] Haha — magnifique! Hast du gesehen, wie der zerplatzt ist?! [emotion=happy][pace=moderate] Wenn wir hier lebend rauskommen, schuldest du mir ’nen echten Kaffee auf der Merian — [emotion=amused] kein Dock-Zeug!",
+     3.5, "battle"),
+    # --- HAGEL (heavy rocket fighter) ---
+    ("prolog_08_niob_salvo", ("ref", "story_kipper_drift.wav", 0.2, 5.5),
+     "[emotion=tense][pace=fast] Hier Hagel, Außenlasten sind raus! [emotion=surprised][pace=fast] Aber das ist kein normaler Zollstreifen — seit wann schicken die für Schmuggelware ganze Jägerstaffeln?!",
+     3.5, "battle"),
+    # --- FTA KRANICH (damaged tug frigate) ---
+    ("prolog_09_iridium_hit", ("ref", "story_kaltstrom_tamm.mp3", 0.2, 5.8),
+     "[emotion=anxious][pace=fast] Kranich unter schwerem Beschuss! Backbord-Tank hat ’nen Volltreffer — wir verlieren Schub! [emotion=urgent][pace=fast] Wenn uns keiner diese Bomber vom Hals hält, gehen wir hoch!",
+     4.0, "battle,alarm"),
+    # --- FTA MERIAN (Reyes) ---
+    ("prolog_10_osm_shields", ("ref", "story_act3_lind.wav", 0.3, 6.0),
+     "[emotion=tense][pace=fast] Kranich, sofort abdrehen hinter die Bollwerk! [emotion=urgent][pace=fast] Unsere Schilde fallen unter fünfzig — die legen jedes Langstreckenband mit Störträgern zu!",
+     3.7, "battle"),
+    # --- AETHER TARIFF-04 ---
+    ("prolog_11_aether_tariff_id", ("ref", "story_vance_intro.wav", 0.2, 6.0),
+     "[emotion=calm][pace=moderate] Begleitschlepper der Schmugglergruppe kampfunfähig. Hinweis: Ein dunkler Jäger im Verband führt keine gültige Kennung — weder FTA noch Gilde.",
+     1.8, ""),
+    # --- AETHER AUDIT-09 ---
+    ("prolog_12_aether_audit_writeoff", ("ref", "prolog_05_aether_audit_open.mp3", 0.15, 5.5),
+     "[emotion=assertive][pace=moderate] Sonderposten. Nicht ins Register aufnehmen — direkt abschreiben. Der verlässt diesen Sektor nicht.",
+     2.1, ""),
+    # --- SILEX (Claire) ---
+    ("prolog_12b_beryllium_hit", ("preset", "fr_marie_angry"),
+     "[emotion=angry][pace=fast] Merde! Steuerbord-Triebwerk brennt! Meine Schilde sind weg, ich krieg die nicht mehr aus dem Nacken — verdammt, das sind zu viele! [emotion=urgent][pace=fast] Ich halt die Linie… bleib bei der Merian, hörst du?!",
+     4.0, "battle,alarm"),
+    # --- WRAITH-SYSTEM ---
+    ("prolog_13_wraith_shields", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+     "[emotion=calm][pace=moderate] Schildintegrität kritisch. Feindliche Feuerleitung priorisiert diese Einheit.",
+     1.4, ""),
+    # --- FTA BOLLWERK (Brenner) ---
+    ("prolog_14_wolfram_capitals", ("ref", "prolog_14_wolfram_capitals.mp3", 0.2, 5.0),
+     "[emotion=angry][pace=fast] Verdammt nochmal — AETHER-Kreuzer direkt voraus! Das ist ’ne ganze Sperrflotte! Alle Jäger, raus aus der Hauptachse!",
+     4.0, "battle,alarm"),
+    # --- AETHER TILGUNG (heavy cruiser) ---
+    ("prolog_15_aether_smilodon", ("ref", "story_vance_intro.wav", 0.2, 6.0),
+     "[emotion=assertive][pace=slow] Sperrkreuzer Tilgung im Schussfeld. Zollverstoß bestätigt. Hauptbatterien auf Primärziel Merian — Feuer frei.",
+     2.0, ""),
+    # --- HAGEL ---
+    ("prolog_16_niob_wolfram_burning", ("ref", "story_kipper_drift.wav", 0.2, 5.5),
+     "[emotion=anxious][pace=fast] Bollwerk brennt! Der halbe Bug ist weg — oh Gott, die schneiden einfach durch uns durch!",
+     4.0, "battle"),
+    # --- SILEX (Claire) ---
+    ("prolog_16b_beryllium_trapped", ("preset", "fr_marie_sad"),
+     "[emotion=anxious][pace=fast] Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! [emotion=sad][pace=moderate] Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! [emotion=urgent][pace=fast] Schwarzer — dreh ab, ich zieh die Staffel auf mich…",
+     4.0, "battle,alarm"),
+    # --- FTA MERIAN (Reyes) — hull breach cutoff ---
+    ("prolog_17_osm_breach", ("ref", "story_act3_lind.wav", 0.3, 6.0),
+     "[emotion=anxious][pace=fast] Hüllenbruch am Laborring! Die Kisten — versiegelt die Datenkerne, das darf nicht in deren Beschlagnahme—",
+     4.0, "battle,alarm,cutoff"),
+    # --- SILEX (Claire) — final warning cutoff ---
+    ("prolog_18_beryllium_lost", ("preset", "fr_marie_sad"),
+     "[emotion=urgent][pace=fast] Merian ist weg! Alles was noch fliegt — raus hier! [emotion=anxious][pace=fast] Schwarzer, bitte — lauf! Hinter dir, die schalten alle auf dich—",
+     4.0, "battle,alarm,cutoff"),
+    # --- WRAITH-SYSTEM (SCHLEIER-0) ---
+    ("prolog_19_wraith_multilock", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+     "[emotion=calm][pace=moderate] Mehrfach-Aufschaltung. Ausweichwahrscheinlichkeit: null.",
+     1.3, ""),
+    ("prolog_20_wraith_schleier", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+     "[emotion=calm][pace=moderate] Hüllenintegrität kritisch. Pilotensteuerung gesperrt. Protokoll Schleier-Null aktiviert.",
+     1.4, ""),
+    ("prolog_21_wraith_jump", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+     "[emotion=calm][pace=moderate] Autonome Evakuierung. Torloses Sprungfeld aufgebaut. Sprung.",
+     1.4, ""),
+    ("prolog_22_wraith_seal", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+     "[emotion=calm][pace=moderate] Randsektor erreicht. Niedrige Registerdichte bestätigt. Kortikal-Stack wird versiegelt — Einsatz- und Herkunftsdaten gesperrt.",
+     1.4, ""),
+    ("prolog_23_wraith_destruct", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+     "[emotion=calm][pace=moderate] Kapsel-Auswurf abgeschlossen. Spurenvernichtung eingeleitet.",
+     1.3, ""),
+    # --- SCHÜRFER „KALTE ADER“ (grounded outer-rim prospector) ---
+    ("prolog_24_ader_hail", ("ref", "story_helios_orlov.wav", 0.2, 6.0),
+     "[emotion=tired][pace=moderate] Kalte Ader an Kestrel Dispo… kommst du durch? Ich bin ganz draußen am äußeren Rand, noch hinter Zeche Null. Hier treibt ’ne Rettungskapsel im toten Gestein.",
+     2.6, ""),
+    # --- KESTREL DISPO (Voss) ---
+    ("prolog_25_voss_check", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+     "[emotion=skeptical][pace=moderate] Voss hier. Schon wieder ein Wrack? Oder läuft da ’ne Schleife?",
+     2.4, ""),
+    # --- SCHÜRFER „KALTE ADER“ ---
+    ("prolog_26_ader_anomaly", ("ref", "story_helios_orlov.wav", 0.2, 6.0),
+     "[emotion=confused][pace=moderate] Nee, das isses ja — weit und breit kein Wrack, nicht mal ’n Splitter. Keine Kennung auf dem Blech, kein Puffer-Loop auf dem Band. Nur ’n ganz nackter Vitalpuls im Doppeltakt.",
+     2.9, ""),
+    ("prolog_27_ader_clamp", ("ref", "story_helios_orlov.wav", 0.2, 6.0),
+     "[emotion=warm][pace=moderate] Ich hab sie in der Zange. Anzeige sagt, da atmet noch wer drin… aber frag mich nicht, wo die Kiste hergefallen ist.",
+     2.7, ""),
+    # --- KESTREL DISPO (Voss) ---
+    ("prolog_28_voss_dock", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+     "[emotion=tense][pace=moderate] Gut. Zieh sie rein, Dock zwei bleibt für dich offen. Und halt den Kanal klein — AETHER dreht heute wieder Runden am Tor.",
+     2.7, ""),
 ]
 
 # --------------------------------------------------------------------------------------
@@ -97,11 +216,11 @@ PROLOG_CLIPS: list[tuple[str, str, str, str]] = [
      "Calm clinical onboard AI voice in crisp standard German, quiet, unhurried, detached, zero radio static, zero melodrama",
      "Gefechtsmodus aktiv. Transponder unterdrückt. Waffensysteme bereit."),
     ("prolog_02_osm_ambush", "Aoede",
-     "Natural spoken German, tense focused female ship commander speaking urgently during a surprise ambush over combat radio, understated realism",
-     "Osmium an gesamten Verband — AETHER-Kontakte aus dem toten Winkel! Wie haben die uns hier draußen geortet?! Alle Schiffe sofort Gefechtsformation!"),
+     "Natural spoken German, urgent panicked female ship commander shouting during a surprise ambush over combat radio, breathless energy",
+     "Merian an gesamten Verband — AETHER-Kontakte aus dem toten Winkel! Wie zum Teufel haben die uns hier draußen geortet?! Alle Schiffe, sofort Gefechtsformation!"),
     ("prolog_03_wolfram_flank", "Fenrir",
-     "Natural spoken German, gruff deep weathered male cruiser captain speaking steadily over ship radio, stubborn and protective",
-     "Wolfram hat verstanden! Ich schieb den Brechkopf vor eure Steuerbordflanke — die müssen erst durch zehn Meter Stahl, bevor sie an die Kuppel kommen!"),
+     "Natural spoken German, gruff deep weathered male cruiser captain shouting steadily over ship radio, stubborn and protective",
+     "Bollwerk hat verstanden! Ich schieb den Brechkopf vor eure Steuerbordflanke — die müssen erst durch zehn Meter Stahl, bevor die an eure Kuppel kommen!"),
     ("prolog_04_aether_tariff_open", "Charon",
      "Natural high-register German, calm polite bureaucratic corporate customs officer reading a routine violation, chillingly neutral, zero cartoon villainy",
      "Flugkontrolle Tariff Vier. Nicht angemeldete Fracht- und Forschungsschiffe im Sperrkorridor bestätigt. Keine Zollfreigabe, keine Ladepapiere."),
@@ -109,53 +228,53 @@ PROLOG_CLIPS: list[tuple[str, str, str, str]] = [
      "Natural high-register German, ice-cold matter-of-fact corporate auditor issuing a clearance code like closing an account",
      "Als schweren Schmuggel einstufen. Aufbringung ausgesetzt — sofortige Räumung freigegeben. Keine Fracht, keine Rückläufer."),
     ("prolog_06_rhodium_swarms", "Zephyr",
-     "Natural colloquial spoken German, quick alert female picket corvette pilot reporting incoming interceptors calmly under fire",
-     "Rhodium drei meldet zwei Schwärme Abfangjäger von oben! Die kleben sich direkt an die Beryllium-Staffel!"),
-    ("prolog_07_beryllium_wing", "fr_marie_neutral",
-     "Mistral Voxtral (fr_marie_neutral, expressiveness 1.7) — French-accented female wingman pilot, energetic and focused",
-     "Abfangjäger auf Achse zwei! Hey, schwarzer Jäger ohne Kennung — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! Allez, bleib an meinem Flügel — allein fressen sie uns!"),
-    ("prolog_07b_beryllium_banter", "fr_marie_neutral",
-     "Mistral Voxtral (fr_marie_neutral, expressiveness 2.0) — French-accented female wingman pilot laughing in brief relief",
-     "Haha — magnifique! Hast du gesehen, wie der zerplatzt ist?! Wenn wir hier lebend rauskommen, schuldest du mir ’nen echten Kaffee auf der Osmium — kein Dock-Zeug!"),
+     "Natural colloquial spoken German, quick urgent female picket corvette pilot reporting incoming interceptors under fire",
+     "Hier Bora! Zwei Schwärme Abfangjäger stürzen von oben rein! Die kleben sich direkt an Silex — deckt ihre Flanke!"),
+    ("prolog_07_beryllium_wing", "fr_marie_excited",
+     "Mistral Voxtral (fr_marie_excited, expressiveness 3.4) — French-accented female wingman pilot, energetic and urgent",
+     "Hier Silex — Abfangjäger auf Achse zwei! Hey, schwarzer Jäger ohne Kennung — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! Allez, bleib an meinem Flügel — allein fressen die uns!"),
+    ("prolog_07b_beryllium_banter", "fr_marie_excited",
+     "Mistral Voxtral (fr_marie_excited, expressiveness 3.5) — French-accented female wingman pilot laughing in brief relief",
+     "Haha — magnifique! Hast du gesehen, wie der zerplatzt ist?! Wenn wir hier lebend rauskommen, schuldest du mir ’nen echten Kaffee auf der Merian — kein Dock-Zeug!"),
     ("prolog_08_niob_salvo", "Puck",
-     "Natural colloquial spoken German, young intense male rocket-fighter pilot sounding increasingly stunned by enemy numbers",
-     "Niob vier, Außenlasten sind raus! Aber das ist kein normaler Zollstreifen — seit wann schicken die für Schmuggelware ganze Jägerstaffeln?!"),
+     "Natural colloquial spoken German, young intense male rocket-fighter pilot sounding stunned by enemy numbers",
+     "Hier Hagel, Außenlasten sind raus! Aber das ist kein normaler Zollstreifen — seit wann schicken die für Schmuggelware ganze Jägerstaffeln?!"),
     ("prolog_09_iridium_hit", "Leda",
-     "Natural spoken German, urgent technical female officer on a damaged tug frigate over warning chimes, stressed but trying to keep control",
-     "Iridium unter schwerem Beschuss! Backbord-Tank hat ’nen Treffer — wir verlieren Schub! Wenn uns keiner die Bomber vom Hals hält, gehen wir hoch!"),
+     "Natural spoken German, panicked urgent female officer on a damaged tug frigate over warning chimes",
+     "Kranich unter schwerem Beschuss! Backbord-Tank hat ’nen Volltreffer — wir verlieren Schub! Wenn uns keiner diese Bomber vom Hals hält, gehen wir hoch!"),
     ("prolog_10_osm_shields", "Aoede",
-     "Natural spoken German, strained female commander directing a retreat while comms suffer jamming, terse and sharp",
-     "Iridium, abdrehen hinter die Wolfram! Unsere Schilde fallen unter fünfzig — die legen jedes Langstreckenband mit Störträgern zu!"),
+     "Natural spoken German, strained urgent female commander directing a retreat while comms suffer jamming",
+     "Kranich, sofort abdrehen hinter die Bollwerk! Unsere Schilde fallen unter fünfzig — die legen jedes Langstreckenband mit Störträgern zu!"),
     ("prolog_11_aether_tariff_id", "Charon",
      "Natural high-register German, calm bureaucratic corporate customs officer logging an anomaly without emotion",
      "Begleitschlepper der Schmugglergruppe kampfunfähig. Hinweis: Ein dunkler Jäger im Verband führt keine gültige Kennung — weder FTA noch Gilde."),
     ("prolog_12_aether_audit_writeoff", "Orus",
      "Natural high-register German, ice-cold corporate auditor dismissing a human life as an accounting write-off",
      "Sonderposten. Nicht ins Register aufnehmen — direkt abschreiben. Der verlässt diesen Sektor nicht."),
-    ("prolog_12b_beryllium_hit", "fr_marie_neutral",
-     "Mistral Voxtral (fr_marie_neutral, expressiveness 2.2) — French-accented female wingman pilot under heavy fire, angry and desperate",
-     "Merde! Steuerbord-Triebwerk brennt! Meine Schilde sind weg, ich krieg die nicht mehr aus dem Nacken — verdammt, das sind zu viele! Ich halt die Linie… bleib bei der Osmium, hörst du?!"),
+    ("prolog_12b_beryllium_hit", "fr_marie_angry",
+     "Mistral Voxtral (fr_marie_angry, expressiveness 4.0) — French-accented female wingman pilot under heavy fire, angry and desperate",
+     "Merde! Steuerbord-Triebwerk brennt! Meine Schilde sind weg, ich krieg die nicht mehr aus dem Nacken — verdammt, das sind zu viele! Ich halt die Linie… bleib bei der Merian, hörst du?!"),
     ("prolog_13_wraith_shields", "Kore",
      "Calm clinical onboard AI voice in crisp standard German, completely unbothered despite critical damage, quiet and precise",
      "Schildintegrität kritisch. Feindliche Feuerleitung priorisiert diese Einheit."),
     ("prolog_14_wolfram_capitals", "Fenrir",
-     "Natural spoken German, gruff deep male cruiser captain shouting over hull rumble, grim realism",
-     "Verdammt — AETHER-Kreuzer direkt voraus! Das ist ’ne ganze Sperrflotte! Alle Jäger, weicht aus der Hauptachse!"),
+     "Natural spoken German, gruff deep male cruiser captain shouting urgently over hull rumble, grim shock",
+     "Verdammt nochmal — AETHER-Kreuzer direkt voraus! Das ist ’ne ganze Sperrflotte! Alle Jäger, raus aus der Hauptachse!"),
     ("prolog_15_aether_smilodon", "Charon",
      "Deep authoritative high-register German, heavy unhurried cruiser commander ordering main batteries to fire, zero passion",
-     "Sperrkreuzer Smilodon im Schussfeld. Zollverstoß bestätigt. Hauptbatterien auf Primärziel Osmium — Feuer frei."),
+     "Sperrkreuzer Tilgung im Schussfeld. Zollverstoß bestätigt. Hauptbatterien auf Primärziel Merian — Feuer frei."),
     ("prolog_16_niob_wolfram_burning", "Puck",
-     "Natural colloquial spoken German, shaken young male pilot watching a cruiser burn in front of him, raw disbelief",
-     "Wolfram brennt! Der halbe Bug ist weg — die schneiden einfach durch uns durch!"),
-    ("prolog_16b_beryllium_trapped", "fr_marie_neutral",
-     "Mistral Voxtral (fr_marie_neutral, expressiveness 2.4) — French-accented female wingman pilot trapped with dead engines, terrified and tragic",
+     "Natural colloquial spoken German, shocked terrified young male pilot watching a cruiser burn in front of him",
+     "Bollwerk brennt! Der halbe Bug ist weg — oh Gott, die schneiden einfach durch uns durch!"),
+    ("prolog_16b_beryllium_trapped", "fr_marie_sad",
+     "Mistral Voxtral (fr_marie_sad, expressiveness 4.1) — French-accented female wingman pilot trapped with dead engines, terrified and tragic",
      "Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! Schwarzer — dreh ab, ich zieh die Staffel auf mich…"),
     ("prolog_17_osm_breach", "Aoede",
-     "Natural spoken German, desperate strained female commander during hull breach, speaking urgently until her voice cuts off sharply",
+     "Natural spoken German, desperate panicked female commander during hull breach, speaking urgently until her voice cuts off sharply",
      "Hüllenbruch am Laborring! Die Kisten — versiegelt die Datenkerne, das darf nicht in deren Beschlagnahme—"),
-    ("prolog_18_beryllium_lost", "fr_marie_neutral",
-     "Mistral Voxtral (fr_marie_neutral, expressiveness 2.5) — French-accented female wingman pilot final warning before abrupt cutoff",
-     "Osmium ist weg! Alles was noch fliegt — raus hier! Schwarzer, bitte — lauf! Hinter dir, sie schalten alle auf dich—"),
+    ("prolog_18_beryllium_lost", "fr_marie_sad",
+     "Mistral Voxtral (fr_marie_sad, expressiveness 4.0) — French-accented female wingman pilot final warning before abrupt cutoff",
+     "Merian ist weg! Alles was noch fliegt — raus hier! Schwarzer, bitte — lauf! Hinter dir, die schalten alle auf dich—"),
     ("prolog_19_wraith_multilock", "Kore",
      "Calm clinical onboard AI voice in crisp standard German, flat serene delivery right before fatal impact",
      "Mehrfach-Aufschaltung. Ausweichwahrscheinlichkeit: null."),
@@ -383,8 +502,119 @@ def _stereo_pair(mono, spread=0.08, delay_ms=9.0):
     return np.stack([left * (1.0 - spread * 0.4), right * (1.0 + spread * 0.4)], axis=1)
 
 
+def _load_asset(filename: str, sr: int = SR) -> "np.ndarray":
+    """Decode any local audio asset in public/assets/sfx/ to stereo float32 via ffmpeg."""
+    import subprocess
+    import numpy as np
+
+    src = SFX_DIR / filename
+    if not src.exists():
+        raise FileNotFoundError(f"SFX source asset missing: {src}")
+    r = subprocess.run(
+        [_ffmpeg_exe(), "-v", "error", "-i", str(src), "-ar", str(sr), "-ac", "2", "-f", "f32le", "pipe:1"],
+        capture_output=True,
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"Failed decoding {filename}: {r.stderr.decode('utf-8', errors='replace')}")
+    arr = np.frombuffer(r.stdout, dtype=np.float32)
+    return arr.reshape(-1, 2).copy()
+
+
+def _load_ref_wav_b64(filename: str, start: float, dur: float) -> str:
+    """Extract a clean 24 kHz mono WAV slice from public/assets/sfx/ as base64 for Voxtral ref_audio."""
+    import subprocess
+
+    src = SFX_DIR / filename
+    r = subprocess.run(
+        [
+            _ffmpeg_exe(), "-v", "error",
+            "-ss", str(start), "-t", str(dur),
+            "-i", str(src),
+            "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1",
+        ],
+        capture_output=True,
+    )
+    if r.returncode != 0 or not r.stdout:
+        raise RuntimeError(f"Failed extracting ref_audio from {filename}: {r.stderr.decode('utf-8', errors='replace')}")
+    return base64.b64encode(r.stdout).decode("ascii")
+
+
+def _fit_len(arr: "np.ndarray", n: int) -> "np.ndarray":
+    import numpy as np
+
+    if arr.shape[0] >= n:
+        return arr[:n].copy()
+    out = np.zeros((n, arr.shape[1]), dtype=np.float32)
+    out[:arr.shape[0]] = arr
+    return out
+
+
+def _place(dst: "np.ndarray", src: "np.ndarray", start_s: float, gain: float = 1.0) -> None:
+    i0 = int(start_s * SR)
+    if i0 >= dst.shape[0]:
+        return
+    if i0 < 0:
+        src = src[-i0:]
+        i0 = 0
+    m = min(src.shape[0], dst.shape[0] - i0)
+    if m > 0:
+        dst[i0:i0 + m] += src[:m] * gain
+
+
+def _pitch_shift(arr: "np.ndarray", rate: float) -> "np.ndarray":
+    """Resample playback rate (>1 raises pitch & shortens; <1 lowers pitch & lengthens)."""
+    import numpy as np
+    from scipy import signal
+
+    new_len = max(16, int(round(arr.shape[0] / rate)))
+    return np.stack([signal.resample(arr[:, c], new_len).astype(np.float32) for c in range(2)], axis=1)
+
+
+def _butter_stereo(sig: "np.ndarray", cutoff, btype="low", order=3) -> "np.ndarray":
+    import numpy as np
+
+    return np.stack([_butter(sig[:, c], cutoff, btype=btype, order=order).astype(np.float32) for c in range(2)], axis=1)
+
+
+def _fade_edges(arr: "np.ndarray", fin_s: float = 0.005, fout_s: float = 0.03) -> "np.ndarray":
+    import numpy as np
+
+    out = arr.copy()
+    n = out.shape[0]
+    fi = min(n, max(1, int(fin_s * SR)))
+    fo = min(n, max(1, int(fout_s * SR)))
+    out[:fi] *= np.linspace(0.0, 1.0, fi, dtype=np.float32)[:, None]
+    out[-fo:] *= np.linspace(1.0, 0.0, fo, dtype=np.float32)[:, None]
+    return out
+
+
+def _dark_reverb(arr: "np.ndarray", decay_s: float = 1.2, mix: float = 0.25, seed: int = 42, lp_hz: float = 3400.0) -> "np.ndarray":
+    import numpy as np
+    from scipy import signal
+
+    rng = np.random.default_rng(seed)
+    ir_n = int(decay_s * SR)
+    t = np.arange(ir_n, dtype=np.float32) / float(SR)
+    env = np.exp(-t * (5.0 / max(0.1, decay_s))) * (1.0 - np.exp(-t * 90.0))
+    ir_l = _butter(rng.standard_normal(ir_n).astype(np.float32) * env, lp_hz, "low")
+    ir_r = _butter(rng.standard_normal(ir_n).astype(np.float32) * env, lp_hz, "low")
+    wet_l = signal.fftconvolve(arr[:, 0], ir_l, mode="full")[:arr.shape[0]]
+    wet_r = signal.fftconvolve(arr[:, 1], ir_r, mode="full")[:arr.shape[0]]
+    wet = np.stack([wet_l, wet_r], axis=1).astype(np.float32)
+    peak_d = float(np.max(np.abs(arr))) + 1e-6
+    peak_w = float(np.max(np.abs(wet))) + 1e-6
+    wet *= (peak_d / peak_w)
+    return arr * (1.0 - mix) + wet * mix
+
+
+def _soft_limit(arr: "np.ndarray", drive: float = 1.25) -> "np.ndarray":
+    import numpy as np
+
+    return (np.tanh(arr * drive) / np.tanh(drive)).astype(np.float32)
+
+
 def run_sfx(force: bool, dry_run: bool) -> None:
-    print("\n=== [1/3] SFX: Local 48 kHz stereo synthesis (numpy/scipy) -> MP3 ===")
+    print("\n=== [1/3] SFX: Layered 48 kHz stereo Foley cinema DSP -> MP3 ===")
     specs = [
         "prolog_sfx_burst_ping.mp3",
         "prolog_sfx_phase_charge.mp3",
@@ -404,128 +634,213 @@ def run_sfx(force: bool, dry_run: bool) -> None:
 
     rng = np.random.default_rng(2601)
 
+    def norm_layer(arr: "np.ndarray") -> "np.ndarray":
+        p = float(np.max(np.abs(arr)))
+        return arr / p if p > 1e-6 else arr
+
     def build_burst_ping():
-        t = np.linspace(0, 0.78, int(SR * 0.78), endpoint=False)
-        env1 = np.exp(-t * 16.0) * (1.0 - np.exp(-t * 480.0))
-        carrier = np.sin(2 * np.pi * (1820 * t + 360 * (1 - np.exp(-t * 18))))
-        harm = 0.42 * np.sin(2 * np.pi * 2730 * t) * np.exp(-t * 24.0)
-        shimmer = 0.28 * np.sin(2 * np.pi * 4120 * t) * np.exp(-t * 36.0)
-        sub = 0.22 * np.sin(2 * np.pi * 112 * t) * np.exp(-t * 6.5) * (1 - np.exp(-t * 90))
-        mono = (carrier * env1 * 0.75 + harm + shimmer + sub) * 0.85
-        return _stereo_pair(mono, spread=0.22, delay_ms=14.0)
+        dur = 0.95
+        n = int(SR * dur)
+        out = np.zeros((n, 2), dtype=np.float32)
+        ping = norm_layer(_load_asset("scanner_ping.ogg"))
+        lock = norm_layer(_load_asset("target_lock.ogg"))
+        # High crystalline encrypted burst
+        hi_ping = _butter_stereo(_pitch_shift(ping[:int(SR * 0.65)], 1.68), (1100, 9500), "band")
+        hi_lock = _butter_stereo(_pitch_shift(lock[:int(SR * 0.35)], 1.38), (1600, 11000), "band")
+        _place(out, _fade_edges(hi_ping, 0.002, 0.14), 0.04, 0.58)
+        _place(out, _fade_edges(hi_lock, 0.002, 0.10), 0.03, 0.44)
+        # Reversed subtle inhale shimmer before transient
+        shimmer = _fade_edges(hi_ping[:int(SR * 0.16)][::-1], 0.02, 0.004)
+        _place(out, shimmer, 0.0, 0.22)
+        # Muted stealth sub pulse underneath
+        t = np.arange(n, dtype=np.float32) / float(SR)
+        sub = np.sin(2.0 * np.pi * 48.0 * t) * np.exp(-np.maximum(0.0, t - 0.03) * 8.5) * (t >= 0.03)
+        out += sub[:, None] * 0.26
+        out = _dark_reverb(out, decay_s=0.95, mix=0.34, seed=11, lp_hz=4200.0)
+        return _soft_limit(_fade_edges(out, 0.002, 0.18), 1.15)
 
     def build_phase_charge():
-        dur = 2.6
-        t = np.linspace(0, dur, int(SR * dur), endpoint=False)
+        dur = 2.80
+        n = int(SR * dur)
+        out = np.zeros((n, 2), dtype=np.float32)
+        t = np.arange(n, dtype=np.float32) / float(SR)
         u = t / dur
-        f_sub = 44.0 + 180.0 * (u ** 2.1)
-        ph_sub = 2 * np.pi * np.cumsum(f_sub) / SR
-        f_hi = 180.0 + 820.0 * (u ** 1.8)
-        ph_hi = 2 * np.pi * np.cumsum(f_hi) / SR
-        amp = (u ** 0.75) * np.exp(-np.maximum(0.0, u - 0.90) * 18.0)
-        sub = np.sin(ph_sub) * 0.62 + 0.25 * np.tanh(2.2 * np.sin(ph_sub * 2.0))
-        res = 0.35 * np.sin(ph_hi) * (0.6 + 0.4 * np.sin(2 * np.pi * 11.0 * t))
-        crackle = _butter(rng.standard_normal(t.size), (900, 4800), "band") * 0.16 * (u ** 1.4)
-        mono = (sub + res + crackle) * amp
-        return _stereo_pair(mono, spread=0.18, delay_ms=11.0)
+        swell = (u ** 1.25)
+        jc = norm_layer(_load_asset("jump_charge.ogg"))
+        jc_fit = _fit_len(_pitch_shift(jc, max(0.55, jc.shape[0] / float(n))), n)
+        ff = norm_layer(_load_asset("forceField_002.ogg"))
+        ff_st = _fit_len(_pitch_shift(ff, 0.55), n)
+        eng = norm_layer(_load_asset("capital_engine_0.ogg"))[:n]
+        eng_lp = _butter_stereo(eng, 210.0, "low")
+        arc = norm_layer(_load_asset("hull_arc_0.ogg"))
+        arc_rep = np.tile(arc, (int(np.ceil(n / arc.shape[0])), 1))[:n]
+        arc_hp = _butter_stereo(arc_rep, (1200, 7200), "band")
+        # Rising sub-harmonic turbine-free sweep
+        f_sub = 38.0 + 145.0 * (u ** 2.3)
+        ph = 2.0 * np.pi * np.cumsum(f_sub) / float(SR)
+        sub = np.sin(ph) * 0.52 + 0.22 * np.sin(ph * 1.5)
+        out += jc_fit * (0.45 + 0.55 * swell)[:, None] * 0.65
+        out += ff_st * (0.25 + 0.75 * (u ** 1.6))[:, None] * 0.34
+        out += eng_lp * (0.35 + 0.65 * swell)[:, None] * 0.68
+        out += arc_hp * (u ** 2.0)[:, None] * 0.30
+        out += sub[:, None] * (u ** 0.9)[:, None] * 0.55
+        # Hard energy cut right at the end for dramatic vacuum silence
+        out = _soft_limit(out, 1.35)
+        return _fade_edges(out, 0.06, 0.04)
 
     def build_phase_snap():
-        dur = 1.25
-        t = np.linspace(0, dur, int(SR * dur), endpoint=False)
-        # Brief vacuum dip (0.0 - 0.08 s) then brutal phase rip + sub drop
-        gate = np.where(t < 0.06, 0.15, 1.0)
-        tt = np.maximum(0.0, t - 0.06)
-        f_drop = 860.0 * np.exp(-tt * 7.8) + 34.0
-        ph = 2 * np.pi * np.cumsum(f_drop) / SR
-        rip = _butter(rng.standard_normal(t.size), (220, 5600), "band") * np.exp(-tt * 5.2) * 0.55
-        boom = np.sin(2 * np.pi * (95.0 * np.exp(-tt * 3.8) + 28.0) * tt) * np.exp(-tt * 2.8) * 0.85
-        tear = np.tanh(2.0 * np.sin(ph)) * np.exp(-tt * 4.2) * 0.45
-        mono = (rip + boom + tear) * gate * (1.0 - np.exp(-tt * 320.0))
-        return _stereo_pair(mono, spread=0.25, delay_ms=8.0)
+        dur = 1.50
+        n = int(SR * dur)
+        out = np.zeros((n, 2), dtype=np.float32)
+        # 0.00..0.09 s: reversed suction snap
+        ff0 = norm_layer(_load_asset("forceField_000.ogg"))[:int(SR * 0.22)]
+        pull = _fade_edges(ff0[::-1][:int(SR * 0.11)], 0.02, 0.002)
+        _place(out, pull, 0.0, 0.42)
+        # 0.09 s: massive spatial tear impact
+        th = norm_layer(_load_asset("deep_thunder.mp3"))
+        lfe = norm_layer(_load_asset("lowFrequency_explosion_000.ogg"))
+        crunch = norm_layer(_load_asset("explosionCrunch_003.ogg"))
+        arc = norm_layer(_load_asset("hull_arc_1.ogg"))
+        _place(out, _butter_stereo(th[:n], 260.0, "low"), 0.08, 0.92)
+        _place(out, _butter_stereo(lfe[:n], 340.0, "low"), 0.08, 0.78)
+        _place(out, _butter_stereo(_pitch_shift(crunch, 1.15), (320, 6200), "band"), 0.085, 0.55)
+        _place(out, _butter_stereo(_pitch_shift(arc, 0.92), (900, 8200), "band"), 0.085, 0.52)
+        # Tearing sub drop
+        tt = np.maximum(0.0, np.arange(n, dtype=np.float32) / float(SR) - 0.09)
+        on = (np.arange(n) >= int(0.09 * SR)).astype(np.float32)
+        f_drop = 520.0 * np.exp(-tt * 7.2) + 28.0
+        ph = 2.0 * np.pi * np.cumsum(f_drop) / float(SR)
+        tear = np.sin(ph) * np.exp(-tt * 2.5) * on * 0.62
+        out += tear[:, None]
+        out = _dark_reverb(out, decay_s=1.05, mix=0.22, seed=23, lp_hz=2800.0)
+        return _soft_limit(_fade_edges(out, 0.004, 0.25), 1.45)
 
     def build_stack_glitch():
-        dur = 0.92
+        dur = 1.05
         n = int(SR * dur)
-        t = np.linspace(0, dur, n, endpoint=False)
-        mono = np.zeros(n)
-        for idx, (st, d, f0, f1) in enumerate([
-            (0.00, 0.09, 640, 220),
-            (0.11, 0.05, 1320, 940),
-            (0.20, 0.12, 480, 1180),
-            (0.36, 0.06, 1740, 320),
-            (0.46, 0.16, 860, 140),
-            (0.66, 0.08, 1520, 740),
-        ]):
-            i0 = int(st * SR)
-            m = int(d * SR)
-            tl = np.linspace(0, d, m, endpoint=False)
-            fr = np.linspace(f0, f1, m)
-            ph = 2 * np.pi * np.cumsum(fr) / SR
-            tone = 0.55 * np.sign(np.sin(ph)) * 0.35 + 0.55 * np.sin(ph)
-            nz = _butter(rng.standard_normal(m), (1400, 6200), "band") * 0.25
-            env = np.exp(-tl * 18.0) * (1 - np.exp(-tl * 400.0))
-            mono[i0:i0 + m] += (tone + nz) * env * (0.85 if idx % 2 == 0 else 0.65)
-        mono = _butter(mono, 5400, "low")
-        return _stereo_pair(mono, spread=0.35, delay_ms=5.0)
+        out = np.zeros((n, 2), dtype=np.float32)
+        ecm0 = norm_layer(_load_asset("ecm_jam_0.ogg"))
+        ecm1 = norm_layer(_load_asset("ecm_jam_1.ogg"))
+        arc0 = norm_layer(_load_asset("hull_arc_0.ogg"))
+        tick = norm_layer(_load_asset("printer_tick.ogg"))
+        lfe = norm_layer(_load_asset("lowFrequency_explosion_001.ogg"))
+        slices = [
+            (0.00, ecm0, 0.05, 0.11, 1.35, 0.65),
+            (0.13, arc0, 0.02, 0.06, 1.60, 0.55),
+            (0.21, ecm1, 0.10, 0.13, 0.85, 0.72),
+            (0.38, tick, 0.00, 0.06, 0.90, 0.52),
+            (0.45, ecm0, 0.30, 0.14, 1.80, 0.58),
+            (0.62, arc0, 0.12, 0.09, 0.70, 0.60),
+            (0.75, tick, 0.00, 0.07, 0.62, 0.60),
+        ]
+        for dst_t, src, s0, sd, rate, g in slices:
+            i0 = int(s0 * SR)
+            m = min(int(sd * SR), src.shape[0] - i0)
+            if m > 32:
+                seg = _fade_edges(_pitch_shift(src[i0:i0 + m], rate), 0.003, 0.015)
+                _place(out, seg, dst_t, g)
+        # Heavy neural-seal lock-in thump
+        _place(out, _butter_stereo(lfe[:int(SR * 0.55)], 180.0, "low"), 0.02, 0.45)
+        _place(out, _butter_stereo(lfe[:int(SR * 0.45)], 150.0, "low"), 0.62, 0.55)
+        out = _butter_stereo(out, 6800.0, "low")
+        return _soft_limit(_fade_edges(out, 0.002, 0.14), 1.3)
 
     def build_capsule_eject():
-        dur = 0.85
-        t = np.linspace(0, dur, int(SR * dur), endpoint=False)
-        thump = np.sin(2 * np.pi * (165 * np.exp(-t * 14) + 42) * t) * np.exp(-t * 7.5) * 0.88
-        bolt = _butter(rng.standard_normal(t.size), (1100, 4200), "band") * np.exp(-t * 32.0) * 0.65
-        hiss = _butter(rng.standard_normal(t.size), (1800, 6800), "band") * np.exp(-t * 3.8) * (1 - np.exp(-t * 120)) * 0.35
-        mono = thump + bolt + hiss
-        return _stereo_pair(mono, spread=0.14, delay_ms=6.0)
-
-    def build_wraith_implode():
-        dur = 1.65
-        t = np.linspace(0, dur, int(SR * dur), endpoint=False)
-        # Inward suction sweep (0..0.55 s) -> silent core collapse (0.55..1.65 s)
-        suck = np.where(t < 0.55, (t / 0.55) ** 2.0, 0.0)
-        nz_in = _butter(rng.standard_normal(t.size), (160, 2400), "band") * suck * 0.55
-        tt = np.maximum(0.0, t - 0.54)
-        f_col = 720.0 * np.exp(-tt * 5.2) + 32.0
-        ph = 2 * np.pi * np.cumsum(f_col) / SR
-        collapse = np.sin(ph) * np.exp(-tt * 2.6) * (1 - np.exp(-tt * 140)) * 0.82
-        sub = np.sin(2 * np.pi * 46.0 * tt) * np.exp(-tt * 2.2) * 0.55 * (t >= 0.54)
-        shimmer = 0.20 * np.sin(2 * np.pi * 1980.0 * tt) * np.exp(-tt * 4.5) * (t >= 0.54)
-        mono = nz_in + collapse + sub + shimmer
-        return _stereo_pair(mono, spread=0.28, delay_ms=13.0)
-
-    def build_beacon_pulse():
         dur = 1.15
         n = int(SR * dur)
-        t = np.linspace(0, dur, n, endpoint=False)
-        mono = np.zeros(n)
+        out = np.zeros((n, 2), dtype=np.float32)
+        clank = norm_layer(_load_asset("docking_clank.mp3"))
+        metal = norm_layer(_load_asset("impactMetal_001.ogg"))
+        undock = norm_layer(_load_asset("undock_release.ogg"))
+        air = norm_layer(_load_asset("airlock_open.ogg"))
+        lfe = norm_layer(_load_asset("lowFrequency_explosion_001.ogg"))
+        rcs = norm_layer(_load_asset("retro_thrust.ogg"))
+        # Pyrotechnic bolt shear
+        _place(out, _butter_stereo(clank, 3800.0, "low"), 0.0, 0.85)
+        _place(out, _butter_stereo(_pitch_shift(metal, 1.25), (450, 5200), "band"), 0.0, 0.55)
+        _place(out, _butter_stereo(lfe[:int(SR * 0.85)], 200.0, "low"), 0.01, 0.82)
+        # Pneumatic release & cold RCS gas venting
+        _place(out, _fade_edges(undock[:int(SR * 0.85)], 0.006, 0.15), 0.04, 0.56)
+        _place(out, _fade_edges(air[:int(SR * 0.70)], 0.01, 0.18), 0.06, 0.36)
+        _place(out, _fade_edges(_butter_stereo(rcs[:int(SR * 0.90)], (700, 6200), "band"), 0.02, 0.25), 0.10, 0.34)
+        out = _dark_reverb(out, decay_s=0.65, mix=0.18, seed=31, lp_hz=2400.0)
+        return _soft_limit(_fade_edges(out, 0.002, 0.18), 1.35)
+
+    def build_wraith_implode():
+        dur = 2.00
+        n = int(SR * dur)
+        out = np.zeros((n, 2), dtype=np.float32)
+        # 0.00..0.65 s: accelerating inward suction
+        suck_n = int(SR * 0.65)
+        crunch = norm_layer(_load_asset("explosionCrunch_002.ogg"))
+        ff3 = norm_layer(_load_asset("forceField_003.ogg"))
+        in1 = _fit_len(_pitch_shift(crunch, 0.95), suck_n)[::-1]
+        in2 = _fit_len(_pitch_shift(ff3, 0.85), suck_n)[::-1]
+        ramp = (np.linspace(0.0, 1.0, suck_n, dtype=np.float32) ** 1.9)[:, None]
+        suction = (_butter_stereo(in1, (140, 2600), "band") * 0.62 + _butter_stereo(in2, (240, 4200), "band") * 0.52) * ramp
+        _place(out, _fade_edges(suction, 0.04, 0.003), 0.0, 0.85)
+        # 0.65..0.69 s: dead 40 ms vacuum cut, then hollow inward collapse at 0.69 s
+        th = norm_layer(_load_asset("deep_thunder.mp3"))
+        ff4 = norm_layer(_load_asset("forceField_004.ogg"))
+        lfe = norm_layer(_load_asset("lowFrequency_explosion_000.ogg"))
+        col_n = n - int(0.69 * SR)
+        _place(out, _butter_stereo(th[:col_n], 190.0, "low"), 0.69, 0.96)
+        _place(out, _butter_stereo(lfe[:col_n], 240.0, "low"), 0.69, 0.72)
+        _place(out, _butter_stereo(_pitch_shift(ff4, 0.52)[:col_n], (180, 2400), "band"), 0.69, 0.50)
+        tt = np.arange(col_n, dtype=np.float32) / float(SR)
+        sub_drop = np.sin(2.0 * np.pi * (88.0 * np.exp(-tt * 3.2) + 27.0) * tt) * np.exp(-tt * 2.1)
+        out[int(0.69 * SR):] += sub_drop[:, None] * 0.48
+        out = _dark_reverb(out, decay_s=1.25, mix=0.22, seed=47, lp_hz=1800.0)
+        return _soft_limit(_fade_edges(out, 0.02, 0.35), 1.35)
+
+    def build_beacon_pulse():
+        # Keeps exact 0.04 s & 0.38 s double-pulse cadence matching Prologue.beaconActive
+        dur = 1.15
+        n = int(SR * dur)
+        t = np.arange(n, dtype=np.float32) / float(SR)
+        mono = np.zeros(n, dtype=np.float32)
+        sq = norm_layer(_load_asset("radio_squelch.ogg")).mean(axis=1)
         for st in (0.04, 0.38):
             i0 = int(st * SR)
             m = int(0.13 * SR)
-            tl = np.linspace(0, 0.13, m, endpoint=False)
-            env = (1 - np.exp(-tl * 260.0)) * np.exp(-np.maximum(0.0, tl - 0.095) * 90.0)
-            tone = 0.78 * np.sin(2 * np.pi * 1040.0 * tl) + 0.14 * np.sin(2 * np.pi * 2080.0 * tl)
-            mono[i0:i0 + m] += tone * env * 0.72
-        # Subtle warm analog tape floor + faint vital-sign pulse beneath
-        hiss = _butter(rng.standard_normal(n), (500, 3400), "band") * 0.022
-        vital = 0.09 * np.sin(2 * np.pi * 58.0 * t) * (np.exp(-((t - 0.09) ** 2) / 0.002) + 0.7 * np.exp(-((t - 0.25) ** 2) / 0.002))
-        mono = mono + hiss + vital
-        return _stereo_pair(mono, spread=0.06, delay_ms=4.0)
+            tl = np.arange(m, dtype=np.float32) / float(SR)
+            env = (1.0 - np.exp(-tl * 240.0)) * np.exp(-np.maximum(0.0, tl - 0.095) * 85.0)
+            tone = 0.76 * np.sin(2.0 * np.pi * 1040.0 * tl) + 0.14 * np.sin(2.0 * np.pi * 2080.0 * tl)
+            # Subtle analog carrier drift / warmth
+            mono[i0:i0 + m] += tone * env * 0.68
+            ck = min(int(0.014 * SR), sq.shape[0])
+            mono[i0:i0 + ck] += sq[:ck] * 0.09
+        # Warm VHF band hiss + faint deep vital heartbeat double-pulse
+        hiss = _butter(rng.standard_normal(n).astype(np.float32), (420, 3100), "band") * 0.024
+        vital = 0.14 * np.sin(2.0 * np.pi * 54.0 * t) * (
+            np.exp(-((t - 0.08) ** 2) / 0.0022) + 0.72 * np.exp(-((t - 0.25) ** 2) / 0.0024)
+        )
+        mono = _butter(mono + hiss + vital, (42, 4200), "band")
+        out = _stereo_pair(mono, spread=0.05, delay_ms=4.0).astype(np.float32)
+        return _soft_limit(_fade_edges(out, 0.004, 0.08), 1.1)
 
     def build_tug_clamp():
-        dur = 1.32
-        t = np.linspace(0, dur, int(SR * dur), endpoint=False)
-        # Hydraulic groan (0..0.48 s) -> heavy metallic jaw lock (0.48 s)
-        groan_env = np.where(t < 0.48, (1 - np.exp(-t * 18)) * np.exp(-np.maximum(0, t - 0.38) * 28), 0.0)
-        groan = (0.35 * np.sin(2 * np.pi * 88 * t) + 0.22 * np.sin(2 * np.pi * 134 * t)) * groan_env
-        tt = np.maximum(0.0, t - 0.48)
-        on = (t >= 0.48).astype(np.float64)
-        clang = (
-            0.78 * np.sin(2 * np.pi * (122 * np.exp(-tt * 9.5) + 48) * tt) * np.exp(-tt * 5.2)
-            + 0.36 * np.sin(2 * np.pi * 418 * tt) * np.exp(-tt * 14.0)
-            + 0.22 * np.sin(2 * np.pi * 684 * tt) * np.exp(-tt * 19.0)
-            + _butter(rng.standard_normal(t.size), (280, 2600), "band") * np.exp(-tt * 16.0) * 0.45
-        ) * on
-        mono = groan + clang
-        return _stereo_pair(mono, spread=0.18, delay_ms=7.0)
+        dur = 1.60
+        n = int(SR * dur)
+        out = np.zeros((n, 2), dtype=np.float32)
+        crane = norm_layer(_load_asset("shipyard_crane_0.ogg"))
+        creak = norm_layer(_load_asset("hull_creak.ogg"))
+        clank = norm_layer(_load_asset("docking_clank.mp3"))
+        m0 = norm_layer(_load_asset("impactMetal_000.ogg"))
+        m3 = norm_layer(_load_asset("impactMetal_003.ogg"))
+        close = norm_layer(_load_asset("airlock_close.ogg"))
+        lfe = norm_layer(_load_asset("lowFrequency_explosion_001.ogg"))
+        # 0.00..0.58 s: strained hydraulic servo groan approaching clamp
+        _place(out, _fade_edges(_butter_stereo(crane[:int(SR * 0.68)], (90, 2200), "band"), 0.03, 0.12), 0.0, 0.58)
+        _place(out, _fade_edges(_butter_stereo(creak[:int(SR * 0.65)], (75, 1600), "band"), 0.04, 0.14), 0.05, 0.42)
+        # 0.55 s: heavy steel hydraulic clamp slam
+        _place(out, _butter_stereo(clank, 3400.0, "low"), 0.54, 0.96)
+        _place(out, _butter_stereo(m0, (160, 4200), "band"), 0.54, 0.65)
+        _place(out, _butter_stereo(_pitch_shift(m3, 0.78), (120, 3200), "band"), 0.56, 0.58)
+        _place(out, _butter_stereo(lfe[:int(SR * 0.95)], 175.0, "low"), 0.54, 0.85)
+        _place(out, _fade_edges(close[:int(SR * 0.75)], 0.006, 0.18), 0.58, 0.48)
+        out = _dark_reverb(out, decay_s=0.95, mix=0.22, seed=59, lp_hz=2100.0)
+        return _soft_limit(_fade_edges(out, 0.02, 0.25), 1.38)
 
     builders = {
         "prolog_sfx_burst_ping.mp3": build_burst_ping,
@@ -680,14 +995,27 @@ def _write_pcm_mp3(path: Path, raw: bytes, sr: int = 24000) -> float:
     return dur
 
 
-def _call_voxtral_tts(api_key: str, model: str, voice_id: str, text_input: str, expressiveness: float) -> bytes:
-    payload = {
+def _call_voxtral_tts(
+    api_key: str,
+    model: str,
+    text_input: str,
+    expressiveness: float,
+    voice_id: str | None = None,
+    ref_audio_b64: str | None = None,
+) -> bytes:
+    payload: dict = {
         "model": model,
         "input": text_input,
-        "voice_id": voice_id,
         "response_format": "wav",
         "expressiveness": expressiveness,
     }
+    # Never send both voice_id and ref_audio in the same request.
+    if ref_audio_b64:
+        payload["ref_audio"] = ref_audio_b64
+    elif voice_id:
+        payload["voice_id"] = voice_id
+    else:
+        raise ValueError("Voxtral TTS needs either voice_id or ref_audio_b64")
     body = json.dumps(payload).encode("utf-8")
     for attempt in range(6):
         req = urllib.request.Request(
@@ -720,9 +1048,13 @@ def _call_voxtral_tts(api_key: str, model: str, voice_id: str, text_input: str, 
     raise RuntimeError("Mistral Voxtral failed after retries")
 
 
-def _apply_cutoff_burst(wav_bytes: bytes) -> bytes:
+def _process_voice_wav(wav_bytes: bytes, flags: set[str], seed: int = 260118) -> bytes:
+    """Apply optional combat speech compression, subtle cockpit stress bed, and cutoff burst."""
+    if not flags:
+        return wav_bytes
     import io
     import numpy as np
+    from scipy import signal
 
     with wave.open(io.BytesIO(wav_bytes), "rb") as wf:
         nch = wf.getnchannels()
@@ -734,34 +1066,66 @@ def _apply_cutoff_burst(wav_bytes: bytes) -> bytes:
     pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
     if nch > 1:
         pcm = pcm.reshape(-1, nch).mean(axis=1)
-    # Trim trailing silence above -45 dBFS so the break happens mid-breath
-    thresh = 10 ** (-45.0 / 20.0)
-    idx = np.where(np.abs(pcm) > thresh)[0]
-    if len(idx) > 0:
-        end = min(len(pcm), int(idx[-1]) + int(0.015 * sr))
-        pcm = pcm[:end]
-    # Hard 12 ms voice cut + 0.22 s analog radio static burst / carrier drop
-    cut = min(len(pcm), int(0.012 * sr))
-    if cut > 0:
-        pcm[-cut:] *= np.linspace(1.0, 0.25, cut, dtype=np.float32)
-    rng = np.random.default_rng(260118)
-    burst_n = int(0.22 * sr)
-    t = np.arange(burst_n, dtype=np.float32) / float(sr)
-    noise = rng.standard_normal(burst_n).astype(np.float32)
-    # Simple one-pole high/low shaping for harsh VHF static pop
-    shaped = np.empty_like(noise)
-    acc = 0.0
-    for i in range(burst_n):
-        acc = 0.62 * acc + 0.38 * noise[i]
-        shaped[i] = acc
-    burst = shaped * 0.55
-    # Sharp carrier whine dropping off into dead air
-    whine = 0.14 * np.sin(2.0 * np.pi * (1450.0 * t - 2600.0 * t * t))
-    tail_env = np.clip(1.0 - (t / 0.22) ** 3.2, 0.0, 1.0)
-    tail_env[-int(0.03 * sr):] *= np.linspace(1.0, 0.0, int(0.03 * sr), dtype=np.float32)
-    burst = np.clip((burst + whine) * tail_env, -0.95, 0.95)
-    out = np.concatenate([pcm, burst])
-    out_i16 = np.clip(out * 32767.0, -32768, 32767).astype(np.int16)
+
+    if "battle" in flags:
+        # Gentle dynamic range boost so urgent shouts punch clearly above battle SFX/music
+        rms = float(np.sqrt(np.mean(pcm * pcm) + 1e-8))
+        target_rms = 0.22
+        gain = min(3.2, max(0.7, target_rms / rms))
+        pcm = np.tanh(pcm * gain * 1.18) / np.tanh(1.18)
+        # Mild presence lift (1.2-3.8 kHz) for radio intelligibility
+        nyq = sr * 0.5
+        sos = signal.butter(2, [min(0.9, 1200.0 / nyq), min(0.95, 3800.0 / nyq)], btype="band", output="sos")
+        pcm = pcm + 0.16 * signal.sosfilt(sos, pcm).astype(np.float32)
+
+    if "alarm" in flags:
+        # Subtle (-24 dB) muffled cockpit/bridge rumble & distant klaxon bed
+        n = pcm.shape[0]
+        t = np.arange(n, dtype=np.float32) / float(sr)
+        nyq = sr * 0.5
+        rng = np.random.default_rng(seed)
+        rumble = rng.standard_normal(n).astype(np.float32)
+        sos_lp = signal.butter(3, min(0.9, 260.0 / nyq), btype="low", output="sos")
+        rumble = signal.sosfilt(sos_lp, rumble).astype(np.float32)
+        rumble /= (float(np.max(np.abs(rumble))) + 1e-6)
+        # Distant twin-tone bridge caution chime (soft pulse every 0.72 s)
+        mod = ((t % 0.72) < 0.26).astype(np.float32)
+        sos_k = signal.butter(2, min(0.9, 1400.0 / nyq), btype="low", output="sos")
+        klaxon = np.sin(2.0 * np.pi * (510.0 + 70.0 * np.sin(2.0 * np.pi * 6.5 * t)) * t) * mod
+        klaxon = signal.sosfilt(sos_k, klaxon).astype(np.float32)
+        bed = rumble * 0.042 + klaxon * 0.018
+        pcm = pcm + bed
+
+    if "cutoff" in flags:
+        # Trim trailing silence above -44 dBFS so the break happens mid-breath
+        thresh = 10 ** (-44.0 / 20.0)
+        idx = np.where(np.abs(pcm) > thresh)[0]
+        if len(idx) > 0:
+            end = min(len(pcm), int(idx[-1]) + int(0.015 * sr))
+            pcm = pcm[:end]
+        cut = min(len(pcm), int(0.012 * sr))
+        if cut > 0:
+            pcm[-cut:] *= np.linspace(1.0, 0.22, cut, dtype=np.float32)
+        rng = np.random.default_rng(seed)
+        burst_n = int(0.24 * sr)
+        t = np.arange(burst_n, dtype=np.float32) / float(sr)
+        noise = rng.standard_normal(burst_n).astype(np.float32)
+        shaped = np.empty_like(noise)
+        acc = 0.0
+        for i in range(burst_n):
+            acc = 0.60 * acc + 0.40 * noise[i]
+            shaped[i] = acc
+        burst = shaped * 0.58
+        whine = 0.16 * np.sin(2.0 * np.pi * (1480.0 * t - 2650.0 * t * t))
+        tail_env = np.clip(1.0 - (t / 0.24) ** 3.0, 0.0, 1.0)
+        tail_env[-int(0.03 * sr):] *= np.linspace(1.0, 0.0, int(0.03 * sr), dtype=np.float32)
+        burst = np.clip((burst + whine) * tail_env, -0.95, 0.95)
+        pcm = np.concatenate([pcm, burst])
+
+    peak = float(np.max(np.abs(pcm))) if pcm.size else 1.0
+    if peak > 0.94:
+        pcm = pcm * (0.94 / peak)
+    out_i16 = np.clip(pcm * 32767.0, -32768, 32767).astype(np.int16)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wf:
         wf.setnchannels(1)
@@ -772,24 +1136,38 @@ def _apply_cutoff_burst(wav_bytes: bytes) -> bytes:
 
 
 def run_voxtral(args: argparse.Namespace, api_key: str) -> None:
-    selected = [c for c in VOXTRAL_CLAIRE_CLIPS if not args.only or any(c[0].startswith(p) for p in args.only)]
-    print(f"\n=== [VOXTRAL] {args.voxtral_model} / {args.voxtral_voice} ({len(selected)} Claire clips) ===")
+    selected = [c for c in VOXTRAL_CLIPS if not args.only or any(c[0].startswith(p) for p in args.only)]
+    print(f"\n=== [VOXTRAL] {args.voxtral_model} ({len(selected)} prologue clips) ===")
     if args.dry_run:
-        for stem, text_input, expr, cutoff in selected:
-            print(f"  {stem:34s} expr={expr:.1f} cutoff={cutoff}  {text_input[:68]}")
+        for stem, vspec, text_input, expr, flags in selected:
+            vlabel = vspec[1] if vspec[0] == "preset" else f"ref:{vspec[1]}"
+            print(f"  {stem:34s} {vlabel:24s} expr={expr:.1f} flags={flags or '-':14s} {text_input[:48]}")
         return
-    for idx, (stem, text_input, expr, cutoff) in enumerate(selected, 1):
+
+    # Pre-cache ALL ref_audio slices in RAM before overwriting any prolog_*.mp3!
+    ref_cache: dict[tuple, str] = {}
+    for _stem, vspec, _text_input, _expr, _flags in selected:
+        if vspec[0] == "ref" and vspec not in ref_cache:
+            _, fname, start_s, dur_s = vspec
+            ref_cache[vspec] = _load_ref_wav_b64(fname, start_s, dur_s)
+            print(f"  cached ref_audio: {fname} ({start_s}s..{start_s + dur_s}s)", flush=True)
+
+    for idx, (stem, vspec, text_input, expr, flag_str) in enumerate(selected, 1):
         out = SFX_DIR / f"{stem}.mp3"
         if out.exists() and not args.force:
             print(f"  [{idx:02d}/{len(selected):02d}] SKIP {out.name} (use --force to overwrite)", flush=True)
             continue
-        raw = _call_voxtral_tts(api_key, args.voxtral_model, args.voxtral_voice, text_input, expr)
-        if cutoff:
-            raw = _apply_cutoff_burst(raw)
+        if vspec[0] == "preset":
+            raw = _call_voxtral_tts(api_key, args.voxtral_model, text_input, expr, voice_id=vspec[1])
+            vlabel = vspec[1]
+        else:
+            raw = _call_voxtral_tts(api_key, args.voxtral_model, text_input, expr, ref_audio_b64=ref_cache[vspec])
+            vlabel = f"ref:{vspec[1][:18]}"
+        flags = {f.strip() for f in flag_str.split(",") if f.strip()}
+        raw = _process_voice_wav(raw, flags, seed=260100 + idx)
         dur = _write_pcm_mp3(out, raw)
         kb = out.stat().st_size / 1024.0
-        tag = " +cutoff" if cutoff else ""
-        print(f"  [{idx:02d}/{len(selected):02d}] OK   {out.name:36s} expr={expr:.1f}{tag:8s} {dur:5.2f}s  {kb:6.1f} KB", flush=True)
+        print(f"  [{idx:02d}/{len(selected):02d}] OK   {out.name:36s} {vlabel:22s} expr={expr:.1f} {dur:5.2f}s {kb:5.1f} KB", flush=True)
         if args.pace > 0 and idx < len(selected):
             time.sleep(args.pace)
 

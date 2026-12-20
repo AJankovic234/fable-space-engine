@@ -127,6 +127,7 @@ type private Scene =
       mutable Fleet: HangarFleet
       mutable SovereignWarningArmed: bool
       mutable Prologue: PrologueState option
+      Training: Duel.State option
       PrologueBatches: Lazy<Prologue.Batches>
       CustomsBatches: Lazy<BlockadeModels>
       Contact: DockContact
@@ -365,8 +366,9 @@ let private createScene () : Scene =
     // Batches
     let hullBatches =
         PlayerMeshes.models
-        |> Array.map (fun geometry -> lazy (
-            let batch = Renderer.createBatch renderer (Renderer.createMesh renderer (geometry ())) 1 Opaque
+        |> Array.mapi (fun index geometry -> lazy (
+            let capacity = if index = 2 then 2 else 1 // Spieler und Wingman können beide Sperber fliegen.
+            let batch = Renderer.createBatch renderer (Renderer.createMesh renderer (geometry ())) capacity Opaque
             batch.Shininess <- 70.0
             batch.Specular <- 0.6
             batch))
@@ -407,7 +409,8 @@ let private createScene () : Scene =
     // Kampfeffekte: je Bolt Saum und Kern; der Glow-Batch traegt Partikel, je Bolt
     // Lichthof und Muendungsstern (2 Scheiben) sowie die Lichthoefe der Mineralien.
     let energyMesh = Renderer.createMesh renderer (ProceduralMeshes.energyBolt ())
-    let laserBatch = Renderer.createBatch renderer energyMesh (world.Lasers.Capacity * 2) Additive
+    // Bis zu drei Pakete mit Kern je Bolt (CombatVfx.LookPackets), auch für die 220 Prolog-Bolzen.
+    let laserBatch = Renderer.createBatch renderer energyMesh (world.Lasers.Capacity * 6) Additive
     let beamBatch = Renderer.createBatch renderer (Renderer.createMesh renderer (ProceduralMeshes.beamColumn ())) ((MaxEnemies + 1) * 3) Additive
     let glowBatch = Renderer.createBatch renderer particleMesh (world.Particles.Capacity + world.Lasers.Capacity * 3 + Salvage.Capacity + (MaxEnemies + 1) * 4) Additive
     let streakBatch = Renderer.createBatch renderer energyMesh world.Particles.Capacity Additive
@@ -438,6 +441,7 @@ let private createScene () : Scene =
           Fleet = ShipCatalog.create ()
           SovereignWarningArmed = false
           Prologue = None
+          Training = None
           PrologueBatches = lazy (Prologue.createBatches renderer)
           CustomsBatches = lazy (
             let batch model count = Renderer.createBatch renderer (Renderer.createMesh renderer (model ())) count Opaque
@@ -601,7 +605,11 @@ let private setState (scene: Scene) (state: GameState) =
     scene.StateTime <- 0.0
     if state = Paused || state = Menu || state = GameOver || state = PlayingPrologue then Sound.clearRadio scene.Sound
     if state <> Playing then clearArchiveScan scene
-    if state <> PlayingPrologue then Prologue.hideUi ()
+    if state <> PlayingPrologue then
+        Prologue.hideUi ()
+        // Der Prolog dimmt Himmel und Himmelskörper für seine Filmszenen; das Spiel sieht sie voll.
+        scene.Sky.Gain <- 1.0
+        scene.Sky.BodyGain <- 1.0
     let menu = document.getElementById "flight-menu"
     if state = Menu then menu.removeAttribute "hidden" else menu.setAttribute ("hidden", "")
 
@@ -619,7 +627,7 @@ let private storage =
 let private readSlot slot = SaveStore.read storage slot GameSave.isValid
 
 let private canSave (scene: Scene) =
-    scene.State <> Menu && scene.State <> GameOver && scene.State <> PlayingPrologue && scene.World.Player.Alive
+    scene.Training.IsNone && scene.State <> Menu && scene.State <> GameOver && scene.State <> PlayingPrologue && scene.World.Player.Alive
 
 let private saveNotice (scene: Scene) failed text =
     scene.Hud.SaveFailed <- failed
@@ -1820,10 +1828,10 @@ let private BoostRecovery = 6.0
 /// Uebertraegt die Eingabe in die Steuerbefehle des Spielerschiffs.
 let private applyPlayerInput (scene: Scene) (input: InputState) (ship: Ship) (dt: float) =
     let c = ship.Controls
-    let gain = Camera.steeringGain scene.Camera
-    c.Pitch <- Input.pitch input * gain
-    c.Yaw <- Input.yaw input * gain
-    c.Roll <- Input.roll input
+    let struct (pitch, yaw, roll) = Input.flightAxes input (Camera.steeringGain scene.Camera) dt
+    c.Pitch <- pitch
+    c.Yaw <- yaw
+    c.Roll <- roll
     c.Throttle <- Flight.adjustThrottle c.Throttle (Input.throttleChange input) dt
     c.Brake <- Input.isDown input GameAction.Brake
 
@@ -1849,7 +1857,6 @@ let private applyPlayerInput (scene: Scene) (input: InputState) (ship: Ship) (dt
 
     c.Boost <- boosting
     c.Fire <- Input.fire input
-    Input.centerStick input dt
 
 /// Wertet die Ereignisse der Simulation aus: Punkte, Treffer-Feedback, Sound, Spielende.
 let private processEvents (scene: Scene) =
@@ -1895,6 +1902,9 @@ let private processEvents (scene: Scene) =
             else clearScreen scene
             Hud.showSchool scene.School.Step
             scene.SaveDirty <- true
+        | ShipDestroyed(victim, position, _) when scene.Training.IsSome ->
+            Sound.explosionAt scene.Sound 1.5 position
+            if victim = Team.Enemy then Hud.confirmKill scene.Hud
         | ShipDestroyed(victim, position, slot) ->
             let distance = Vec3.distance position player.Position
 
@@ -1951,9 +1961,9 @@ let private processEvents (scene: Scene) =
 
                     Hud.confirmKill scene.Hud
 
-                // Nahe Explosionen ruetteln an der Kamera
-                if distance < 120.0 then
-                    scene.Shake <- scene.Shake + 0.9 * (1.0 - distance / 120.0)
+                // Nahe Explosionen ruetteln an der Kamera, grosse Schiffe staerker und weiter
+                let radius = if slot >= 0 && slot < scene.World.Enemies.Length then scene.World.Enemies.[slot].Radius else 4.0
+                scene.Shake <- scene.Shake + CombatVfx.shake radius distance
             elif playing then
                 scene.DeathTimer <- DeathDelay
                 scene.Shake <- scene.Shake + 1.5
@@ -1975,16 +1985,16 @@ let private processEvents (scene: Scene) =
                 Hud.damage scene.Hud damage
                 // Jeder Treffer ist spuerbar, Schildtreffer etwas weicher als Huellentreffer.
                 scene.Shake <- scene.Shake + (if shieldAbsorbed then 0.25 + damage * 0.03 else 0.4 + damage * 0.045)
-            else
-                Hud.confirmHit scene.Hud shieldAbsorbed
+            elif victim = Team.Enemy then Hud.confirmHit scene.Hud shieldAbsorbed
         | PlayerHitFrom direction ->
             if playing then Hud.damageFrom scene.Hud direction
+        | EnemyShieldLost _ -> () // Vom Jägertraining schon im Physikschritt verarbeitet.
         | LaserFired(team, position, slot) ->
             if playing then
                 if slot >= 0 && scene.Brains.[slot].Role = EnemyRole.Commander then Sound.macroCannonAt scene.Sound position
                 else
                     let role = if slot >= 0 then int scene.Brains.[slot].Role else -1
-                    Sound.laserAt scene.Sound (team = Team.Player) position (player.Overdrive > 0.0) scene.Upgrades.[0] scene.Fleet.Kit role
+                    Sound.laserAt scene.Sound (team <> Team.Enemy) position (player.Overdrive > 0.0) scene.Upgrades.[0] scene.Fleet.Kit role
         | TurretFired position ->
             if playing then Sound.turretFireAt scene.Sound position
         | CapitalGunFired position ->
@@ -1993,6 +2003,12 @@ let private processEvents (scene: Scene) =
             if playing then Sound.capitalHit scene.Sound position (part < 0) destroyed
         | CollisionImpact(position, intensity, isPlayer) ->
             if playing then Sound.collisionImpact scene.Sound position intensity isPlayer
+        | BlastWave(position, size, tier) ->
+            // Hauptexplosion nach dem Aufbrechen: der zweite, schwerere Schlag. Korvette und
+            // Kreuzer bringen ihre Stufen schon im Ton der Grossexplosion mit.
+            if playing then
+                if tier = CombatVfx.TierHeavy then Sound.explosionAt scene.Sound 1.8 position
+                scene.Shake <- scene.Shake + 1.25 * CombatVfx.shake size (Vec3.distance position player.Position)
 
     events.Clear()
 
@@ -2322,7 +2338,7 @@ let private startPrologue (scene: Scene) =
     scene.Prologue <- Some p
     setState scene States.prologue
     Prologue.updateCamera p scene.Camera 0.016
-    Prologue.syncUi p
+    Prologue.syncUi p scene.Input
 
 let private finishPrologue (scene: Scene) =
     scene.Prologue <- None
@@ -2467,6 +2483,7 @@ let private pushLasers (scene: Scene) (backstep: float) =
     let overdrive = scene.World.Player.Overdrive > 0.0
     let focus = scene.Fleet.Kit = 2 && scene.Sortie.Role <> CapitalFlight.Bomber
     let glow = scene.GlowBatch
+    let pirates = pirateEncounter scene
     InstanceBatch.clear scene.LaserBatch
 
     for i in 0 .. pool.Count - 1 do
@@ -2474,7 +2491,9 @@ let private pushLasers (scene: Scene) (backstep: float) =
         let owner = int pool.Owner.[i]
         let slot = owner - CombatVfx.OwnerEnemySlot
         let role = if slot >= 0 && slot < scene.Brains.Length then int scene.Brains.[slot].Role else 0
-        let style = CombatVfx.boltStyles.[CombatVfx.boltStyleId owner (int pool.Team.[i] = int Team.Player) overdrive focus role]
+        let team = int pool.Team.[i]
+        let style = CombatVfx.boltStyles.[CombatVfx.boltStyleId owner (team <> int Team.Enemy) overdrive focus role]
+        let look = CombatVfx.boltLook (team = int Team.Wingman) (team = int Team.Enemy) pirates
         let vx = float d.[o + 3]
         let vy = float d.[o + 4]
         let vz = float d.[o + 5]
@@ -2488,18 +2507,22 @@ let private pushLasers (scene: Scene) (backstep: float) =
         let thickness = style.Thickness
         let length = style.Length
 
-        InstanceBatch.pushTRS scene.LaserBatch x y z qx qy qz qw thickness thickness length style.R style.G style.B 1.0
-        InstanceBatch.pushTRS scene.LaserBatch x y z qx qy qz qw (thickness * 0.42) (thickness * 0.42) (length * 0.86) style.CoreR style.CoreG style.CoreB 1.0
+        // Form und Verhalten nach Fraktion (CombatVfx.Look*); `lit` skaliert Lichthof und Muendungsstern.
+        let lit =
+            BoltVisuals.push scene.LaserBatch look (float i * 0.618) scene.Time x y z qx qy qz qw length thickness
+                style.R style.G style.B style.CoreR style.CoreG style.CoreB
 
         // Lichthof am Kopf des Bolts
         let head = length * 0.32 / System.Math.Max(1.0, sqrt (vx * vx + vy * vy + vz * vz))
         let halo = style.Halo
-        InstanceBatch.pushTRS glow (x + vx * head) (y + vy * head) (z + vz * head) cx cy cz cw halo halo halo (style.R * 0.75) (style.G * 0.75) (style.B * 0.75) 1.0
+        let hk = 0.75 * lit
+        if lit > 0.0 then
+            InstanceBatch.pushTRS glow (x + vx * head) (y + vy * head) (z + vz * head) cx cy cz cw halo halo halo (style.R * hk) (style.G * hk) (style.B * hk) 1.0
 
         // Muendungsstern: steht kurz am Abschussort, waehrend der Bolt davonzieht
         let age = Combat.LaserLife - float d.[o + 10] + backstep
 
-        if age < CombatVfx.MuzzleTime then
+        if lit > 0.0 && age < CombatVfx.MuzzleTime then
             let k = 1.0 - System.Math.Max(0.0, age) / CombatVfx.MuzzleTime
             let back = age + length * 0.5 / Combat.LaserSpeed
             let mx = x - vx * back
@@ -2803,13 +2826,19 @@ let private pushEngineHalo (scene: Scene) (position: Vec3) (rotation: Quat) (noz
     InstanceBatch.pushTRS scene.EngineHaloBatch p.X p.Y p.Z q.X q.Y q.Z q.W size size size r g b 1.0
 
 /// Schreibt Spielerschiff, Gegner, Energieschilde, Abgasflammen und Triebwerkslichter.
+let private playerBatch (scene: Scene) =
+    match scene.Training with
+    | Some duel when duel.Hull = -1 -> scene.PrologueBatches.Value.Wraith
+    | _ -> scene.HullBatches.[scene.Fleet.Active].Value
+
 let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Quat) (alpha: float) =
     let world = scene.World
     let lights = scene.Renderer.Lights
     let player = world.Player
     // Leichtes Flackern aller Flammen
     let flicker = 0.92 + 0.08 * sin (scene.Time * 71.0)
-    let hullBatch = scene.HullBatches.[scene.Fleet.Active].Value
+    let hullBatch = playerBatch scene
+    let wraith = match scene.Training with Some duel -> duel.Hull = -1 | None -> false
     InstanceBatch.clear hullBatch
     OutfitVisuals.clear scene.Outfit
     for batch in scene.DeckCargoBatches do InstanceBatch.clear batch
@@ -2828,7 +2857,7 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
             if scene.Sortie.Role <> CapitalFlight.Bomber then
                 let tint = 1.0 + flash * 0.5
                 InstanceBatch.push hullBatch playerPosition playerRotation Vec3.one tint tint tint (flash * 0.25)
-                OutfitVisuals.push scene.Outfit scene.Fleet scene.Upgrades playerPosition playerRotation flash
+                if not wraith then OutfitVisuals.push scene.Outfit scene.Fleet scene.Upgrades playerPosition playerRotation flash
                 if scene.Trading && scene.Fleet.Active = 0 then
                     DeckCargo.iter scene.Cargo (fun bay commodity ->
                         let p = playerPosition + Quat.rotateVec3 playerRotation bay
@@ -2853,6 +2882,7 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
                 let shieldScale =
                     match scene.Fleet.Active with
                     | 1 -> Vec3(3.25, 1.35, 3.65)
+                    | 2 when wraith -> player.ObbHalf * 1.16
                     | 2 -> Vec3(2.45, 0.92, 2.75)
                     | 3 -> Vec3(2.95, 1.05, 3.10)
                     | ShipCatalog.Daa when player.IsDaaFrigate -> Vec3(8.9, 4.55, 16.4)
@@ -2895,7 +2925,8 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
         let haloR, haloG, haloB = if courier then 0.68 * glow, 0.32 * glow, 0.08 * glow else 0.06 * glow, 0.26 * glow, 0.6 * glow
         // Pro Triebwerk ein breiter Mantel und ein schmaler heisser Kern
         let outerR, outerG, outerB = if courier then 1.0 * glow, 0.48 * glow, 0.1 * glow else 0.10 * glow, 0.36 * glow, 0.95 * glow
-        for nozzle, radius in hull.Engines do
+        let engines = if wraith then StealthWingMeshes.wraithDrives else hull.Engines
+        for nozzle, radius in engines do
             let size = radius / 0.34
             let plume = length * sqrt size
             pushEngineHalo scene playerPosition playerRotation nozzle (haloSize * size) haloR haloG haloB
@@ -2903,12 +2934,12 @@ let private pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qua
             pushFlame scene playerPosition playerRotation nozzle (plume * 0.6) (radius * 0.5) (0.75 * glow) (0.9 * glow) glow
 
         // Triebwerkslicht: beleuchtet Heck und nahe Asteroiden
-        let engine = playerPosition + Quat.rotateVec3 playerRotation (Vec3(0.0, 0.1, (fst hull.Engines.[0]).Z + 0.6))
+        let engine = playerPosition + Quat.rotateVec3 playerRotation (Vec3(0.0, 0.1, (fst engines.[0]).Z + 0.6))
         let lightR, lightG, lightB = if courier then 1.0, 0.56, 0.18 else 0.35, 0.65, 1.0
         Lights.addPoint lights engine.X engine.Y engine.Z 16.0 lightR lightG lightB (0.3 + 0.9 * thrust + 2.4 * player.Boost)
 
         // Positionslichter, nachglühende Düsen und Bremsdüsen des sichtbaren Rumpfs.
-        if scene.Camera.Mode = Chase then
+        if scene.Camera.Mode = Chase && not wraith then
             let braking = if player.Controls.Brake then min 1.0 (Vec3.length player.Velocity / 25.0) else 0.0
             ShipLife.push scene.EngineHaloBatch scene.ExhaustBatch scene.Camera.Rotation scene.Time hull playerPosition playerRotation (thrust + player.Boost) braking
             EngineTrails.player scene.Trails scene.GpuParticles player hull playerPosition playerRotation courier
@@ -3695,6 +3726,7 @@ let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: floa
             scene.Camera
             scene.Sky
             scene.Hud
+            scene.Input
             scene.PrologueBatches.Value
             scene.AsteroidBatches.[0].Value
             scene.ExhaustBatch
@@ -3712,9 +3744,302 @@ let private render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: floa
 //  Schleife
 // -------------------------------------------------------------------------------------
 
+// Das Training teilt die GPU-Ressourcen, aber weder Welt noch Rundenzustand mit der Kampagne.
+// Die Menüszene bleibt unverändert. Damit laufen auch Autosave und Missionsdirektor nicht mit.
+let mutable private duelSession: Scene option = None
+
+let private resizeHud (hud: Hud) =
+    let ratio = min 2.0 (max 1.0 window.devicePixelRatio)
+    Hud.resize hud (max 1 (int (hud.Canvas.clientWidth * ratio))) (max 1 (int (hud.Canvas.clientHeight * ratio))) ratio
+
+let private duelScreen (view: Scene) =
+    let s = view.Training.Value
+    let ui = s.Phase = Duel.Briefing || s.Phase = Duel.Paused || s.Phase = Duel.Debrief
+    let input = view.Input
+    if ui <> input.UiMode then
+        Input.reset input
+        input.UiMode <- ui
+        if ui then document.exitPointerLock()
+        else
+            (document.activeElement :?> HTMLElement).blur()
+            input.FocusLost <- false
+    DuelUi.show s
+
+let private newDuel (menu: Scene) start =
+    let s = DuelUi.selection ()
+    let fleet = ShipCatalog.create ()
+    fleet.Active <- if s.Hull = -1 then 2 else s.Hull
+    let view =
+        { menu with Training = Some s; World = s.World; Brains = s.Brains; Missiles = s.Weapons.Rack
+                    Hud = Hud.create menu.Hud.Canvas; Camera = Camera.create (); Fleet = fleet
+                    State = Playing; School = FlightSchool.create (); Sortie = CapitalFlight.create ()
+                    Trading = false; Wave = 1; Cargo = TradeSystem.createCargo 0
+                    Research = Research.create (); Upgrades = Array.zeroCreate 3; Pickups = Salvage.create ()
+                    Trails = EngineTrails.create s.World.Enemies.Length 0; CombatLights = CombatLights.create ()
+                    Shake = 0.0; LookBack = false; Time = 0.0; LastTimestamp = -1.0; Accumulator = 0.0 }
+    view.Camera.Zoom <- menu.Camera.Zoom
+    if s.Hull = -1 then
+        view.Camera.ChaseOffset <- Vec3(0.0,5.4,21.0)
+        view.Camera.CockpitOffset <- Vec3(0.0,1.05,-3.35)
+    else Camera.framePlayer view.Camera s.World.Player
+    resizeHud view.Hud
+    GpuParticles.clear view.GpuParticles
+    Input.reset menu.Input
+    menu.Input.LookX <- 0.0
+    menu.Input.LookY <- 0.0
+    duelSession <- Some view
+    (document.getElementById "flight-menu").hidden <- true
+    if start then Duel.start s
+    Camera.snap view.Camera s.World.Player.Position s.World.Player.Rotation
+    duelScreen view
+
+let private duelCommand (menu: Scene) command =
+    match command, duelSession with
+    | DuelUi.Choose, _ when menu.State = Menu ->
+        Sound.unlock menu.Sound
+        newDuel menu false
+    | DuelUi.Exit, Some _ ->
+        duelSession <- None
+        (document.getElementById "duel").hidden <- true
+        document.exitPointerLock()
+        Input.reset menu.Input
+        menu.Input.UiMode <- true
+        menu.Input.LookX <- 0.0
+        menu.Input.LookY <- 0.0
+        menu.LastTimestamp <- -1.0
+        GpuParticles.clear menu.GpuParticles
+        resizeHud menu.Hud
+        Hud.clear menu.Hud
+        Sound.setMusicCombat menu.Sound false
+        Sound.updateEngine menu.Sound false 0.0 0.0
+        setState menu Menu
+        (document.getElementById "menu-duel").focus()
+    | DuelUi.Restart, Some _ -> newDuel menu true
+    | DuelUi.Next, Some view ->
+        let s = view.Training.Value
+        match s.Exercise with
+        | Some ex when s.Phase = Duel.Debrief ->
+            DuelUi.advance ex.Lesson
+            newDuel menu true
+        | _ -> ()
+    | DuelUi.Launch, Some view ->
+        let s = view.Training.Value
+        Duel.start s
+        Camera.snap view.Camera s.World.Player.Position s.World.Player.Rotation
+        view.LastTimestamp <- -1.0
+        view.Accumulator <- 0.0
+        GpuParticles.clear view.GpuParticles
+        duelScreen view
+    | DuelUi.Continue, Some view ->
+        Duel.resume view.Training.Value
+        view.LastTimestamp <- -1.0
+        duelScreen view
+    | _ -> ()
+
+let private pushWingman (view: Scene) (wing: Wingman.State) alpha =
+    let batch = view.HullBatches.[2].Value
+    let shared = obj.ReferenceEquals(batch, playerBatch view)
+    if not shared then InstanceBatch.clear batch
+    let mate = wing.Ship
+    if mate.Alive && (view.World.Player.Alive || view.Camera.Mode = Chase) then
+        let p = Vec3.lerp mate.PrevPosition mate.Position alpha
+        let q = Quat.slerp mate.PrevRotation mate.Rotation alpha
+        let flash = mate.HitFlash
+        InstanceBatch.push batch p q Vec3.one (0.6+flash) (1.3+flash) (1.08+flash) (flash*0.35)
+        for nozzle, radius in PlayerMeshes.hulls.[2].Engines do
+            pushEngineHalo view p q nozzle (2.4*radius) 0.1 1.15 0.65
+            pushFlame view p q nozzle (0.5+1.6*mate.Controls.Throttle+3.4*mate.Boost) radius 0.1 1.3 0.8
+        if mate.ShieldFlash > 0.01 then
+            let f = mate.ShieldFlash
+            InstanceBatch.push view.ShieldBatch (p+Quat.rotateVec3 q mate.ObbCenter) q (mate.ObbHalf*1.2) (0.2*f) (1.4*f) (0.9*f) 1.0
+    if shared then None else Some batch
+
+let private pushDuelMissiles (view: Scene) (weapons: DuelWeapons.State) alpha =
+    let batch = view.MissileBatch
+    InstanceBatch.clear batch
+    let push (m: HomingMissile) hostile =
+        if m.Alive then
+            let pos = Vec3.lerp m.PrevPosition m.Position alpha
+            let scale = Vec3(0.55,0.55,0.55)
+            if hostile then InstanceBatch.push batch pos m.Rotation scale 1.4 0.53 0.18 0.4
+            else InstanceBatch.push batch pos m.Rotation scale 0.72 1.12 1.38 0.35
+    for m in weapons.Rack.Missiles do push m false
+    for l in weapons.Launchers do
+        push l.Shot.Body true
+        if l.Shot.Body.Alive && l.Shot.Diverted then
+            InstanceBatch.push view.GlowBatch l.Shot.Decoy view.Camera.Rotation (Vec3(5.5,5.5,5.5)) 1.6 1.1 0.38 1.0
+
+let private renderDuel (view: Scene) alpha =
+    let s = view.Training.Value
+    let renderer, camera, hud = view.Renderer, view.Camera, view.Hud
+    let player = Duel.activePilot s
+    let preview = s.Phase = Duel.Briefing
+    if Renderer.resize renderer then resizeHud hud
+    let position = Vec3.lerp player.PrevPosition player.Position alpha
+    let rotation =
+        if preview then
+            let azimuth = 2.5 + 0.32 * sin (view.Time * 0.35)
+            let compact = hud.Width <= 820.0
+            let offset = if compact then Vec3(0.0,-0.28,1.0) else Vec3(-0.19 * Renderer.aspect renderer,0.0,1.0)
+            let distance = (if compact then 6.8 else 3.0) * max 2.5 player.Radius
+            camera.Fov <- 0.82
+            camera.Position <- position + offset * distance
+            camera.Rotation <- Quat.identity
+            Quat.fromAxisAngle Vec3.unitX 0.38 * Quat.fromAxisAngle Vec3.unitY azimuth
+        else
+            Quat.slerp player.PrevRotation player.Rotation alpha
+    let backstep = (1.0 - alpha) * PhysicsStep
+    Camera.updateMatrices camera (Renderer.aspect renderer)
+    Lights.clearPoints renderer.Lights
+    GpuParticles.setClock view.GpuParticles s.World.Time
+    EngineTrails.frame view.Trails view.GpuParticles
+    if preview then
+        let r = player.Radius
+        Lights.addPoint renderer.Lights position.X (position.Y + r) (position.Z + r) (r * 4.0) 0.65 0.87 1.0 2.4
+        Lights.addPoint renderer.Lights (position.X - r) (position.Y + r) (position.Z - r) (r * 4.0) 1.0 0.6 0.28 2.0
+    else
+        pushFlashLights view
+        CombatLights.push view.CombatLights renderer.Lights s.World.Time
+        CombatLights.bolts renderer.Lights s.World s.Brains false false backstep
+    pushShips view position rotation alpha
+    let wingBatch = if preview then None else s.Wing |> Option.bind (fun wing -> pushWingman view wing alpha)
+    if preview then
+        for batch in view.EnemyBatches do InstanceBatch.clear batch
+    pushParticles view backstep
+    pushLasers view backstep
+    pushDuelMissiles view s.Weapons alpha
+    if not preview then pushDust view
+    renderer.VeilDensity <- 0.0
+    let struct (near, far) = Universe.haze -1
+    renderer.HazeNear <- near
+    renderer.HazeFar <- far
+    Renderer.beginFrame renderer camera.View camera.Projection camera.Position
+    let hull = playerBatch view
+    Renderer.beginShadows renderer position Layout.ShadowRadius
+    Renderer.drawShadow renderer hull
+    wingBatch |> Option.iter (Renderer.drawShadow renderer)
+    for batch in view.EnemyBatches do Renderer.drawShadow renderer batch
+    Renderer.endShadows renderer
+    SkyBackdrop.draw renderer view.Sky camera 0
+    Renderer.draw renderer hull
+    wingBatch |> Option.iter (Renderer.draw renderer)
+    for batch in view.Outfit.Visible do Renderer.draw renderer batch
+    if not preview then
+        for batch in view.EnemyBatches do Renderer.draw renderer batch
+        Renderer.draw renderer view.DebrisBatch
+        Renderer.draw renderer view.DustBatch
+        Renderer.draw renderer view.ShieldBatch
+        Renderer.draw renderer view.LaserBatch
+        Renderer.draw renderer view.MissileBatch
+        Renderer.draw renderer view.VfxRingBatch
+        Renderer.draw renderer view.VfxStreakBatch
+        Renderer.draw renderer view.GlowBatch
+    Renderer.draw renderer view.ExhaustBatch
+    Renderer.draw renderer view.EngineHaloBatch
+    if not preview then
+        let v = player.Velocity
+        GpuParticles.draw renderer view.GpuParticles camera.View camera.Fov v.X v.Y v.Z
+    Renderer.setEffects renderer player.Boost player.HitFlash
+    Renderer.endFrame renderer
+    Hud.clear hud
+    if not preview then
+        hud.ViewRotation <- Camera.viewRotation camera
+        hud.Muted <- view.Sound.Muted
+        DuelUi.prepareHud s view.Input hud
+        Hud.drawFlight hud renderer.ViewProj (Renderer.aspect renderer) camera.Mode camera.OpticsActive
+            s.World s.Brains 0 view.Pickups -1.0 view.Input alpha position rotation 1 0
+            (Duel.remaining s) true FlightSchool.Off
+        DuelUi.drawWing s hud renderer.ViewProj alpha
+        DuelUi.drawWeapons s hud
+        Hud.drawWorldMarkers hud
+
+
+let private flyDuel (view: Scene) dt =
+    let s, input, camera = view.Training.Value, view.Input, view.Camera
+    let before = Duel.activePilot s
+    let pressed = Input.wasPressed input
+    if s.Phase <> Duel.Debrief then
+        if pressed GameAction.ToggleCamera then Camera.toggleMode camera
+        if pressed GameAction.ToggleOptics then camera.OpticsActive <- not camera.OpticsActive
+        if pressed GameAction.ToggleMouseMode then Input.toggleMouseMode input
+        if pressed GameAction.InvertPitch then input.InvertPitch <- not input.InvertPitch
+        if pressed GameAction.ToggleMute then Sound.toggleMute view.Sound
+        if pressed GameAction.MouseSlower || pressed GameAction.MouseFaster then
+            Input.adjustMouseSensitivity input (pressed GameAction.MouseFaster)
+            Hud.notify view.Hud "MAUS" (string (Input.mouseSensitivityPercent input) + " %") 1.0
+        if pressed GameAction.ZoomIn then camera.Zoom <- max 0.6 (camera.Zoom - 0.2)
+        if pressed GameAction.ZoomOut then camera.Zoom <- min 2.2 (camera.Zoom + 0.2)
+        Duel.capture s input
+    view.Accumulator <- min (PhysicsStep * float MaxStepsPerFrame) (view.Accumulator + dt)
+    while view.Accumulator >= PhysicsStep do
+        Duel.step s input (Camera.steeringGain camera) PhysicsStep
+        processEvents view
+        for cue in s.Weapons.Cues do
+            match cue with
+            | DuelWeapons.Locked -> Sound.targetLock view.Sound
+            | DuelWeapons.Fired -> Sound.torpedoLaunch view.Sound
+            | DuelWeapons.Warning -> Sound.missileAlert view.Sound
+            | DuelWeapons.Ejected -> Sound.flareLaunch view.Sound
+            | DuelWeapons.Denied -> Sound.uiError view.Sound
+            | DuelWeapons.Impact point ->
+                Sound.explosionAt view.Sound 0.9 point
+                CombatLights.explosion view.CombatLights s.World.Time point 24.0
+        Hud.update view.Hud PhysicsStep
+        view.Accumulator <- view.Accumulator - PhysicsStep
+    let alpha = view.Accumulator / PhysicsStep
+    let player = Duel.activePilot s
+    if not (obj.ReferenceEquals(player,before)) then
+        camera.Mode <- Chase
+        Camera.snap camera player.Position player.Rotation
+    let rotation = Quat.slerp player.PrevRotation player.Rotation alpha
+    let position = Vec3.lerp player.PrevPosition player.Position alpha
+    let back = Input.isDown input GameAction.LookBack
+    Input.relaxLook input dt
+    let speed = Vec3.dot player.Velocity (Quat.forward rotation) / player.CruiseSpeed
+    let turn = player.YawRate / player.MaxYawRate
+    Camera.followPilot camera position rotation speed turn player.Boost back input.LookX input.LookY (back <> view.LookBack) dt
+    view.LookBack <- back
+    camera.Jolt <- if view.Shake > 0.01 then Camera.shakeRotation view.Shake s.World.Time else Quat.identity
+    view.Shake <- view.Shake * exp (-7.0 * dt)
+    duelScreen view
+
+let private frameDuel (menu: Scene) (view: Scene) timestamp =
+    let s, input = view.Training.Value, view.Input
+    let dt = if view.LastTimestamp < 0.0 then 0.0 else max 0.0 (min 0.1 ((timestamp - view.LastTimestamp) / 1000.0))
+    view.LastTimestamp <- timestamp
+    let pressed = Input.wasPressed input
+    let pause = pressed GameAction.Pause || (s.Wing.IsNone && pressed GameAction.ToggleHelp)
+    if s.Phase <> Duel.Briefing && pressed GameAction.LeaveSchool then duelCommand menu DuelUi.Choose
+    else
+        match s.Phase with
+        | Duel.Briefing ->
+            view.Time <- view.Time + dt
+            if pressed GameAction.Confirm then duelCommand menu DuelUi.Launch
+        | Duel.Paused ->
+            if pause || pressed GameAction.Confirm then duelCommand menu DuelUi.Continue
+        | Duel.Debrief when s.FinishDelay <= 0.0 ->
+            if pressed GameAction.Confirm then duelCommand menu (if s.Exercise.IsSome then DuelUi.Next else DuelUi.Restart)
+        | Duel.Flying | Duel.Countdown when pause || input.FocusLost ->
+            Duel.pause s
+            duelScreen view
+        | _ ->
+            view.Time <- view.Time + dt
+            flyDuel view dt
+        let live = s.Phase = Duel.Flying
+        Sound.setSceneMode view.Sound (if live then 1 elif s.Phase = Duel.Paused then 2 else 0)
+        Sound.setListener view.Sound view.Camera.Position view.Camera.Rotation
+        Sound.setMusicCombat view.Sound live
+        let pilot = Duel.activePilot s
+        Sound.updateEngine view.Sound live pilot.Controls.Throttle pilot.Boost
+        view.Graphics.Frame(live, dt * 1000.0)
+        renderDuel view (view.Accumulator / PhysicsStep)
+    Input.endFrame input
+
+
 let private initializeFlight () : Scene option =
     try
         let scene = createScene ()
+        DuelUi.attach (duelCommand scene)
         refreshSaveSlots scene
         scene.Camera.Zoom <- System.Math.Max(0.6, System.Math.Min(2.2, loadSetting ZoomKey 1.0))
         let menu = document.getElementById "flight-menu"
@@ -3869,6 +4194,9 @@ let private updateStats (scene: Scene) (dt: float) =
 
 let private frame (timestamp: float) =
     match scene with
+    | Some menu when duelSession.IsSome ->
+        frameDuel menu duelSession.Value timestamp
+        window.requestAnimationFrame loop.Callback |> ignore
     | Some scene ->
         let input = scene.Input
         let world = scene.World
@@ -4025,7 +4353,11 @@ let private frame (timestamp: float) =
                 | Some json -> loadFlight scene json
                 | None -> chooseStartShip scene scene.Trading
 
-        if not saveUiHandled && scene.State = Playing && ship.Alive && Input.wasPressed input GameAction.ToggleOptics then
+        let wraithFlight =
+            match scene.State, scene.Prologue with
+            | PlayingPrologue, Some p -> p.Phase = Battle
+            | _ -> false
+        if not saveUiHandled && ((scene.State = Playing && ship.Alive) || wraithFlight) && Input.wasPressed input GameAction.ToggleOptics then
             scene.Camera.OpticsActive <- not scene.Camera.OpticsActive
             Sound.uiClick scene.Sound
 
@@ -4034,7 +4366,7 @@ let private frame (timestamp: float) =
             Sound.uiClick scene.Sound
             scene.SaveDirty <- canSave scene
 
-        if not saveUiHandled && (scene.State = Playing || scene.State = Paused) then
+        if not saveUiHandled && (scene.State = Playing || scene.State = Paused || wraithFlight) then
             if Input.wasPressed input GameAction.ToggleMouseMode then
                 Input.toggleMouseMode input
                 Sound.uiClick scene.Sound
@@ -4043,10 +4375,10 @@ let private frame (timestamp: float) =
                         Hud.notify scene.Hud "MAUS · HALTEN" "Der Stick bleibt stehen. Maus zur Mitte zurückführen oder X zum Zentrieren." 3.0
                     else
                         Hud.notify scene.Hud "MAUS · WISCHEN" "Der Stick federt nach jeder Bewegung zur Mitte zurück." 3.0
-            if Input.wasPressed input GameAction.ToggleStats then
+            if not wraithFlight && Input.wasPressed input GameAction.ToggleStats then
                 scene.ShowStats <- not scene.ShowStats
                 if not scene.ShowStats then Hud.setStats scene.Hud ""
-            if Input.wasPressed input GameAction.ToggleHelp then
+            if not wraithFlight && Input.wasPressed input GameAction.ToggleHelp then
                 scene.ShowHelp <- not scene.ShowHelp
             if Input.wasPressed input GameAction.ToggleShadows then
                 let on = scene.Graphics.ToggleShadows()
@@ -4078,7 +4410,7 @@ let private frame (timestamp: float) =
             scene.Hud.Muted <- scene.Sound.Muted
             scene.SaveDirty <- canSave scene
 
-        if not saveUiHandled && Input.wasPressed input GameAction.CycleTarget then
+        if not saveUiHandled && scene.State <> PlayingPrologue && Input.wasPressed input GameAction.CycleTarget then
             if Hud.cycleTarget scene.Hud world.Enemies then
                 Sound.targetLock scene.Sound
 
@@ -4375,44 +4707,21 @@ let private frame (timestamp: float) =
         if scene.State = PlayingPrologue && not saveUiHandled then
             match scene.Prologue with
             | Some p ->
-                scene.Input.UiMode <- p.Phase <> Battle
-                let wheel = if p.Phase = Battle then Input.takeWheelThrottle input else 0.0
-                if p.Phase = Battle then
-                    if Input.wasPressed input GameAction.ThrottleFull then p.Wraith.Throttle <- 1.0
-                    elif Input.wasPressed input GameAction.ThrottleZero then p.Wraith.Throttle <- 0.0
-                    // Die Taste 1 gehört im Dock zum Geschützkauf, im Prolog zum Energieslot.
-                    if Input.wasPressed input GameAction.BuyTurret then
-                        p.Wraith.Arc.Selected <- not p.Wraith.Arc.Selected
-                let mutable pInput : PrologueInput =
-                    { Pitch = Input.pitch input
-                      Yaw = Input.yaw input
-                      Roll = Input.roll input
-                      Throttle =
-                        if Input.isDown input GameAction.Brake then 0.0
-                        elif wheel <> 0.0 then max 0.0 (min 1.0 (p.Wraith.Throttle + wheel))
-                        else -1.0
-                      ThrottleDelta = Input.throttleChange input * 0.85
-                      Brake = Input.isDown input GameAction.Brake
-                      Boost = Input.isDown input GameAction.Boost
-                      Fire = Input.fire input
-                      LaunchTorpedo = Input.wasPressed input GameAction.LaunchTorpedo
-                      CycleTarget = Input.wasPressed input GameAction.CycleTarget
-                      TargetNearest = Input.wasPressed input GameAction.TargetNearest }
+                Prologue.captureInput p input
                 scene.Accumulator <- scene.Accumulator + dt
                 let mutable pSteps = 0
                 while scene.Accumulator >= PhysicsStep && pSteps < MaxStepsPerFrame do
-                    Prologue.step p pInput PhysicsStep
-                    // Pro Tastendruck nur ein Ziel weiterschalten, auch bei mehreren Physikschritten.
-                    if pInput.CycleTarget || pInput.TargetNearest || pInput.LaunchTorpedo then
-                        pInput <- { pInput with CycleTarget = false; TargetNearest = false; LaunchTorpedo = false }
-                    if p.Phase = Battle then Input.centerStick input PhysicsStep
+                    Prologue.stepControlled p input scene.Camera PhysicsStep
                     scene.Accumulator <- scene.Accumulator - PhysicsStep
                     pSteps <- pSteps + 1
                 if scene.Accumulator >= PhysicsStep then
                     scene.Accumulator <- scene.Accumulator % PhysicsStep
                 Prologue.playAudioCues p scene.Sound
-                Prologue.updateCamera p scene.Camera dt
-                Prologue.syncUi p
+                scene.Input.UiMode <- p.Phase <> Battle
+                if scene.Input.UiMode && input.PointerLocked then document.exitPointerLock()
+                Input.relaxLook input dt
+                Prologue.updateCameraWithLook p scene.Camera dt (Input.isDown input GameAction.LookBack) input.LookX input.LookY
+                Prologue.syncUi p scene.Input
                 if Prologue.isDone p then
                     finishPrologue scene
             | None -> finishPrologue scene
@@ -4430,24 +4739,11 @@ let private frame (timestamp: float) =
             // Heckblick (H halten): Die Kamera dreht sich um die Hochachse des Schiffs.
             let lookBack = scene.State = Playing && ship.Alive && Input.isDown input GameAction.LookBack
             let behind = if lookBack then rotation * Quat.fromAxisAngle Vec3.unitY System.Math.PI else rotation
-            // Freies Umsehen (mittlere Maustaste): Blick um Hoch- und Querachse des Schiffs.
             Input.relaxLook input dt
-            let viewRotation =
-                if input.LookX <> 0.0 || input.LookY <> 0.0 then
-                    behind * Quat.fromAxisAngle Vec3.unitY (-input.LookX) * Quat.fromAxisAngle Vec3.unitX (-input.LookY)
-                else
-                    behind
-            if lookBack <> scene.LookBack then
-                scene.LookBack <- lookBack
-                Camera.snap scene.Camera position viewRotation
-            // Fahrtgefuehl: Abstand/FOV folgen dem Tempo verzoegert, in Gierkurven legt
-            // sich das Bild leicht mit (nicht beim Heckblick oder freien Umsehen).
-            let forwardSpeed = if ship.Alive then Vec3.dot ship.Velocity (Quat.forward rotation) else 0.0
-            let turn =
-                if lookBack || input.LookX <> 0.0 || input.LookY <> 0.0 || not ship.Alive then 0.0
-                else ship.YawRate / System.Math.Max(0.01, ship.MaxYawRate)
-            Camera.feel scene.Camera (forwardSpeed / System.Math.Max(1.0, ship.CruiseSpeed)) turn dt
-            Camera.update scene.Camera position viewRotation ship.Boost dt
+            let speed = if ship.Alive then Vec3.dot ship.Velocity (Quat.forward rotation) / max 0.01 ship.CruiseSpeed else 0.0
+            let turn = if ship.Alive then ship.YawRate / max 0.01 ship.MaxYawRate else 0.0
+            Camera.followPilot scene.Camera position rotation speed turn ship.Boost lookBack input.LookX input.LookY (lookBack <> scene.LookBack) dt
+            scene.LookBack <- lookBack
             if scene.Camera.Mode = Chase then keepCameraOutOfRock scene
 
             // Kamerawackeln als kleine Drehung: klingt exponentiell ab und haeuft sich

@@ -20,11 +20,13 @@ module ArcLance =
     let create () =
         { Selected = false; Energy = capacity; SinceShot = 2.0; Hits = ResizeArray<int>(maxTargets) }
 
-    let tick arc dt =
+    let tickPowered arc power dt =
         arc.SinceShot <- arc.SinceShot + dt
         // Erst nach einer Feuerpause lädt der Kondensator, auch im Laserbetrieb.
         let recharge = min dt (max 0.0 (arc.SinceShot - 1.5))
-        arc.Energy <- min capacity (arc.Energy + recharge * 18.0)
+        arc.Energy <- min capacity (arc.Energy + recharge * 18.0 * power)
+
+    let tick arc dt = tickPowered arc 1.0 dt
 
     /// Der erste Treffer braucht eine Zielerfassung. Die weiteren suchen jeweils
     /// ab dem letzten Treffer, bei gleichem Abstand entscheidet die Reihenfolge.

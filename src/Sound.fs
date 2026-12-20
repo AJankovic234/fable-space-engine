@@ -1420,6 +1420,13 @@ module Sound =
                 } else if (kind === 24) {
                     // Dezenter Cockpit-/Tab-Klick
                     playSample("ui_confirm", 0.11, 1.16 * jitter(0.03), 4600, 0.0, 0.10, 0.0, 260);
+                } else if (kind === 25) {
+                    // Zwei kurze Warnimpulse, deutlich vom eigenen Zielton getrennt.
+                    playSample("ui_error", 0.31, 1.20, 5500, 0.0, 0.05, 0.0);
+                    playSample("ui_error", 0.31, 1.46, 5500, 0.0, 0.05, 0.18);
+                } else if (kind === 26) {
+                    playSample("thruster_1", 0.24, 1.72, 7200, -0.5, 0.1, 0.0);
+                    playSample("thruster_1", 0.24, 1.53, 7200, 0.5, 0.1, 0.08);
                 }
             },
             collisionImpact(x, y, z, intensity, isPlayer) {
@@ -2035,3 +2042,11 @@ module Sound =
     let uiClick (s: SoundEngine) =
         if not s.Muted then
             try emitFx s.Handle 24 with _ -> ()
+
+    let missileAlert (s: SoundEngine) =
+        if not s.Muted then
+            try emitFx s.Handle 25 with _ -> ()
+
+    let flareLaunch (s: SoundEngine) =
+        if not s.Muted then
+            try emitFx s.Handle 26 with _ -> ()

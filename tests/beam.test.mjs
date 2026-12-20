@@ -141,9 +141,10 @@ test("the prologue equips Serval and larger ships and uses the Wraith shield", (
   Prologue_step(s, Prologue_emptyInput, DT);
   const armed = s.Enemies.filter(e => e.BeamMount);
   // Gun line, cruisers and escorts: every hull from the Serval up carries the optic.
-  assert.deepEqual([...new Set(armed.map(e => e.Name))].sort(),
-    ["AETHER Gepard", "AETHER Panther", "AETHER Serval", "AETHER Smilodon"]);
-  const serval = armed.find(e => e.Name === "AETHER Serval");
+  const SERVAL = 3, GEPARD = 4, PANTHER = 5, SMILODON = 6;
+  assert.deepEqual([...new Set(armed.map(e => e.Kind))].sort(),
+    [SERVAL, GEPARD, PANTHER, SMILODON]);
+  const serval = armed.find(e => e.Kind === SERVAL);
   for (const e of s.Enemies) e.FireCooldown = 20;
   serval.Position = vec.add(s.Wraith.Position, new Vec3(0, 0, -150));
   serval.Speed = 0;
@@ -151,4 +152,6 @@ test("the prologue equips Serval and larger ships and uses the Wraith shield", (
   for (let i = 0; i < 130; i++) Prologue_step(s, Prologue_emptyInput, DT);
   assert.ok(serval.BeamMount[1].Firing);
   close(s.Wraith.Shield, shield - 5.2);
+  close(s.Wraith.Shields[0], 30 - 5.2);
+  assert.deepEqual([...s.Wraith.Shields.slice(1)], [30, 30, 30]);
 });

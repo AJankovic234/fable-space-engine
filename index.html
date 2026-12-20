@@ -79,6 +79,7 @@
         <video id="prologue-video" hidden playsinline muted></video>
         <div id="prologue-veil" aria-hidden="true"></div>
         <div id="prologue-title" hidden><span>SPACE</span> <strong>2601</strong> <span>AE</span></div>
+        <div id="prologue-tally" hidden></div>
         <span id="prologue-beacon-dot" hidden aria-hidden="true"></span>
         <header class="prologue-bar">
           <div class="prologue-bar-left">
@@ -92,34 +93,27 @@
           </div>
         </header>
         <div id="prologue-battle-hud" hidden>
-          <div id="prologue-wing" hidden></div>
-          <div class="prologue-osmium">
-            <span>FTA OSMIUM</span>
-            <div class="prologue-meter"><i id="prologue-osmium-bar"></i></div>
-          </div>
-          <div id="prologue-multilock" hidden>WARNUNG: MEHRFACH-AUFSCHALTUNG</div>
-          <div class="prologue-target-box">
-            <span class="prologue-label">ZIEL</span>
-            <strong id="prologue-target">KEIN ZIEL</strong>
-          </div>
           <div id="prologue-weapon">
             <div><kbd>1</kbd> <strong id="prologue-slot">ZWILLINGSLASER</strong></div>
-            <div id="prologue-arc-status">Wechsel zur Kettenblitz-Lanze</div>
-            <div class="prologue-meter cyan"><i id="prologue-arc-bar"></i></div>
+            <div id="prologue-arc-status"></div>
+            <div id="prologue-arc-meter" hidden><i id="prologue-arc-bar"></i></div>
             <div id="prologue-chain" hidden></div>
             <div id="prologue-support" hidden></div>
+            <div class="prologue-keys">[Leertaste] Feuer · [C] Kamera</div>
           </div>
-          <div class="prologue-vitals">
-            <label>SCHILD <div class="prologue-meter cyan"><i id="prologue-shield-bar"></i></div></label>
-            <label>HÜLLE <div class="prologue-meter hull"><i id="prologue-hull-bar"></i></div></label>
-            <label>BOOST <div class="prologue-meter boost"><i id="prologue-boost-bar"></i></div></label>
-          </div>
-          <div class="prologue-controls-hint">
-            Maus / WASD · Shift Boost · X Bremse<br>
-            Leertaste Feuer · 1 Waffe<br>
-            T Zielwechsel · N Nächstes Ziel<br>
-            J Torpedo anfordern<br>
-            C Kamera · K Überspringen
+          <div id="prologue-controls" hidden>
+            <strong>WRAITH  /  FLUGSTEUERUNG</strong>
+            <div>W/S Neigen · A/D Gieren · Q/E Rollen · I Vertikalachse umkehren</div>
+            <div>R/F oder Mausrad Schub · 2 Kurvenflug (33 %) · Shift Boost · X Bremsen</div>
+            <div>Pfeiltasten Manöverdüsen · V halten für freien Drift · L Zieltempo</div>
+            <div>Reaktor · 3 Antrieb · 4 Waffen · 5 Schilde · 6 Gleichverteilung</div>
+            <div>G + Pfeiltaste verstärkt eine Schildseite · G allein gleicht alle aus</div>
+            <div>Klick ins Bild aktiviert die Maus · Esc gibt sie frei</div>
+            <div>U Wischen/Halten · Komma/Punkt Empfindlichkeit · X Zentrieren</div>
+            <div>O Optik · C Kamera · Bild ↑/↓ Abstand · H Heckblick · Mausrad halten zum Umsehen</div>
+            <div>T/Rechtsklick Zielwechsel · N Nächstes Ziel · J Torpedo anfordern</div>
+            <div>B Angreifer erfassen · Zielmonitor zeigt Ausrichtung und Angriffsziel</div>
+            <div>1 Laser/Lanze · Leertaste/Linksklick Feuer · F1 Hilfe schließen</div>
           </div>
         </div>
         <div id="prologue-protocol" hidden>
@@ -134,6 +128,76 @@
         </footer>
       </section>
     </div>
+    <section id="duel" hidden aria-label="Jägertraining">
+      <div id="duel-briefing">
+        <div class="duel-setup">
+          <div class="duel-label">KESTREL &nbsp; / &nbsp; FLUGSIMULATOR</div>
+          <h1>Jägertraining</h1>
+          <fieldset id="duel-mode" aria-label="Trainingsart">
+            <label><input name="duel-mode" type="radio" value="0" checked>Freier Dogfight</label>
+            <label><input name="duel-mode" type="radio" value="1">Geführte Übungen</label>
+          </fieldset>
+          <p id="duel-intro">Ein Gegner im Gegenanflug. Setz dich an sein Heck und bring ihn ins Visier.</p>
+          <fieldset id="duel-team">
+            <legend>Besetzung</legend>
+            <label><input name="duel-wing" type="radio" value="0" checked>Solo · 1 gegen 1</label>
+            <label><input name="duel-wing" type="radio" value="1">Mit Wingman · 2 gegen 2</label>
+          </fieldset>
+          <fieldset id="duel-lessons" hidden>
+            <legend>Übung wählen</legend>
+            <label><input name="duel-lesson" type="radio" value="0" checked><span>01</span>Flugmanöver</label>
+            <label><input name="duel-lesson" type="radio" value="1"><span>02</span>Zielanflug</label>
+            <label><input name="duel-lesson" type="radio" value="2"><span>03</span>Wingman</label>
+            <label><input name="duel-lesson" type="radio" value="3"><span>04</span>Konter</label>
+            <label><input name="duel-lesson" type="radio" value="4"><span>05</span>Raketen</label>
+          </fieldset>
+          <fieldset>
+            <legend>Dein Schiff</legend>
+            <label><input name="duel-hull" type="radio" value="0">Kutter</label>
+            <label><input name="duel-hull" type="radio" value="2">Sperber</label>
+            <label><input name="duel-hull" type="radio" value="-1" checked>Wraith</label>
+          </fieldset>
+          <fieldset id="duel-difficulty">
+            <legend>Gegnerstärke</legend>
+            <label><input name="duel-skill" type="radio" value="0">Rekrut</label>
+            <label><input name="duel-skill" type="radio" value="1" checked>Pilot</label>
+            <label><input name="duel-skill" type="radio" value="2">Ass</label>
+          </fieldset>
+          <fieldset id="duel-flight">
+            <legend>Flugprofil</legend>
+            <label><input name="duel-profile" type="radio" value="0">Serie</label>
+            <label><input name="duel-profile" type="radio" value="1" checked>Kurvenflug</label>
+          </fieldset>
+          <div id="duel-tip"></div>
+          <div class="duel-actions">
+            <button type="button" id="duel-back">Zum Menü</button>
+            <button type="button" id="duel-start" class="duel-go"><span id="duel-start-label">Duell starten</span> <kbd>↵</kbd></button>
+          </div>
+          <small>Freies Training · Dein Spielstand bleibt unverändert.</small>
+        </div>
+        <div id="duel-spec"><span class="duel-label">FLUGDATEN</span><strong id="duel-name"></strong>
+          <dl><div><dt>Reiseflug</dt><dd id="duel-cruise"></dd></div>
+          <div><dt>Nachbrenner</dt><dd id="duel-boost"></dd></div>
+          <div><dt>Boostdauer</dt><dd id="duel-burn"></dd></div></dl>
+        </div>
+      </div>
+      <div id="duel-countdown" hidden aria-live="polite"></div>
+      <div id="duel-panel" hidden>
+        <section>
+          <div id="duel-round" class="duel-label"></div>
+          <h2 id="duel-result"></h2>
+          <div id="duel-score"></div>
+          <p id="duel-help"></p>
+          <div class="duel-actions">
+            <button type="button" id="duel-menu">Zum Menü</button>
+            <button type="button" id="duel-edit">Auswahl</button>
+            <button type="button" id="duel-restart">Neustart</button>
+            <button type="button" id="duel-resume" class="duel-go">Weiter</button>
+            <button type="button" id="duel-next" class="duel-go" hidden>Nächste Übung</button>
+          </div>
+        </section>
+      </div>
+    </section>
     <div id="error" hidden></div>
     <main id="flight-menu" hidden aria-labelledby="flight-title">
       <div class="menu-art" aria-hidden="true"></div>
@@ -170,6 +234,7 @@
           <button id="menu-new-game" class="menu-launch" type="button">Neues Spiel<kbd id="menu-new-key">Enter ↵</kbd></button>
         </div>
         <div class="menu-actions">
+          <button id="menu-duel" type="button">Jägertraining <kbd>Übungen · Dogfight</kbd></button>
           <button id="menu-prologue" type="button">Prolog spielen</button>
           <button id="menu-intro" type="button">Intro-Film ▸</button>
           <button id="menu-combat" type="button">Kampfmission <kbd>F2</kbd></button>

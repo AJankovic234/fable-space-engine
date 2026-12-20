@@ -30,6 +30,7 @@ open Fable.Core
 type Team =
     | Player = 0
     | Enemy = 1
+    | Wingman = 2
 
 /// Ereignisse der Simulation fuer die Spiellogik (Punkte, HUD, Wellen, Sound).
 /// Main leert die Liste nach jedem Frame.
@@ -48,6 +49,10 @@ type GameEvent =
     | CollisionImpact of position: Vec3 * intensity: float * isPlayer: bool
     /// Der Spieler wurde getroffen; Einheitsvektor (Welt) vom Spieler zur Schadensquelle.
     | PlayerHitFrom of direction: Vec3
+    /// Hauptexplosion eines schweren Schiffs nach dem Aufbrechen (CombatVfx-Stufe `tier`).
+    | BlastWave of position: Vec3 * size: float * tier: int
+    /// Der letzte Schildpunkt fiel durch einen Laser dieser Partei.
+    | EnemyShieldLost of slot: int * shooter: Team
 
 /// Steuerbefehle eines Schiffs. Der Spieler fuellt sie aus der Eingabe,
 /// die KI aus ihrer Zustandsmaschine - das Flugmodell kennt den Unterschied nicht.
@@ -364,8 +369,21 @@ module Flight =
     /// Gehaltener Schubregler von Leerlauf bis Vollschub in rund 1,8 s.
     let adjustThrottle current direction dt = max 0.0 (min 1.0 (current + direction * 0.55 * dt))
 
-    /// Ein fester Physikschritt.
-    let step (ship: Ship) (dt: float) =
+    let inline responseBlend response dt = 1.0 - exp (-response * dt)
+
+    let boostLevel current active dt =
+        let target = if active then 1.0 else 0.0
+        current + (target - current) * responseBlend BoostResponse dt
+
+    let inline turnRate activeBlend releaseBlend rate command limit =
+        rate + (command * limit - rate) * (if command = 0.0 then releaseBlend else activeBlend)
+
+    let assistedVelocity (velocity: Vec3) forward targetSpeed drag dt =
+        let decay = exp (-drag * dt)
+        Vec3.mulAdd (velocity * decay) forward (targetSpeed * (1.0 - decay))
+
+    /// Zustand sichern, Boost und lokale Drehung vor der Translation integrieren.
+    let beginStep (ship: Ship) pitchLimit yawLimit (dt: float) =
         let c = ship.Controls
         let assisted = ship.Team = Team.Player
         ship.PrevPosition <- ship.Position
@@ -376,18 +394,23 @@ module Flight =
             c.Throttle <- 0.0
             ship.Boost <- 0.0
 
-        let boostTarget = if c.Boost && not c.Brake then 1.0 else 0.0
-        ship.Boost <- ship.Boost + (boostTarget - ship.Boost) * (1.0 - exp (-BoostResponse * dt))
+        ship.Boost <- boostLevel ship.Boost (c.Boost && not c.Brake) dt
 
         // Drehung: Die Drehraten laufen dem Steuerbefehl traege nach und werden
         // dann im LOKALEN System per Quaternion integriert (kein Gimbal Lock).
-        let activeBlend = 1.0 - exp (-(if assisted then ship.TurnResponse else AngularResponse) * dt)
-        let releaseBlend = if assisted then 1.0 - exp (-ship.TurnRelease * dt) else activeBlend
+        let activeBlend = responseBlend (if assisted then ship.TurnResponse else AngularResponse) dt
+        let releaseBlend = if assisted then responseBlend ship.TurnRelease dt else activeBlend
         let rollLimit = if assisted then ship.MaxRollRate * ship.RollAgility else ship.MaxRollRate
-        ship.PitchRate <- ship.PitchRate + (c.Pitch * ship.MaxPitchRate - ship.PitchRate) * (if c.Pitch = 0.0 then releaseBlend else activeBlend)
-        ship.YawRate <- ship.YawRate + (c.Yaw * ship.MaxYawRate - ship.YawRate) * (if c.Yaw = 0.0 then releaseBlend else activeBlend)
-        ship.RollRate <- ship.RollRate + (c.Roll * rollLimit - ship.RollRate) * (if c.Roll = 0.0 then releaseBlend else activeBlend)
+        ship.PitchRate <- turnRate activeBlend releaseBlend ship.PitchRate c.Pitch pitchLimit
+        ship.YawRate <- turnRate activeBlend releaseBlend ship.YawRate c.Yaw yawLimit
+        ship.RollRate <- turnRate activeBlend releaseBlend ship.RollRate c.Roll rollLimit
         ship.Rotation <- Quat.integrateLocal ship.Rotation ship.PitchRate ship.YawRate ship.RollRate dt
+
+    /// Ein fester Physikschritt.
+    let step (ship: Ship) (dt: float) =
+        beginStep ship ship.MaxPitchRate ship.MaxYawRate dt
+        let c = ship.Controls
+        let assisted = ship.Team = Team.Player
 
         // Translation: Schub entlang der Nase, isotrope Daempfung. Der Schub ist so
         // gewaehlt, dass die Endgeschwindigkeit genau targetSpeed betraegt; weil die
@@ -405,10 +428,10 @@ module Flight =
                 else ship.DriftDamping
             else (if c.Brake then BrakeDrag else Drag)
         let forward = Quat.forward ship.Rotation
-        let decay = exp (-drag * dt)
         if assisted then
-            ship.Velocity <- Vec3.mulAdd (ship.Velocity * decay) forward (targetSpeed * (1.0 - decay))
+            ship.Velocity <- assistedVelocity ship.Velocity forward targetSpeed drag dt
         else
+            let decay = exp (-drag * dt)
             let accelerated = Vec3.mulAdd ship.Velocity forward (targetSpeed * drag * dt)
             ship.Velocity <- accelerated * decay
         ship.Position <- Vec3.mulAdd ship.Position ship.Velocity dt
@@ -933,8 +956,20 @@ module Flashes =
     [<Literal>]
     let Stride = 8
 
+type Counterattack =
+    { Responder: int
+      Against: Team
+      Until: float }
+
 type World =
     { Player: Ship
+      /// In Übungen bleiben Treffer, Impulse und Effekte erhalten.
+      mutable DamageEnabled: bool
+      mutable Wingman: Ship option
+      mutable Counterattack: Counterattack option
+      /// Einzelne Lasertreffer des Flügelmanns auf feindliche Schiffe.
+      mutable WingmanHits: int
+      mutable PlayerLaserHits: int
       mutable Customs: CapitalFlightState option
       CruiserBeam: BeamState
       mutable Pilot: PilotProgress
@@ -955,6 +990,11 @@ module World =
 
     let create (maxEnemies: int) : World =
         { Player = Ship.createPlayer ()
+          DamageEnabled = true
+          Wingman = None
+          Counterattack = None
+          WingmanHits = 0
+          PlayerLaserHits = 0
           Customs = None
           CruiserBeam = Beam.create Beam.aether
           Pilot = PilotSkills.create ()
@@ -975,6 +1015,11 @@ module World =
     /// der Speicher bleibt), Gegner entfernen, neues Asteroidenfeld erzeugen.
     /// Der Zufallsgenerator laeuft weiter, jedes Spiel bekommt also ein anderes Feld.
     let reset (world: World) (asteroidCount: int) =
+        world.DamageEnabled <- true
+        world.Wingman <- None
+        world.Counterattack <- None
+        world.WingmanHits <- 0
+        world.PlayerLaserHits <- 0
         world.Customs <- None
         Beam.reset world.CruiserBeam
         world.Lasers.Count <- 0
@@ -1561,6 +1606,14 @@ module Effects =
         randomDirection world.Rng
         ring world x y z vx vy vz (float direction.[0]) (float direction.[1]) (float direction.[2]) life size r g b
 
+    /// Stossring in einer schraegen Ebene, die aus dem Ort folgt statt aus dem Zufall der
+    /// Welt: die Zufallsfolge der Simulation bleibt, wie sie ohne den Ring waere.
+    let private slantedRing (world: World) x y z vx vy vz life size r g b =
+        let turn = x * 0.731 + y * 1.337 + z * 0.519
+        let nz = sin (x * 1.113 - y * 0.417 + z * 0.893)
+        let flat = sqrt (Math.Max(0.0, 1.0 - nz * nz))
+        ring world x y z vx vy vz (flat * cos turn) (flat * sin turn) nz life size r g b
+
     /// Huellentreffer: Funkenfaecher von der Oberflaeche weg, gluehende Splitter, Einschlagblitz.
     /// (nx, ny, nz) ist die Oberflaechennormale, (vx, vy, vz) die Geschwindigkeit des Ziels.
     let hullHit (world: World) x y z nx ny nz vx vy vz (radius: float) (damage: float) =
@@ -1629,6 +1682,8 @@ module Effects =
         shrapnel world x y z vx vy vz s r.Sparks r.Shards
         wreckage world x y z vx vy vz s r.Debris r.Chunks
         ring world x y z vx vy vz 0.0 0.0 0.0 0.32 (s * 4.5) 0.7 0.42 0.2
+        // Zweite, langsamere Druckwelle in einer eigenen Ebene: gibt der Explosion Tiefe
+        slantedRing world x y z vx vy vz 0.6 (s * 7.0) 0.5 0.26 0.12
         flash world x y z (s * r.FlashRange) 1.0 0.62 0.25 r.FlashIntensity
         ParticleRecipes.blast world.Time CombatVfx.TierLight x y z vx vy vz s 1.0
 
@@ -1693,6 +1748,7 @@ module Effects =
             ParticleRecipes.blast world.Time tier px py pz vx vy vz girth (1.0 / float points)
 
         ring world x y z vx vy vz 0.0 0.0 0.0 0.4 (girth * 5.0) 0.8 0.5 0.24
+        slantedRing world x y z vx vy vz 0.75 (girth * 7.5) 0.5 0.26 0.12
         flash world x y z (size * r.FlashRange) 1.0 0.62 0.25 r.FlashIntensity
 
         for i in 0 .. r.Secondaries - 1 do
@@ -1741,8 +1797,12 @@ module Effects =
                     let vz = float d.[o + 5]
                     let size = float d.[o + 8]
 
-                    if d.[o + 9] > 0.5f then finale world (int d.[o + 10]) x y z vx vy vz size
-                    else secondary world x y z vx vy vz size
+                    if d.[o + 9] > 0.5f then
+                        let tier = int d.[o + 10]
+                        finale world tier x y z vx vy vz size
+                        world.Events.Add(BlastWave(Vec3(x, y, z), size, tier))
+                    else
+                        secondary world x y z vx vy vz size
 
     /// Explosion ohne Rumpfbezug (Geschuetz, Torpedotreffer): bis Groesse 6,5 ein
     /// schneller Feuerball, darueber mit Folgeexplosionen und Stossring.
@@ -1856,8 +1916,9 @@ module Damage =
         if target.Alive && amount > 0.0 then
             let absorbed = Math.Min(target.Shield, if pierces then amount * 0.75 else amount)
             let shieldWasUp = target.Shield > 0.0
-            target.Shield <- target.Shield - absorbed
-            target.Hull <- target.Hull - (amount - absorbed)
+            if world.DamageEnabled then
+                target.Shield <- target.Shield - absorbed
+                target.Hull <- target.Hull - (amount - absorbed)
             target.ShieldDelay <- target.ShieldRechargeDelay
             target.HitFlash <- 1.0
 
@@ -1886,7 +1947,10 @@ module Damage =
                 target.PrevRotation <- target.Rotation
                 let p = target.Position
                 Effects.shipDestruction world target
-                let slot = if player then -1 else world.Enemies |> Array.tryFindIndex (fun ship -> obj.ReferenceEquals(ship, target)) |> Option.defaultValue -1
+                let slot =
+                    if player then -1
+                    elif target.Team = Team.Wingman then -2
+                    else world.Enemies |> Array.tryFindIndex (fun ship -> obj.ReferenceEquals(ship, target)) |> Option.defaultValue -1
                 world.Events.Add(ShipDestroyed(target.Team, p, slot))
                 // Das Wrack steht still (sonst zoege der Raumstaub weiter Streifen)
                 target.Velocity <- Vec3.zero
@@ -2117,7 +2181,11 @@ module Physics =
         let right = ship.Position + Quat.rotateVec3 q ship.GunRight
         let dmg = if ship.Overdrive > 0.0 then ship.LaserDamage * 1.3 else ship.LaserDamage
 
-        let owner = if ship.Team = Team.Player then CombatVfx.OwnerPlayer else CombatVfx.OwnerEnemySlot + Math.Max(0, slot)
+        let owner =
+            match ship.Team with
+            | Team.Player -> CombatVfx.OwnerPlayer
+            | Team.Wingman -> CombatVfx.OwnerBattery
+            | _ -> CombatVfx.OwnerEnemySlot + Math.Max(0, slot)
         let boltSpeed = Combat.LaserSpeed * (if ship.BoltSpeedScale > 0.0 then ship.BoltSpeedScale else 1.0)
         let spawnBolt (origin: Vec3) (dir: Vec3) =
             let ok =
@@ -2153,9 +2221,9 @@ module Physics =
 
 
     /// Flugmodell, Bewaffnung und Schildregeneration eines Schiffs.
-    let private stepShip (world: World) (ship: Ship) slot (dt: float) =
+    let private stepShip (world: World) (ship: Ship) slot (dt: float) (fly: Ship -> float -> unit) =
         if ship.Alive then
-            Flight.step ship dt
+            fly ship dt
             let hull = StationCollision.forSector world.SectorIndex
             match StationCollision.move hull ship.Radius ship.PrevPosition ship.Position ship.Velocity with
             | ValueSome (struct (previous, position, velocity)) ->
@@ -2178,7 +2246,7 @@ module Physics =
 
             if ship.ShieldDelay > 0.0 then
                 ship.ShieldDelay <- ship.ShieldDelay - dt
-            elif ship.Shield < ship.MaxShield && (ship.Team = Team.Player || world.Pilot.PulseTime <= 0.0) then
+            elif ship.Shield < ship.MaxShield && (ship.Team <> Team.Enemy || world.Pilot.PulseTime <= 0.0) then
                 ship.Shield <- Math.Min(ship.MaxShield, ship.Shield + Combat.ShieldRegenRate * dt)
 
             // Partikelspuren bei kritischer Huelle (Funken/Feuer) oder aktivem Boost
@@ -2271,7 +2339,8 @@ module Physics =
             // Fruehesten Treffer entlang der Strecke suchen
             let mutable hitT = 2.0
             let mutable hitAsteroid = -1
-            let mutable hitShip = -2 // -2 = keiner, -1 = Spieler, >= 0 = Gegner-Index
+            let mutable hitShip = None
+            let mutable hitEnemy = -1
 
             for k in 0 .. field.Count - 1 do
                 let ao = k * AsteroidField.Stride
@@ -2293,21 +2362,31 @@ module Physics =
                     hitT <- t
                     hitAsteroid <- k
 
-            if team = int Team.Player then
+            if team = int Team.Player || team = int Team.Wingman then
                 for k in 0 .. enemies.Length - 1 do
                     let t = laserVsShip enemies.[k] x0 y0 z0 x1 y1 z1
 
                     if t >= 0.0 && t < hitT then
                         hitT <- t
                         hitAsteroid <- -1
-                        hitShip <- k
+                        hitShip <- Some enemies.[k]
+                        hitEnemy <- k
             else
                 let t = laserVsShip world.Player x0 y0 z0 x1 y1 z1
 
                 if t >= 0.0 && t < hitT then
                     hitT <- t
                     hitAsteroid <- -1
-                    hitShip <- -1
+                    hitShip <- Some world.Player
+
+                match world.Wingman with
+                | Some wing ->
+                    let t = laserVsShip wing x0 y0 z0 x1 y1 z1
+                    if t >= 0.0 && t < hitT then
+                        hitT <- t
+                        hitAsteroid <- -1
+                        hitShip <- Some wing
+                | None -> ()
 
             let mutable capitalPart = -2
             match world.Customs with
@@ -2362,7 +2441,7 @@ module Physics =
                         world.Events.Add(MineralReleased(position, ore, count))
                     Damage.asteroid world hitAsteroid damage (enum<Team> team)
                 else
-                    let target = if hitShip = -1 then world.Player else enemies.[hitShip]
+                    let target = hitShip.Value
 
                     // Schildtreffer: Ringe auf der Blase; Huellentreffer: Funken und Splitter.
                     // Beides von der Oberflaeche weg und im Massstab des Ziels.
@@ -2384,7 +2463,7 @@ module Physics =
                         Effects.shieldHit world hx hy hz nx ny nz tv.X tv.Y tv.Z target.Radius
                     else
                         Effects.hullHit world hx hy hz nx ny nz tv.X tv.Y tv.Z target.Radius damage
-                    if hitShip = -1 then
+                    if target.Team = Team.Player then
                         // Gegen die Relativbewegung des Bolts zurueck liegt der Schuetze.
                         let pv = world.Player.Velocity
                         let sx = pv.X - float d.[o + 3]
@@ -2393,7 +2472,14 @@ module Physics =
                         let length = sqrt (sx * sx + sy * sy + sz * sz)
                         if length > 1e-6 then
                             world.Events.Add(PlayerHitFrom(Vec3(sx / length, sy / length, sz / length)))
+                    if team = int Team.Wingman && target.Team = Team.Enemy && damage > 0.0 then
+                        world.WingmanHits <- world.WingmanHits + 1
+                    elif int pool.Owner.[i] = CombatVfx.OwnerPlayer && target.Team = Team.Enemy && damage > 0.0 then
+                        world.PlayerLaserHits <- world.PlayerLaserHits + 1
+                    let shielded = target.Shield > 0.0
                     Damage.hitShip world target damage (pool.Piercing.[i] <> 0uy)
+                    if hitEnemy >= 0 && shielded && target.Shield <= 0.0 && target.Alive && world.Wingman.IsSome then
+                        world.Events.Add(EnemyShieldLost(hitEnemy, enum team))
 
                 LaserPool.kill pool i
             // i bleibt stehen: auf dem Platz liegt jetzt ein anderer Bolt
@@ -2516,15 +2602,18 @@ module Physics =
 
     /// Ein fester Simulationsschritt. Die Steuerbefehle aller Schiffe muessen
     /// vorher gesetzt sein (Spieler: Eingabe, Gegner: AI.update).
-    let step (world: World) (dt: float) =
+    let stepWithPilot (world: World) (dt: float) (fly: Ship -> float -> unit) =
         world.Time <- world.Time + dt
         PilotSkills.tick world.Pilot dt
         let enemies = world.Enemies
 
-        stepShip world world.Player -1 dt
+        stepShip world world.Player -1 dt fly
+        match world.Wingman with
+        | Some wing -> stepShip world wing -2 dt Flight.step
+        | None -> ()
 
         for i in 0 .. enemies.Length - 1 do
-            stepShip world enemies.[i] i dt
+            stepShip world enemies.[i] i dt Flight.step
 
         updateLasers world dt
         for enemy in enemies do
@@ -2546,6 +2635,13 @@ module Physics =
         for i in 0 .. enemies.Length - 1 do
             collideShipAsteroids world enemies.[i]
 
+        match world.Wingman with
+        | Some wing ->
+            collideShipAsteroids world wing
+            collideShips world world.Player wing
+            for enemy in enemies do collideShips world wing enemy
+        | None -> ()
+
         for i in 0 .. enemies.Length - 1 do
             collideShips world world.Player enemies.[i]
 
@@ -2555,6 +2651,9 @@ module Physics =
         Effects.updateFuses world dt
         ParticlePool.update world.Particles dt
         Effects.updateFlashes world dt
+
+    let step (world: World) (dt: float) =
+        stepWithPilot world dt Flight.step
 
     /// Phasen-Reflektor: vernichtet anfliegende feindliche Laserbolzen im Umkreis `radius`.
     let clearEnemyBolts (world: World) (center: Vec3) (radius: float) =

@@ -55,6 +55,7 @@
     <Compile Include="GpuParticles.fs" />
     <Compile Include="ParticleRecipes.fs" />
     <Compile Include="Beam.fs" />
+    <Compile Include="BoltVisuals.fs" />
     <Compile Include="ArcLance.fs" />
     <Compile Include="PhysicsAndPool.fs" />
     <Compile Include="EngineTrails.fs" />
@@ -76,8 +77,10 @@
     <Compile Include="Economy.fs" />
     <Compile Include="Research.fs" />
     <Compile Include="Blockade.fs" />
+    <Compile Include="MissileProfiles.fs" />
     <Compile Include="Turret.fs" />
     <Compile Include="AI.fs" />
+    <Compile Include="Wingman.fs" />
     <Compile Include="FleetDefense.fs" />
     <Compile Include="CombatLights.fs" />
     <Compile Include="Encounters.fs" />
@@ -93,6 +96,7 @@
     <Compile Include="SaveUi.fs" />
     <Compile Include="HudLayout.fs" />
     <Compile Include="HudContacts.fs" />
+    <Compile Include="TargetMonitor.fs" />
     <Compile Include="HUD.fs" />
     <Compile Include="ShipyardUi.fs" />
     <Compile Include="StartHangar.fs" />
@@ -104,7 +108,14 @@
     <Compile Include="ResearchUi.fs" />
     <Compile Include="BlockadeUi.fs" />
     <Compile Include="Bench.fs" />
+    <Compile Include="DuelFlight.fs" />
+    <Compile Include="WraithShield.fs" />
+    <Compile Include="WraithPower.fs" />
     <Compile Include="Prologue.fs" />
+    <Compile Include="DuelWeapons.fs" />
+    <Compile Include="DuelExercises.fs" />
+    <Compile Include="Duel.fs" />
+    <Compile Include="DuelUi.fs" />
     <Compile Include="Main.fs" />
   </ItemGroup>
 

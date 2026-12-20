@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   tier, recipe, budget, secondaryTime, finaleParticles, blastPoints, throttle, trailsAllowed, scaled,
-  hitScale, hitSparks, boltStyles, boltStyleId,
+  hitScale, hitSparks, boltStyles, boltStyleId, shake, shakeReach,
 } from "../build/CombatVfx.js";
 import {
   WorldModule_create as createWorld, WorldModule_reset as resetWorld, ShipModule_reset as resetShip,
@@ -109,7 +109,7 @@ test("each role's destruction stays inside its particle budget and plays its tim
   assert.equal(results[0].flashes, 0, "a drone is one flash, set on the kill itself");
 });
 
-test("a small ship explodes at once with fire, sparks, debris and one ring", () => {
+test("a small ship explodes at once with fire, sparks, debris and two rings", () => {
   const world = emptyWorld();
   hitShip(world, enemy(world, 0, 0, new Vec3(0, 0, 0)), 1e6, false);
   const [glow, debris, streak, ring, smoke, fuse] = kinds(world);
@@ -117,7 +117,39 @@ test("a small ship explodes at once with fire, sparks, debris and one ring", () 
   assert.equal(glow, r.Fire + r.Core + 1);
   assert.equal(streak, r.Sparks + r.Shards);
   assert.equal(debris, r.Debris);
-  assert.deepEqual([ring, smoke, fuse], [1, 0, 0]);
+  assert.deepEqual([ring, smoke, fuse], [2, 0, 0]);
+});
+
+test("the main blast of a heavy ship reports a blast wave, a small ship does not", () => {
+  const waves = role => {
+    const world = emptyWorld();
+    hitShip(world, enemy(world, 0, role, new Vec3(0, 0, 0)), 1e6, false);
+    const found = [];
+    for (let i = 1; i <= 4 / STEP; i++) {
+      step(world, STEP);
+      for (const event of world.Events) if (event.cases()[event.tag] === "BlastWave") found.push({ at: i * STEP, tier: event.fields[2], size: event.fields[1] });
+      world.Events.length = 0;
+    }
+    return found;
+  };
+  assert.deepEqual(waves(0), [], "a drone is a single pop");
+  const gunship = waves(2);
+  assert.equal(gunship.length, 1);
+  assert.equal(gunship[0].tier, HEAVY);
+  assert.ok(Math.abs(gunship[0].at - recipe(HEAVY).Finale) < 0.05, `the wave comes with the finale (${gunship[0].at}s)`);
+  assert.ok(gunship[0].size > 6.5);
+  assert.equal(waves(4).length, 1, "the corvette's core breach is one wave");
+});
+
+test("explosions shake the camera by size and distance", () => {
+  assert.ok(shake(3.6, 0) >= 0.9 && shake(3.6, 0) <= 1.2, "a drone at point blank is a firm kick");
+  assert.ok(shake(3.6, 60) > 0.6, "a kill at gun range is still felt");
+  assert.equal(shake(3.6, shakeReach(3.6)), 0);
+  assert.equal(shake(3.6, 5000), 0);
+  for (const distance of [0, 50, 150]) assert.ok(shake(20, distance) > shake(8, distance) && shake(8, distance) > shake(3.6, distance), "bigger ships shake harder");
+  assert.ok(shakeReach(20) > shakeReach(8) && shakeReach(8) > shakeReach(3.6), "and from further away");
+  assert.ok(shake(200, 0) <= 2.2 && shakeReach(200) <= 900, "capped for the cruiser");
+  for (let d = 0; d < 300; d += 10) assert.ok(shake(8, d) >= shake(8, d + 10), "falls off with distance");
 });
 
 test("heavy and capital ships add chunks, afterglow and fuses along the hull", () => {
