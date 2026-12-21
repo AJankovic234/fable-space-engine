@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Space 2601AE · Story-Media-QA-Bericht</title>
+<style>
+  body { font: 14px/1.5 system-ui, "Segoe UI", sans-serif; background: #0f1115; color: #e8e2d8; margin: 0; padding: 24px; }
+  h1, h2 { font-weight: 600; color: #ffd08a; }
+  .summary { background: #191c24; padding: 12px 16px; border-radius: 6px; margin-bottom: 20px; border-left: 3px solid #e0a24c; }
+  .card { background: #171a22; border: 1px solid #2b3040; border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  .card header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .meta { color: #aeb6c7; font-size: 12.5px; margin: 4px 0; }
+  .role { background: #262c3a; color: #d8c3a2; padding: 1px 6px; border-radius: 4px; font-size: 11px; text-transform: uppercase; }
+  code { color: #8ad6ff; font-size: 12px; }
+  audio { width: 100%; max-width: 520px; margin: 6px 0; }
+  img.sheet { width: 100%; max-width: 960px; border-radius: 4px; border: 1px solid #2b3040; margin: 8px 0; display: block; }
+  ul { margin: 6px 0 0 18px; padding: 0; }
+  .iss { font-size: 12.5px; margin: 2px 0; }
+  .iss.fail { color: #ff8e8e; }
+  .iss.warn { color: #ffd07a; }
+  .iss.ok { color: #8ce3a4; }
+  .badge { padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 700; letter-spacing: .06em; }
+  .badge.pass { background: #1d4d2f; color: #9df2b7; }
+  .badge.warn { background: #594114; color: #ffd88a; }
+  .badge.fail { background: #5c1f24; color: #ffa6ab; }
+</style>
+</head>
+<body>
+<h1>Space 2601AE · Story-Media-QA-Bericht</h1>
+<div class="summary">
+  Stand: 2026-12-21T20:21:45+00:00 · Gesamt: <b>15</b> · PASS: <b>15</b> · WARN: <b>0</b> · FAIL: <b>0</b>
+</div>
+<h2>Videos (4)</h2>
+
+        <article class="card">
+          <header>
+            <div><strong>Film A · Aufwachen an Dock zwei</strong> <code>kestrel-erwachen.mp4</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <p class="meta">Dauer: 16.0 s · 1920×1080 · 24.0 fps · h264 · 14.33 MB · Tonspur: nein</p>
+          
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>Film C · Kennung Kestrel-04</strong> <code>kestrel-kennung.mp4</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <p class="meta">Dauer: 16.0 s · 1920×1080 · 24.0 fps · h264 · 10.51 MB · Tonspur: nein</p>
+          
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>Film D · Wrackplatz hinter Dock zwei</strong> <code>kestrel-wrackplatz.mp4</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <p class="meta">Dauer: 16.0 s · 1920×1080 · 24.0 fps · h264 · 11.77 MB · Tonspur: nein</p>
+          
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>Film B · Stack-Versiegelung (Insert, 5,2 s genutzt)</strong> <code>prolog-02c-stack-innen.mp4</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <p class="meta">Dauer: 8.0 s · 1920×1080 · 24.0 fps · h264 · 13.3 MB · Tonspur: nein</p>
+          
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+<h2>Audios (11)</h2>
+
+        <article class="card">
+          <header>
+            <div><strong>T1 · Lukenschlag</strong> <span class="role">foley</span> <code>kestrel_sfx_hatch.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_sfx_hatch.mp3"></audio>
+          <p class="meta">Dauer: 3.11 s · 48000 Hz (stereo) · -16.0 LUFS · TP: -6.8 dBTP · Onset: 38.2 ms · Pause max: 0.0 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 28.0% · 250–1.5k: 11.0% · 1.5–4k: 47.1% · &gt;4k: 13.9%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>T2 · Dock-2-Raumatmo</strong> <span class="role">ambience</span> <code>kestrel_amb_dock2.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_amb_dock2.mp3"></audio>
+          <p class="meta">Dauer: 23.5 s · 48000 Hz (stereo) · -28.0 LUFS · TP: -17.0 dBTP · Onset: 3.4 ms · Pause max: 0.0 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 16.3% · 250–1.5k: 82.9% · 1.5–4k: 0.8% · &gt;4k: 0.0%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>T3 · Scanner-Zeile</strong> <span class="role">ui</span> <code>kestrel_sfx_scan_line.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_sfx_scan_line.mp3"></audio>
+          <p class="meta">Dauer: 0.42 s · 48000 Hz (mono) · -19.0 LUFS · TP: -13.8 dBTP · Onset: 0.6 ms · Pause max: 0.0 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 0.5% · 250–1.5k: 99.5% · 1.5–4k: 0.0% · &gt;4k: 0.0%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>T4 · Kennungsstempel</strong> <span class="role">foley</span> <code>kestrel_sfx_stamp.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_sfx_stamp.mp3"></audio>
+          <p class="meta">Dauer: 0.87 s · 48000 Hz (stereo) · -17.5 LUFS · TP: -3.8 dBTP · Onset: 33.7 ms · Pause max: 0.0 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 13.0% · 250–1.5k: 13.7% · 1.5–4k: 24.2% · &gt;4k: 49.1%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>T5 · Stack-Erinnerungsfetzen</strong> <span class="role">foley</span> <code>prolog_sfx_stack_memory.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/prolog_sfx_stack_memory.mp3"></audio>
+          <p class="meta">Dauer: 5.2 s · 48000 Hz (stereo) · -18.5 LUFS · TP: -4.4 dBTP · Onset: 19.5 ms · Pause max: 0.0 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 63.5% · 250–1.5k: 35.8% · 1.5–4k: 0.7% · &gt;4k: 0.0%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>Voss Satz 1</strong> <span class="role">voice</span> <code>kestrel_wake_01_voss.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_01_voss.mp3"></audio>
+          <p class="meta">Dauer: 7.4 s · 48000 Hz (mono) · -19.0 LUFS · TP: -1.0 dBTP · Onset: 3.0 ms · Pause max: 0.52 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 46.0% · 250–1.5k: 35.0% · 1.5–4k: 7.3% · &gt;4k: 11.7%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>Voss Satz 2</strong> <span class="role">voice</span> <code>kestrel_wake_02_voss.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_02_voss.mp3"></audio>
+          <p class="meta">Dauer: 8.1 s · 48000 Hz (mono) · -20.4 LUFS · TP: -1.2 dBTP · Onset: 15.0 ms · Pause max: 0.66 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 48.4% · 250–1.5k: 32.6% · 1.5–4k: 7.7% · &gt;4k: 11.3%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>Voss Satz 3</strong> <span class="role">voice</span> <code>kestrel_wake_03_voss.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_03_voss.mp3"></audio>
+          <p class="meta">Dauer: 7.4 s · 48000 Hz (mono) · -18.1 LUFS · TP: -2.6 dBTP · Onset: 14.6 ms · Pause max: 0.84 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 51.6% · 250–1.5k: 23.9% · 1.5–4k: 7.3% · &gt;4k: 17.2%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>Voss Satz 4</strong> <span class="role">voice</span> <code>kestrel_wake_04_voss.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_04_voss.mp3"></audio>
+          <p class="meta">Dauer: 6.97 s · 48000 Hz (mono) · -19.2 LUFS · TP: -1.0 dBTP · Onset: 5.8 ms · Pause max: 0.56 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 48.7% · 250–1.5k: 36.7% · 1.5–4k: 8.9% · &gt;4k: 5.7%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>Voss Satz 5</strong> <span class="role">voice</span> <code>kestrel_wake_05_voss.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_05_voss.mp3"></audio>
+          <p class="meta">Dauer: 9.05 s · 48000 Hz (mono) · -18.8 LUFS · TP: -1.0 dBTP · Onset: 15.0 ms · Pause max: 0.8 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 41.0% · 250–1.5k: 38.5% · 1.5–4k: 5.3% · &gt;4k: 15.2%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+        <article class="card">
+          <header>
+            <div><strong>Voss Satz 6</strong> <span class="role">voice</span> <code>kestrel_wake_06_voss.mp3</code></div>
+            <span class="badge pass">PASS</span>
+          </header>
+          <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_06_voss.mp3"></audio>
+          <p class="meta">Dauer: 10.03 s · 48000 Hz (mono) · -20.8 LUFS · TP: -1.5 dBTP · Onset: 15.0 ms · Pause max: 0.74 s</p>
+          <p class="meta">Bänder: &lt;250 Hz: 53.7% · 250–1.5k: 27.6% · 1.5–4k: 7.1% · &gt;4k: 11.7%</p>
+          <ul><li class="iss ok">Keine Befunde</li></ul>
+        </article>
+</body>
+</html>

@@ -1,0 +1,740 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ | Freie Werften · Space 2601AE</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--cyan:#83e5ed;--gold:#ffb36b;--line:#46607085;--sub:#adc0cd}
+body{margin:0;background:#09121c;color:#f1f5f6;font:16px/1.4 "Segoe UI",sans-serif}
+main{width:min(100%,1840px);margin:auto;padding:clamp(16px,2.1vw,42px) 3vw 20px}
+header,footer,.row,.toolbar,.presets,.tag,nav,.tools{display:flex;align-items:center}
+header,footer,.row,.toolbar{justify-content:space-between}
+header{margin-bottom:1.55vw;gap:16px}
+.brand{display:flex;align-items:center;gap:18px}
+.logo{width:clamp(46px,4vw,82px);height:auto}
+h1,h2,.name{font:600 clamp(30px,2.5vw,47px)/1.13 Bahnschrift,"Segoe UI",sans-serif;letter-spacing:-.02em;margin:3px 0 0}
+small,.serial,.tag,.micro{font:600 clamp(10px,.77vw,15px)/1.4 Consolas,monospace;text-transform:uppercase;letter-spacing:.12em}
+small,.serial{color:var(--cyan)}
+.micro{color:var(--sub)}
+button{cursor:pointer;background:transparent;color:inherit;font:inherit;border:1px solid var(--line);border-radius:4px;padding:9px 16px}
+button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+button:hover{background:#1b3444;color:white;border-color:#76aac1}
+button[aria-pressed=true]{color:var(--cyan);border-color:#67b8c2;background:#14303d}
+nav,.presets,.tools{gap:7px;flex-wrap:wrap}
+nav button,.toolbar button{font-weight:500;font-size:clamp(14px,.9vw,17px)}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(10px,1vw,20px)}
+#family{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(10px,1vw,20px)}
+#family .card img{aspect-ratio:1.88}
+#family.ruler{grid-template-columns:1fr;gap:6px}
+.ruler .entry{display:grid;grid-template-columns:19% minmax(0,1fr);align-items:center;text-align:left;padding:0 1.4vw}
+.ruler img{width:100%;display:block}
+.ruler .name{font-size:clamp(16px,1.28vw,24px)}
+.ruler .length{display:block;color:var(--gold);margin-top:5px}
+.ruler .profile{position:relative;background:linear-gradient(90deg,#96c3da22 1px,transparent 1px) center/8.33333% 100%}
+.ruler .profile:after{content:"";position:absolute;inset:5% auto 5% 4.16667%;width:var(--extent);border-inline:1px dashed #8deaff80}
+#grid.corvettes{grid-template-columns:repeat(2,minmax(0,1fr))}
+#grid.corvettes:not(.closeups) img{aspect-ratio:2}
+#grid.corvettes .mounts{font-size:clamp(13px,1vw,18px)}
+#grid.corvettes .tag{min-height:3.1em}
+#choices.corvettes{grid-template-columns:repeat(4,minmax(0,1fr))}
+#release{color:var(--cyan);border-color:#67b8c2;background:#14303d}
+#release:hover{border-color:var(--cyan)}
+.mounts.gnat{color:var(--gold)}
+.studio{position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--line);background:radial-gradient(ellipse at 63% 39%,#2c4556,#152836 62%,#101e2b)}
+.studio:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#c7f5ff09 1px,transparent 1px),linear-gradient(#c7f5ff09 1px,transparent 1px);background-size:44px 44px;mask-image:linear-gradient(60deg,#000,transparent 62%,#000)}
+.card{text-align:left;padding:0;display:block;min-width:0;transition:border-color .15s}
+.card:hover{background:radial-gradient(ellipse at 63% 39%,#354e60,#142c40 72%);border-color:var(--cyan)}
+.row{padding:1vw 1.2vw 0}
+#grid.closeups .row{padding-bottom:clamp(7px,.7vw,12px)}
+.name{font-size:clamp(20px,1.58vw,31px);display:block}
+.num{font:clamp(15px,1vw,21px) Consolas,monospace;color:#93acbc;align-self:start;padding-top:4px}
+.price{color:var(--gold);font:600 clamp(14px,1.05vw,20px) Consolas,monospace;white-space:nowrap;align-self:start;padding-top:4px}
+.mounts{display:block;color:var(--cyan);font-size:clamp(11px,.82vw,16px);text-align:right}
+.row>span:last-child:has(.price){text-align:right}
+#specs{font-size:15px;display:grid;grid-template-columns:1fr auto;gap:4px 8px;margin:0;color:var(--sub)}
+#specs dd{margin:0;text-align:right;color:var(--cyan)}#specs dd:first-of-type{color:var(--gold)}
+.card img{width:100%;aspect-ratio:1.48;display:block;object-fit:contain;transition:transform .25s}
+.card:hover img{transform:scale(1.055)}
+.tag{position:relative;padding:.7vw 1.15vw;border-top:1px solid var(--line);background:#09141e70;color:#c3d6e0;letter-spacing:.06em;gap:.62em}
+.tag:before{content:"";height:8px;width:8px;background:var(--tint);box-shadow:0 0 10px var(--tint);border-radius:50%}
+.tag:after{content:"↗";color:var(--cyan);margin-left:auto;font:1.2em "Segoe UI Symbol",sans-serif}
+footer{padding:18px 0;color:var(--sub);font-size:clamp(13px,.9vw,17px);gap:8px;flex-wrap:wrap}
+footer span:first-child{color:var(--gold)}
+[hidden]{display:none!important}
+#focus{display:grid;grid-template-columns:minmax(0,1fr) clamp(285px,21vw,356px);gap:1.1vw}
+#stage{min-width:0;min-height:clamp(420px,61vh,880px);border-radius:5px}
+canvas{display:block;width:100%;height:100%;position:absolute;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+#labels{position:absolute;inset:0;pointer-events:none;display:flex}
+#labels span{text-align:center;width:50%;padding:18px 0;font-weight:600}
+#labels span:last-child{border-left:1px solid var(--line);color:var(--sub)}
+.axis{position:absolute;pointer-events:none;bottom:15px;left:18px}
+.axis.closeup{color:white;background:#09121cdd;padding:5px 9px;border-left:2px solid var(--cyan)}
+aside{padding:clamp(16px,1.54vw,29px);background:#111f2c;border:1px solid var(--line);border-radius:5px;display:flex;flex-direction:column;justify-content:center;gap:12px}
+h2{font-size:clamp(29px,2vw,40px)}
+#role{color:var(--gold)}
+p{color:#c1d0db;margin:0 0 15px;line-height:1.6}
+#choices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+#choices button{padding:1px 0 5px;color:#c6d9e3;font:12px Consolas,monospace}
+#choices img{display:block;width:100%;margin-bottom:2px}
+.toolbar{grid-column:1/-1;gap:10px;flex-wrap:wrap}
+#notice{color:var(--gold);padding:30px 0}
+@media(max-width:1050px){
+  #grid{grid-template-columns:repeat(2,1fr)}.row{padding:15px 16px 0}.tag{padding:12px 15px}
+  #focus{grid-template-columns:1fr}#stage{min-height:51vh}#choices{grid-template-columns:repeat(8,1fr)}
+  .toolbar{grid-row:2}header{margin-bottom:16px}nav button,.toolbar button{padding:8px 11px}
+}
+@media(max-width:1250px){header{flex-wrap:wrap}}
+@media(max-width:680px){
+  #grid.corvettes{grid-template-columns:1fr}
+  .ruler .entry{grid-template-columns:1fr;padding:9px}
+  .ruler .caption{display:flex;gap:10px;align-items:center}
+  .ruler .length{margin-left:auto}
+  #family{grid-template-columns:1fr}
+  header{align-items:flex-start;flex-direction:column}.brand{gap:11px}
+  .num{display:none}.row{padding:10px 8px 0}.name{font-size:clamp(15px,4.2vw,22px)}
+  .row:has(.price){flex-wrap:wrap;gap:4px}.row>span:last-child:has(.price){display:flex;width:100%;justify-content:space-between;align-items:center}
+  .price,.mounts{font-size:clamp(10px,2.7vw,13px);padding:0}
+  .tag{font-size:10px;min-height:46px;padding:6px;letter-spacing:0}.tag:before{flex-shrink:0}.tag:after{display:none}
+  #stage{min-height:43vh}#choices{grid-template-columns:repeat(4,1fr)}.axis{font-size:9px;left:9px}
+  .presets,.tools{gap:5px}#labels span{font-size:14px}.toolbar button{padding:8px 9px}
+}
+</style>
+<main>
+<header>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 80 74" aria-hidden="true"><path fill="#dcf3fa" d="M1 21 32 35 40 2 48 35 79 21 48 54 40 72 32 54Z"/><path fill="#0b1821" d="M15 31 40 43 65 31 40 54Z"/><path fill="#ffb36b" d="M5 9 29 19 27 28 11 19ZM75 9 51 19 53 28 69 19Z"/></svg>
+    <div><small>Space 2601AE &nbsp;/&nbsp; Freie Werften</small><h1>__TITLE__</h1></div>
+  </div>
+  <nav aria-label="Ansicht">
+    <button id="all" aria-pressed="true">Übersicht</button>
+    <button id="rear" aria-pressed="false">Alle von hinten</button>
+    <button id="details" aria-pressed="false" hidden>Details</button>
+    <button id="line" aria-pressed="false" hidden>Gnat-Linie</button>
+    <button id="single" aria-pressed="false">3D-Ansicht</button>
+    <button id="paired" aria-pressed="false" hidden>Schwer ↔ Leicht</button>
+    <button id="compare" aria-pressed="false">Mit Sperber vergleichen</button>
+  </nav>
+</header>
+<div id="notice" role="status">Die Werft lädt die Modelle …</div>
+<section id="grid" aria-label="Schiffsentwürfe"></section>
+<section id="family" aria-label="Drei Frachter mit gekoppelter und abgekoppelter Nano-Gnat" hidden></section>
+<section id="focus" hidden>
+  <div id="stage" class="studio">
+    <canvas id="view" aria-label="3D-Modell drehen und zoomen" tabindex="0"></canvas>
+    <div id="labels" hidden><span id="candidate"></span><span id="reference"></span></div>
+    <div id="scale" class="axis micro"></div>
+  </div>
+  <aside>
+    <div><small id="code"></small><h2 id="name"></h2></div>
+    <b id="role"></b>
+    <dl id="specs" hidden>
+      <dt>Richtpreis</dt><dd id="price"></dd>
+      <dt id="firstLabel">Tempo</dt><dd id="speed"></dd>
+      <dt id="secondLabel">Panzerung</dt><dd id="armor"></dd>
+      <dt id="thirdLabel">Geschütztürme</dt><dd id="turrets"></dd>
+    </dl>
+    <button id="release" hidden>Nano-Gnat abkoppeln</button>
+    <p id="detail"></p>
+    <div class="micro">Entwurf wählen</div>
+    <div id="choices"></div>
+  </aside>
+  <div class="toolbar">
+    <div class="presets">
+      <div class="presets" id="angles"><button>Schräg</button><button>Oben</button><button>Bug</button><button>Heck</button><button>Seite</button><button>Heck schräg</button><button>Unten</button></div>
+      <button id="inspect" aria-pressed="false" hidden>Nahaufnahme</button>
+    </div>
+    <div class="tools">
+      <button id="out" aria-label="Verkleinern">−</button><button id="reset">Zurücksetzen</button><button id="in" aria-label="Vergrößern">+</button>
+      <button id="spin" aria-pressed="false">Automatisch drehen</button>
+    </div>
+  </div>
+</section>
+<footer><span id="series"></span><span id="guide">Modell anklicken, um es von allen Seiten zu betrachten.</span></footer>
+</main>
+<script type="module">
+const {fleet,reference,light}=__FLEET__;
+const freighters=!!fleet[0].capacity;
+const corvettes=!!fleet[0].metres;
+const series='Entwurfsstudie  /  '+String(fleet.length).padStart(2,'0')+' Modelle';
+const byId=id=>document.getElementById(id);
+const credits=s=>s.credits.toLocaleString('de-DE')+' CR';
+const armament=s=>s.stealth?'Tarnung · 0 Türme':s.turrets===1?'1 Turm':s.turrets+' Türme';
+const canvas=byId('view'), gl=canvas.getContext('webgl2',{alpha:true,antialias:true,preserveDrawingBuffer:true});
+const dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0);
+const norm=a=>a.map(x=>x/Math.hypot(...a));
+const cross=([x,y,z],[u,v,w])=>[y*w-z*v,z*u-x*w,x*v-y*u];
+function program(vertex,fragment){
+  const p=gl.createProgram();
+  for(const [kind,src] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+    const sh=gl.createShader(kind);
+    gl.shaderSource(sh,'#version 300 es\nprecision highp float;\n'+src);
+    gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(p,sh);
+  }
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+  return p;
+}
+const projection=`
+  uniform vec3 rightAxis,upAxis,eye;
+  uniform float depthScale;
+  uniform vec2 shift;
+  vec4 project(vec3 p){
+    return vec4(dot(p,rightAxis)+shift.x,dot(p,upAxis)+shift.y,-dot(p,eye)*depthScale,1.);
+  }`;
+const lighting=`
+  uniform mat3 sun;
+  vec3 fromSun(vec3 p){
+    vec3 q=sun*p;
+    return vec3(q.xy,-q.z)/4.2;
+  }`;
+const meshVS=`
+  uniform vec3 offset;
+  layout(location=0) in vec3 pos;
+  layout(location=1) in vec3 normal;
+  layout(location=2) in vec4 material;
+  layout(location=3) in vec3 edgeDistances;
+  out vec3 edges;
+  out vec3 n,p;
+  out vec4 m;
+  void main(){
+    gl_Position=project(pos+offset);
+    n=normal; p=pos; m=material;
+    edges=edgeDistances;
+  }`;
+const meshFS=`
+  in vec3 n,p;
+  in vec3 edges;
+  in vec4 m;
+  uniform vec3 eye;
+  uniform bool panelLines;
+  uniform highp sampler2DShadow depthMap;
+  out vec4 color;
+  float shadow(vec3 N,vec3 L){
+    vec3 uv=fromSun(p+(N*.007+L*.004)/length(sun[0]))*.5+.5;
+    float sum=0.;
+    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+      sum+=texture(depthMap,uv+vec3(float(i),float(j),0.)*.0012);
+    }
+    return sum/9.;
+  }
+  void main(){
+    vec3 N=normalize(n),L=normalize(vec3(sun[0].z,sun[1].z,sun[2].z));
+    vec3 R=reflect(-eye,N);
+    float face=max(0.,dot(N,eye)),edge=pow(1.-face,3.);
+    float lit=shadow(N,L);
+    float direct=max(0.,dot(N,L))*lit;
+    float gloss=max(dot(normalize(eye+L),N),0.);
+    float rim=max(0.,dot(N,normalize(vec3(.64,.42,.71))));
+    float metal=step(.99,-m.w)*(1.-step(1.99,-m.w));
+    float spec=pow(gloss,mix(42.,82.,metal))*lit;
+    vec3 sky=mix(vec3(.055,.105,.17),vec3(.62,.816,1.),smoothstep(-.35,.88,R.y));
+    float strip=smoothstep(.932,.951,dot(R,normalize(vec3(.36,.79,-.56))));
+    float horizon=smoothstep(.87,.902,R.y)*(1.-smoothstep(.939,.948,R.y));
+    vec3 env=sky*(.42+.64*pow(max(R.y,0.),3.))+vec3(.8,.96,1.)*(strip*.66+horizon*.55);
+    vec3 base=pow(m.rgb,vec3(1.84));
+    // Lack und Metall haben eine feine, modellfeste Körnung.
+    vec3 seed=fract(floor(p*146.)*vec3(.1031,.1030,.0973));
+    seed+=dot(seed,seed.yzx+33.33);
+    float grain=fract((seed.x+seed.y)*seed.z)-.5;
+    base*=1.+grain*(.072+.087*metal);
+    // Lackabrieb nur an den echten Kanten. Die Breite bleibt beim Zoomen
+    // modellfest, der Pixelanteil wird bei kleinen Ansichten heruntergeregelt.
+    float dist=min(edges.x,min(edges.y,edges.z));
+    float footprint=max(fwidth(dist),.001);
+    float lip=(1.-smoothstep(.0,.012+footprint,dist))*min(1.,.017/footprint);
+    float wear=lip*(.34+.66*smoothstep(-.2,.37,grain));
+    base=mix(base,vec3(.54,.57,.59),wear*.38*(1.-step(1.99,-m.w)));
+    float skyLight=.54+.46*N.y;
+    vec3 fill=vec3(.32,.43,.57)*skyLight+vec3(.14,.155,.20)*(1.-skyLight);
+    // Arbeitslicht am Hangarboden, wenn die Kamera unter das Schiff schwenkt.
+    fill+=smoothstep(.0,.8,-eye.y)*vec3(.73,.79,.87)*(.27+.73*face);
+    vec3 c=base*(fill+vec3(1.03,.96,.89)*direct+vec3(.38,.49,.64)*rim);
+    c+=mix(vec3(.3),.25+base,metal)*spec;
+    c+=env*(.017+edge*.35+metal*(base*.42+.041));
+    c+=vec3(.24,.57,.99)*rim*rim*(.06+.65*edge);
+    c=c/(.99+.246*c);
+    if(m.w<=-2. && m.w> -3.){
+      // Spiegelung des Hangartors im Kanzelglas
+      float glint=smoothstep(.35,.8,R.y);
+      c=base*(1.15+1.6*glint)+env*(.034+.18*glint+.72*edge)+vec3(.58,.85,1.)*(spec+horizon*.15+strip*.2);
+      c+=vec3(.047,.105,.17)*pow(1.-abs(sin(p.z*2.7+.61)),3.);
+      c+=vec3(.025,.11,.14)*smoothstep(.24,.29,R.y)*(1.-smoothstep(.29,.32,R.y));
+    }
+    // Bei den Korvetten bleibt die dunkle Fuge auch im Überblick erkennbar.
+    // Die zweite, schmale Lichtkante sitzt im Blech. Die Begrenzung auf
+    // Modellmaße hält entfernte Kleinteile frei von dicken Umrissen.
+    if(panelLines){
+      float px=clamp(footprint,.006,.22);
+      float width=clamp(.65*px,.016,.072);
+      float ink=1.-smoothstep(width-.5*px,width+.5*px,dist);
+      float bevel=1.-smoothstep(0.,max(.021,px),abs(dist-width-.69*px));
+      float strength=min(1.,.112/px);
+      c*=1.-.73*ink*strength;
+      c+=bevel*strength*(.026+.066*direct+.026*metal)*vec3(.81,.9,1.);
+    }
+    if(m.w>0.) c=pow(m.rgb,vec3(1.62))*(1.+m.w)+m.rgb*.06;
+    color=vec4(pow(max(c,vec3(0.)),vec3(.51)),1.);
+  }`;
+const plumeVS=projection+`
+  uniform vec4 nozzle;
+  out vec2 uv;
+  void main(){
+    uv=vec2(gl_VertexID%2,gl_VertexID/2);
+    vec3 radial=normalize(cross(eye,vec3(0,0,1))+vec3(.0001,0.,0.));
+    vec3 p=nozzle.xyz+vec3(0.,0.,nozzle.w*(.06+uv.x*4.9));
+    gl_Position=project(p+radial*(uv.y-.5)*nozzle.w*3.1);
+  }`;
+const plumeFS=`
+  uniform vec3 tint;
+  uniform vec3 eye;
+  in vec2 uv;
+  out vec4 color;
+  void main(){
+    float t=uv.x,w=abs(uv.y-.5)*2.;
+    float fade=(1.-t)*(1.-t);
+    float cone=exp(-5.*w*w/(.04+fade));
+    float glow=fade*(cone+.38*exp(-3.9*w*w));
+    color=vec4(tint*glow+vec3(.81)*pow(glow,3.),min(1.,glow*1.6))*(1.-smoothstep(.94,.996,abs(eye.z)));
+  }`;
+const glowVS=`
+  out vec2 uv;
+  void main(){
+    uv=vec2(gl_VertexID%2,gl_VertexID/2);
+    gl_Position=vec4(uv*2.-1.,0.,1.);
+  }`;
+const glowFS=`
+  uniform sampler2D frame;
+  in vec2 uv;
+  out vec4 color;
+  void main(){
+    vec2 stepSize=vec2(1.)/vec2(textureSize(frame,0));
+    vec3 glow=vec3(0.);
+    for(int j=0;j<20;j++){
+      float a=float(j)*2.39996, r=1.+float(j)*.97;
+      vec3 c=texture(frame,uv+vec2(cos(a),sin(a))*r*stepSize).rgb;
+      float hot=smoothstep(.954,1.,max(c.r,max(c.g,c.b)));
+      glow+=hot*c*c*(1.-r*.038);
+    }
+    color=vec4(glow*.053,length(glow)*.02);
+  }`;
+let shadowPass,mainPass,plumePass,glowPass,screen,lightMatrix;
+const loc=(prog,name)=>gl.getUniformLocation(prog,name);
+function setup(){
+  shadowPass=program(lighting+'layout(location=0) in vec3 pos; void main(){gl_Position=vec4(fromSun(pos),1.);}','void main(){}');
+  mainPass=program(projection+meshVS,lighting+meshFS);
+  plumePass=program(plumeVS,plumeFS);
+  glowPass=program(glowVS,glowFS);
+  screen=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,screen);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  const L=norm([-.43,.88,-.41]),X=norm(cross([0,1,0],L)),Y=cross(L,X);
+  lightMatrix=[0,1,2].flatMap(i=>[X[i],Y[i],L[i]]);
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.CULL_FACE);
+  gl.blendFunc(gl.ONE,gl.ONE);
+  gl.vertexAttrib3f(3,1,1,1);
+}
+// Pro Kante trägt nur der gegenüberliegende Punkt die Dreieckshöhe.
+// Die interpolierten Werte sind die Abstände zu den drei Kanten. Auf
+// ebenen Flächen bleiben die Diagonalen der Triangulierung unsichtbar.
+function plateEdges(v,excludeDecals){
+  const count=v.length/10, ids=new Map(), adjacent=new Map();
+  const values=new Float32Array(count*3);
+  const point=i=>{
+    const key=v[i]+','+v[i+1]+','+v[i+2];
+    if(!ids.has(key))ids.set(key,ids.size);
+    return ids.get(key);
+  };
+  for(let i=0;i<count;i+=3){
+    const keys=[point(i*10),point(i*10+10),point(i*10+20)];
+    for(let k=0;k<3;k++){
+      const a=(k+1)%3,b=(k+2)%3;
+      const key=Math.min(keys[a],keys[b])*count+Math.max(keys[a],keys[b]);
+      const j=adjacent.get(key);
+      if(j!==undefined){
+        if(excludeDecals)adjacent.delete(key);
+        const n=i*10+3,m=Math.floor(j/9)*30+3;
+        if(v[n]*v[m]+v[n+1]*v[m+1]+v[n+2]*v[m+2]>.985){
+          for(const d of [0,3,6])values[i*3+k+d]=values[j+d]=1;
+          continue;
+        }
+      }else adjacent.set(key,i*3+k);
+      const delta=t=>[0,1,2].map(d=>v[(i+t)*10+d]-v[(i+a)*10+d]);
+      const side=delta(b);
+      values[(i+k)*3+k]=Math.hypot(...cross(side,delta(k)))/Math.max(1e-8,Math.hypot(...side));
+    }
+  }
+  // Offene Außenkanten gehören z.B. zu den auflackierten Nummern,
+  // Schriftzügen und Zierstreifen. Sie werfen keine Blechkante.
+  if(excludeDecals)for(const j of adjacent.values()){
+    for(const d of [0,3,6])values[j+d]=1;
+  }
+  return values;
+}
+async function prepare(ship){
+  const packed=Uint8Array.from(atob(ship.mesh),x=>x.charCodeAt(0));
+  const stream=new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const v=new Float32Array(await new Response(stream).arrayBuffer());
+  ship.vao=gl.createVertexArray();
+  gl.bindVertexArray(ship.vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,v,gl.STATIC_DRAW);
+  for(const [a,len,start] of [[0,3,0],[1,3,3],[2,4,6]]){
+    gl.enableVertexAttribArray(a);
+    gl.vertexAttribPointer(a,len,gl.FLOAT,false,40,start*4);
+  }
+  ship.count=v.length/10;
+  if(ship.capacity||ship.metres){
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER,plateEdges(v,!!ship.metres),gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3,3,gl.FLOAT,false,0,0);
+  }
+  const unique=new Map();
+  for(let i=0;i<v.length;i+=10){
+    const p=[v[i],v[i+1],v[i+2]];
+    unique.set(p.map(x=>Math.round(x*100)).join(','),p);
+  }
+  ship.points=Array.from(unique.values());
+  const radius=ship.points.reduce((r,p)=>Math.max(r,Math.hypot(...p)+.1),4.2);
+  ship.depthScale=1/Math.max(14.3,radius+5*Math.max(...ship.jets.map(j=>j[3])));
+  ship.sun=lightMatrix.map(x=>x*4.2/radius);
+  const fb=gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+  ship.depth=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,ship.depth);
+  gl.texStorage2D(gl.TEXTURE_2D,1,gl.DEPTH_COMPONENT24,1024,1024);
+  for(const [k,val] of [[gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE],[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR]])
+    gl.texParameteri(gl.TEXTURE_2D,k,val);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,ship.depth,0);
+  gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+  gl.viewport(0,0,1024,1024);
+  gl.useProgram(shadowPass);
+  gl.uniformMatrix3fv(loc(shadowPass,'sun'),false,ship.sun);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.drawArrays(gl.TRIANGLES,0,ship.count);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.deleteFramebuffer(fb);
+}
+const presets=[corvettes?[-.93,.48]:[-.79,.55],[Math.PI,Math.PI/2],[0,0],[Math.PI,.08],[-Math.PI/2,0],corvettes?[-2.21,.38]:[-2.44,.41],[Math.PI,-Math.PI/2]];
+let gallery='all',inspecting=false;
+let released=false;
+let [yaw,pitch]=presets[0],zoom=1,index=0,mode='all',spin=false,frame=0,last=0;
+function render(ships,thumbnail=false,focus=null,free=false,profile=false){
+  const W=canvas.width/ships.length;
+  const [a,e]=thumbnail&&focus?[focus.yaw,focus.pitch]:[yaw,pitch];
+  const R=[-Math.cos(a),0,-Math.sin(a)];
+  const D=[Math.sin(a)*Math.cos(e),Math.sin(e),-Math.cos(a)*Math.cos(e)];
+  const U=cross(D,R);
+  // Eigenes Mesh und gemeinsame Kamera. Die Jägerdüsen bleiben in der
+  // Nähe der Schleuse aus, damit der Abgasstrahl nicht die Ladung trifft.
+  const assemblies=ships.map(ship=>{
+    const parts=[{ship,offset:[0,0,0]}];
+    if(ship.dock){
+      const {position,release}=ship.dock;
+      parts.push({ship:reference,offset:position.map((x,k)=>x+(free?release[k]:0))});
+    }
+    return parts;
+  });
+  const boxes=assemblies.map(parts=>{
+    if(focus)return {cx:dot(R,focus.target),cy:dot(U,focus.target),w:focus.width,h:focus.width*.675};
+    let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+    for(const {ship,offset} of parts){
+      const dx=dot(R,offset),dy=dot(U,offset);
+      for(const p of ship.points){
+        const x=dot(R,p)+dx,y=dot(U,p)+dy;
+        x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1);
+      }
+      // Die hellen Strahlkerne brauchen vor allem in der Draufsicht Platz.
+      if(ship.metres&&!profile)for(const [x,y,z,r] of ship.jets){
+        const tip=[x,y,z+3*r];
+        const tx=dot(R,tip),ty=dot(U,tip);
+        x0=Math.min(x0,tx);x1=Math.max(x1,tx);y0=Math.min(y0,ty);y1=Math.max(y1,ty);
+      }
+    }
+    return {cx:profile?x0+55:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0};
+  });
+  // Im Längenvergleich entsprechen 120 m genau einer Bildbreite. Alle
+  // Bugspitzen stehen bei 5 m, unabhängig von Breite und Höhe der Aufbauten.
+  if(profile)canvas.height=Math.ceil(Math.max(8,boxes[0].h+3)*W/120);
+  const H=canvas.height;
+  const fit=Math.min(...boxes.map(b=>Math.min(W/b.w,H/b.h)));
+  const scale=profile?W/120:focus?fit*zoom:thumbnail?fit*.885:Math.min(fit*.82,Math.min(W,H)/(ships.length===2?5.3:3.1))*zoom;
+  const ax=R.map(v=>v*scale*2/W),ay=U.map(v=>v*scale*2/H);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  ships.forEach((s,i)=>{
+    const b=boxes[i];
+    gl.viewport(i*W,0,W,H);
+    const camera=prog=>{
+      gl.useProgram(prog);
+      gl.uniform1f(loc(prog,'depthScale'),s.depthScale);
+      for(const [name,v] of [['eye',D],['rightAxis',ax],['upAxis',ay]]) gl.uniform3fv(loc(prog,name),v);
+      gl.uniform2f(loc(prog,'shift'),-b.cx*scale*2/W,-b.cy*scale*2/H);
+    };
+    camera(mainPass);
+    for(const {ship,offset} of assemblies[i]){
+      gl.uniform3fv(loc(mainPass,'offset'),offset);
+      gl.uniform1i(loc(mainPass,'panelLines'),ship.metres?1:0);
+      gl.uniformMatrix3fv(loc(mainPass,'sun'),false,ship.sun);
+      gl.bindVertexArray(ship.vao);
+      gl.bindTexture(gl.TEXTURE_2D,ship.depth);
+      gl.drawArrays(gl.TRIANGLES,0,ship.count);
+    }
+    gl.bindVertexArray(null);
+    if(profile)return;
+    camera(plumePass);
+    gl.enable(gl.BLEND);
+    gl.depthMask(false);gl.disable(gl.CULL_FACE);
+    gl.uniform3fv(loc(plumePass,'tint'),s.tint);
+    for(const nozzle of s.jets){
+      gl.uniform4fv(loc(plumePass,'nozzle'),nozzle);
+      gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+    }
+    gl.disable(gl.BLEND);gl.enable(gl.CULL_FACE);gl.depthMask(true);
+  });
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.bindTexture(gl.TEXTURE_2D,screen);
+  gl.copyTexImage2D(gl.TEXTURE_2D,0,gl.RGBA,0,0,canvas.width,canvas.height,0);
+  gl.useProgram(glowPass);
+  gl.disable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  gl.disable(gl.BLEND);
+  gl.enable(gl.DEPTH_TEST);
+}
+function draw(){
+  if(mode==='all')return;
+  const r=Math.min(devicePixelRatio,2);
+  const w=Math.round(canvas.clientWidth*r/2)*2,h=Math.round(canvas.clientHeight*r);
+  if(!w||!h)return;
+  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+  const other=mode==='compare'?reference:mode==='paired'?light[index]:null;
+  if(other)byId('reference').textContent=other.name+(other===reference&&!freighters?' · Serie':' · Leicht');
+  render(other?[fleet[index],other]:[fleet[index]],false,inspecting?fleet[index].closeup:null,released);
+}
+function press(b,on){b.setAttribute('aria-pressed',String(on))}
+function markAngle(k){
+  [...byId('angles').children].forEach((btn,i)=>press(btn,i===k));
+}
+function setDock(free){
+  released=free&&!!fleet[index].dock;
+  byId('release').hidden=!fleet[index].dock;
+  byId('release').textContent=released?'Nano-Gnat ankoppeln':'Nano-Gnat abkoppeln';
+}
+function select(i){
+  index=(i+fleet.length)%fleet.length;
+  setDock(false);
+  const ship=fleet[index];
+  for(const key of ['name','role','detail','code']) byId(key).textContent=ship[key];
+  if(ship.credits){
+    byId('price').textContent=credits(ship);
+    byId('speed').textContent=ship.metres?ship.metres+' m':ship.size??ship.speed;
+    byId('armor').textContent=ship.capacity??ship.armor;
+    byId('turrets').textContent=ship.armament??ship.range??(ship.stealth?'0 · Tarnung':ship.turrets);
+  }
+  byId('candidate').textContent=ship.name+(ship.metres?' · '+ship.metres+' m':'');
+  [...byId('choices').children].forEach((btn,k)=>press(btn,index===k));
+  if(inspecting)inspect();else draw();
+}
+function gnatLine(){
+  byId('guide').textContent='Kupplungsstudie · Ansicht anklicken, um die Nano-Gnat an- oder abzukoppeln.';
+  if(byId('family').childElementCount)return;
+  canvas.width=1128;canvas.height=600;
+  for(const free of [false,true])fleet.forEach((s,i)=>{
+    if(!s.dock)return;
+    const view=free ? [-1.12,.31] : [-.85,.49];
+    [yaw,pitch]=view;
+    render([s],true,null,free);
+    const card=byId('grid').children[i].cloneNode(true);
+    card.querySelector('img').src=canvas.toDataURL('image/png');
+    card.querySelector('.tag').textContent=free?'Nano-Gnat abgekoppelt':'Nano-Gnat gekoppelt';
+    card.querySelector('.mounts').textContent=s.capacity+' · '+s.range;
+    card.onclick=()=>{
+      select(i);setDock(free);show('single');
+      [yaw,pitch]=view;
+      markAngle(-1);draw();window.scrollTo(0,0);
+    };
+    byId('family').append(card);
+  });
+  angle(0);
+}
+function lengthChart(){
+  byId('guide').textContent='Gleicher Maßstab · Raster 10 m · Länge ohne Abgasstrahl';
+  const family=byId('family');
+  if(family.childElementCount)return;
+  canvas.width=1800;
+  yaw=-Math.PI/2;pitch=.33;
+  for(const [i,s] of [...fleet,reference].entries()){
+    render([s],true,null,false,true);
+    const z=s.points.map(p=>p[2]);
+    const metres=Math.max(...z)-Math.min(...z);
+    const row=document.createElement(s===reference?'div':'button');
+    row.className='entry studio';
+    row.style.setProperty('--extent',metres*100/120+'%');
+    row.innerHTML=`<span class="caption"><span class="serial">${s.code}</span><span class="name">${s.name}</span>
+      <span class="length">${metres.toLocaleString('de-DE',{maximumFractionDigits:2})} m</span></span>
+      <span class="profile"><img alt="" src="${canvas.toDataURL('image/png')}"></span>`;
+    if(s!==reference)row.onclick=()=>{select(i);show('single');angle(4);window.scrollTo(0,0)};
+    family.append(row);
+  }
+  angle(0);
+}
+function sheetSize(details){
+  canvas.width=corvettes?1440:960;
+  canvas.height=corvettes?(details?972:720):648;
+}
+function overview(key){
+  gallery=key;
+  byId('grid').classList.toggle('closeups',key==='details');
+  show('all');
+  angle(key==='rear'?5:0);
+  if(key==='line')return corvettes?lengthChart():gnatLine();
+  sheetSize(key==='details');
+  const cards=byId('grid').children;
+  for(let i=0;i<cards.length;i++){
+    const ship=fleet[i],focus=key==='details'?ship.closeup:null;
+    if(!ship[key]){
+      render([ship],true,focus);
+      ship[key]=canvas.toDataURL('image/png');
+    }
+    cards[i].querySelector('img').src=ship[key];
+    cards[i].querySelector('.tag').textContent=focus?focus.label:ship.role;
+  }
+}
+function show(m){
+  if(m==='all')rotate(false);
+  mode=m;zoom=1;
+  inspecting=false;
+  byId('scale').classList.remove('closeup');
+  press(byId('inspect'),false);
+  byId('inspect').hidden=m!=='single'||!fleet[index].closeup;
+  for(const key of ['all','rear','details','line','single','compare','paired'])press(byId(key),key===(mode==='all'?gallery:mode));
+  byId('focus').hidden=mode==='all';
+  byId('grid').hidden=mode!=='all'||gallery==='line';
+  byId('family').hidden=mode!=='all'||gallery!=='line';
+  byId('series').textContent=byId('family').hidden?series:corvettes?'Längenvergleich  /  04 Korvetten und Sperber':'Gnat-Linie  /  03 Modelle';
+  byId('labels').hidden=mode!=='compare'&&mode!=='paired';
+  byId('scale').textContent=byId('labels').hidden?'Freie Ansicht':'Gleicher Maßstab · Entwurfsgrößen';
+  byId('guide').textContent=mode==='all'?'Modell anklicken, um es von allen Seiten zu betrachten.':'Ziehen zum Drehen · Mausrad zum Zoomen · Pfeiltasten zum Wechseln';
+  draw();
+}
+function animate(t){
+  if(last)yaw+=Math.min(.07,(t-last)/1000)*.57;
+  last=t;draw();frame=requestAnimationFrame(animate);
+}
+function rotate(on){
+  cancelAnimationFrame(frame);
+  spin=on;press(byId('spin'),spin);
+  if(spin){markAngle(-1);last=0;frame=requestAnimationFrame(animate)}
+}
+function angle(k){
+  inspecting=false;press(byId('inspect'),false);
+  byId('scale').classList.remove('closeup');
+  if(mode==='single')byId('scale').textContent='Freie Ansicht';
+  rotate(false);[yaw,pitch]=presets[k];zoom=1;markAngle(k);draw();
+}
+function inspect(){
+  const shot=fleet[index].closeup;
+  rotate(false);inspecting=true;zoom=1;yaw=shot.yaw;pitch=shot.pitch;
+  press(byId('inspect'),true);markAngle(-1);
+  byId('scale').classList.add('closeup');
+  byId('scale').textContent=shot.label;draw();
+}
+function magnify(factor){zoom=Math.min(3,Math.max(.5,zoom*factor));draw()}
+function controls(){
+  for(const key of ['all','rear','details','line'])byId(key).onclick=()=>overview(key);
+  byId('release').onclick=()=>{
+    setDock(!released);rotate(false);zoom=1;
+    if(inspecting||Math.abs(Math.cos(yaw)*Math.cos(pitch))>.86){
+      angle(0);yaw=-1.12;pitch=.31;markAngle(-1);
+    }
+    draw();
+  };
+  byId('inspect').onclick=()=>inspecting?angle(0):inspect();
+  for(const key of ['single','compare','paired'])byId(key).onclick=()=>show(key);
+  [...byId('angles').children].forEach((button,k)=>button.onclick=()=>angle(k));
+  byId('spin').onclick=()=>rotate(!spin);
+  byId('reset').onclick=()=>angle(0);
+  byId('in').onclick=()=>magnify(1.2);
+  byId('out').onclick=()=>magnify(1/1.2);
+  let drag;
+  canvas.onpointerdown=e=>{
+    canvas.setPointerCapture(e.pointerId);
+    rotate(false);drag=[e.clientX,e.clientY,yaw,pitch];
+  };
+  canvas.onpointermove=e=>{
+    if(!drag||!canvas.hasPointerCapture(e.pointerId))return;
+    yaw=drag[2]+(e.clientX-drag[0])*.009;
+    pitch=Math.max(-Math.PI/2,Math.min(Math.PI/2,drag[3]+(e.clientY-drag[1])*.009));
+    markAngle(-1);draw();
+  };
+  canvas.onlostpointercapture=()=>drag=null;
+  canvas.onwheel=e=>{e.preventDefault();magnify(Math.exp(-e.deltaY*.0012))};
+  document.onkeydown=e=>{
+    if(mode==='all'||e.altKey||e.ctrlKey||e.metaKey)return;
+    if(e.key==='Escape')overview(gallery);
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){
+      e.preventDefault();select(index+(e.key==='ArrowRight'?1:-1));
+    }
+  };
+  new ResizeObserver(draw).observe(byId('stage'));
+}
+async function start(){
+  if(!gl)throw Error('Für die 3D-Ansicht wird WebGL 2 benötigt.');
+  setup();sheetSize(false);
+  await Promise.all([...fleet,reference,...light].map(prepare));
+  byId('paired').hidden=!light.length;
+  byId('series').textContent=series;
+  if(corvettes){
+    byId('grid').classList.add('corvettes');
+    byId('choices').classList.add('corvettes');
+    byId('line').hidden=false;
+    byId('line').textContent='Längenvergleich';
+    byId('family').classList.add('ruler');
+    byId('family').setAttribute('aria-label','Korvetten und Sperber im gleichen Maßstab');
+    byId('firstLabel').textContent='Länge';
+    byId('secondLabel').textContent='Schutz';
+    byId('thirdLabel').textContent='Ausrüstung';
+  }
+  if(freighters){
+    byId('line').hidden=false;
+    byId('compare').textContent='Mit Nano-Gnat vergleichen';
+    byId('firstLabel').textContent='Klasse';
+    byId('secondLabel').textContent='Kapazität';
+    byId('thirdLabel').textContent='Reichweite';
+  }
+  byId('details').hidden=!fleet.every(s=>s.closeup);
+  byId('specs').hidden=!fleet[0].credits;
+  fleet.forEach((s,i)=>{
+    render([s],true);
+    const image=canvas.toDataURL('image/png');
+    s.all=image;
+    const card=document.createElement('button');
+    card.className='card studio';
+    card.style.setProperty('--tint','rgb('+s.tint.map(x=>Math.round(x*255)).join(',')+')');
+    const status=corvettes ? s.metres+' m' : freighters ? (s.dock?'◆ Nano-Gnat':s.range) : s.credits ? armament(s) : '';
+    const badge=s.credits
+      ?`<span><span class="price">${credits(s)}</span> <span class="mounts${s.dock?' gnat':''}">${status}</span></span>`
+      :`<span class="num">0${i+1}</span>`;
+    card.innerHTML=`<span class="row"><span><span class="serial">${s.code}</span><span class="name">${s.name}</span></span>${badge}</span>
+      <img alt="" src="${image}"><span class="tag">${s.role}</span>`;
+    card.onclick=()=>{select(i);show('single');if(gallery==='details')inspect();window.scrollTo(0,0)};
+    byId('grid').append(card);
+    const choice=document.createElement('button');
+    choice.setAttribute('aria-label',s.name);choice.title=s.name;
+    choice.innerHTML=`<img alt="" src="${image}">${s.code}`;
+    choice.onclick=()=>select(i);
+    byId('choices').append(choice);
+  });
+  byId('notice').hidden=true;
+  controls();select(0);markAngle(0);
+}
+start().catch(e=>{byId('notice').textContent=e.message;console.error(e)});
+</script>
+</html>

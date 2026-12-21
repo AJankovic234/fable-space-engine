@@ -67,6 +67,7 @@ module DuelExercises =
     let flyTargets s (world: World) (brains: AiBrain[]) =
         for i in 0 .. world.Enemies.Length - 1 do
             let target = world.Enemies.[i]
+            target.Controls.Brake <- false
             if s.Lesson = Lesson.Counter then
                 let delta = world.Player.Position - target.Position
                 let distance = Vec3.length delta
@@ -95,6 +96,7 @@ module DuelExercises =
                     if Vec3.lengthSq delta > 400.0 * 400.0 then Vec3.normalize delta
                     else Vec3(0.26 * cos (0.46 * world.Time), 0.0, -1.0)
                 AI.steerTowards target direction 1.0
+            if target.Alive then AI.avoidShips world target
 
     let completed s = s.Index = s.Goals.Length
 
@@ -144,7 +146,7 @@ module DuelExercises =
         else
             match s.Goals.[s.Index] with
             | Boost -> "Halte [Shift] für den Nachbrenner.", "Beschleunige, um zu einem Gegner aufzuschließen."
-            | Turn -> "[Shift] loslassen, [1] drücken und mit Maus oder WASD wenden.",
+            | Turn -> "[Shift] loslassen, [2] drücken und mit Maus oder WASD wenden.",
                       sprintf "Mit 33 %% Schub drehst du enger.   %d° / 60°" (int (s.Progress * 60.0))
             | Strafe -> "Halte eine Pfeiltaste für die Manöverdüsen.", "So weichst du aus, ohne das Ziel aus dem Visier zu verlieren."
             | Drift -> "Halte [V] und drehe die Nase mit Maus oder WASD.",
@@ -163,4 +165,4 @@ module DuelExercises =
             | FaceAttacker -> "Dreh dich zu Späher 2 und halte ihn kurz im Visier.", "Folge dem Zielpfeil. Mit [V] kannst du im Drift wenden."
             | LockOn -> "Dreh zum Späher und halte ihn eine Sekunde im Visier.", "Mit Maus oder WASD zielen. Bis 440 m schließt sich der Zielring."
             | MissileHit -> "Triff den Späher mit einer Lenkrakete [J].", "Nach dem Start verfolgt die Rakete ihr Ziel selbstständig."
-            | Decoy -> "Bei roter Raketenwarnung [G] für Täuschkörper drücken.", "Gelb bedeutet Aufschaltung. Warte den Abschuss ab."
+            | Decoy -> "Bei roter Raketenwarnung warten, bis JETZT erscheint, dann [1] für Täuschkörper drücken.", "Zu früh geworfen brennt die Fackel aus, und die Rakete schaltet wieder auf."

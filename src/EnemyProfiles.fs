@@ -8,6 +8,9 @@ type EnemyRole =
     | Bomber = 3
     | Commander = 4
     | Blocker = 5
+    | Splinter = 6
+    | Mule = 7
+    | Clamp = 8
 
 type EnemyProfile =
     { Name: string
@@ -175,6 +178,62 @@ module EnemyProfiles =
             RestTime = 2.8
             FlankOffset = 0.0 }
 
+    // Zivile Antriebe, aufgeschraubte Waffen. Nur der Schlepper hat noch einen Schild.
+    let private splinter =
+        { scout with
+            Name = "Marauder · Splitter"
+            Color = "#ff9464"
+            Tint = Vec3(1.42, 0.47, 0.16)
+            Hull = 31.0
+            Shield = 0.0
+            CruiseSpeed = 46.0
+            BoostSpeed = 12.0
+            AttackRange = 224.0
+            PreferredRange = 112.0
+            BreakDistance = 48.0
+            FireInterval = 0.25
+            LaserDamage = 3.5
+            ChargeTime = 0.52
+            BurstTime = 0.64
+            RestTime = 2.5
+            AimError = 0.012 }
+
+    let private mule =
+        { drone with
+            Name = "Marauder · Maultier"
+            Color = "#f4cd76"
+            Tint = Vec3(1.20, 0.90, 0.45)
+            Hull = 64.0
+            CruiseSpeed = 31.0
+            BoostSpeed = 5.0
+            AttackRange = 262.0
+            PreferredRange = 156.0
+            BreakDistance = 54.0
+            FireInterval = 0.48
+            LaserDamage = 5.0
+            ChargeTime = 0.85
+            BurstTime = 0.82
+            RestTime = 2.75
+            AimError = 0.013 }
+
+    let private clamp =
+        { gunship with
+            Name = "Marauder · Klammer"
+            Color = "#ef94ad"
+            Tint = Vec3(1.29, 0.47, 0.62)
+            AetherBeam = None
+            Hull = 87.0
+            Shield = 16.0
+            CruiseSpeed = 22.0
+            AttackRange = 305.0
+            PreferredRange = 205.0
+            FireInterval = 0.42
+            LaserDamage = 8.0
+            ChargeTime = 1.28
+            BurstTime = 0.66
+            RestTime = 3.25
+            AimError = 0.009 }
+
     /// Schaden eines Batteriebolzens der Korvette relativ zu ihren Buggeschuetzen.
     [<Literal>]
     let BatteryDamage = 1.0
@@ -225,7 +284,20 @@ module EnemyProfiles =
         | EnemyRole.Bomber -> bomber
         | EnemyRole.Commander -> commander
         | EnemyRole.Blocker -> blocker
+        | EnemyRole.Splinter -> splinter
+        | EnemyRole.Mule -> mule
+        | EnemyRole.Clamp -> clamp
         | _ -> drone
+
+    let isMarauder role =
+        role = EnemyRole.Splinter || role = EnemyRole.Mule || role = EnemyRole.Clamp
+
+    let hull role =
+        match role with
+        | EnemyRole.Splinter -> MarauderMeshes.splinterHull
+        | EnemyRole.Mule -> MarauderMeshes.muleHull
+        | EnemyRole.Clamp -> MarauderMeshes.clampHull
+        | _ -> EnemyMeshes.hull (int role)
 
     /// Trefferhilfe: der flache Spaeher bietet von vorn nur 4,8 m² (altes Modell 10,8 m²) und war
     /// damit kaum zu treffen. Die Kollisionsbox reicht deshalb etwas ueber den Rumpf hinaus.
@@ -249,7 +321,7 @@ module EnemyProfiles =
         ship.LaserDamage <- p.LaserDamage * (1.0 + progression * 0.015)
         // Kollisionsform und Rohre stammen aus dem Rollenmodell (EnemyMeshes, in Metern),
         // damit Mesh, OBB und Waffen deckungsgleich bleiben.
-        let hull = EnemyMeshes.hull (int role)
+        let hull = hull role
         let scale = ShipHardpoints.interceptorScale
         let half = hull.ObbHalf + hitPadding role
         ship.Radius <- (Vec3.length hull.ObbCenter + Vec3.length half) * scale

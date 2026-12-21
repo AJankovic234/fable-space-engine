@@ -1,0 +1,222 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <!-- Handel -->
+  <symbol id="h1" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M3 9 16 2l13 7-13 7Z"/>
+    <path d="m3 11.5 12 6.4V31L3 24.3Z" opacity=".58"/>
+    <path d="m17 18 4-2v5l4-2.2v-5l4-2.3v12.8L17 31Z"/>
+    <path d="m6 18 6 3.2v2.6L6 20.6Z"/>
+  </symbol>
+
+  <symbol id="h2" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M3 23h5v6H3zm7-5h5v11h-5zm7 3h5v8h-5zm7-6h5v14h-5z" opacity=".62"/>
+    <path d="M2 17 12 7l6 5 5-6-4-3h12l-2 12-3-5-7.5 8-6.2-5L5 20Z"/>
+  </symbol>
+
+  <symbol id="h3" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M4 3h5v5h12V3h4v11a9 9 0 0 0-10 14H4Zm4 8v2h11v-2Zm0 5v2h6v-2Z"/>
+    <path d="M11 2h8v4h-8zm10 13 3 2 3-.1 1 3 2 2-2 2-1 3-3-.1-3 2-2-2-3-1 0-3-1-3 3-1Z" opacity=".6"/>
+    <path d="m18.7 22 2.5 2.4 4.7-5" fill="none" stroke="currentColor" stroke-width="2.2"/>
+  </symbol>
+
+  <symbol id="h4" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M16 5 5 25h22ZM5 25l11-8 11 8M16 5v12" fill="none" stroke="currentColor" stroke-width="2" opacity=".64"/>
+    <path d="m16 1 4.5 3v5h-9V4ZM1 23l4-3 4 3v6H1Zm22 0 4-3 4 3v6h-8ZM16 12l5 5-5 5-5-5Z"/>
+  </symbol>
+
+  <symbol id="h5" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m11 7 4.8 4.8-6.3 6.3a3.1 3.1 0 0 0 4.4 4.4l6.3-6.3L25 21l-6.1 6.1A9.9 9.9 0 0 1 4.9 13Z"/>
+    <path d="m12.4 5.6 3.8-3.8L21 6.6l-3.8 3.8zm9.2 9.2 3.8-3.8 4.8 4.8-3.8 3.8Z" opacity=".6"/>
+    <path d="m28 1 2 3-2 4-4-1-1-4Z"/>
+  </symbol>
+
+  <symbol id="h6" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M8 15V8h16v7m-8-7V2" fill="none" stroke="currentColor" stroke-width="3"/>
+    <path d="M2 16h4v5h4v-5h5v13H2Zm15 0h5v5h4v-5h4v13H17Z"/>
+    <path d="M4 11h8v3H4zm16 0h8v3h-8Z" opacity=".6"/>
+  </symbol>
+
+  <symbol id="h7" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M2 14 14 2h12v12L14 26Zm17-6.5a2 2 0 1 0 4 0 2 2 0 1 0-4 0Zm-9 5V16h9v-3.5Z"/>
+    <path d="M28 5h2v12L17 30l-2-2 13-13Z" opacity=".62"/>
+  </symbol>
+
+  <symbol id="h8" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <circle cx="13.5" cy="13.5" r="10.5" stroke="currentColor" stroke-width="2.5" fill="none"/>
+    <path d="m22 19 8.5 8.5-3 3L19 22Zm-9-13 2 5-4 1 2 2-5 2-1-4Z"/>
+    <path d="m19 10-4 3 1 2-6 4 7 1 3-6Z" opacity=".62"/>
+  </symbol>
+
+  <symbol id="h9" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M14.4 3h3.2L31 27l-1 2H2l-1-2ZM16 8 6 26h20Z"/>
+    <path d="M14 14h4l-.7 6.5h-2.6Zm.5 8h3v2.5h-3Z"/>
+    <path d="M3 4h7L3 16Zm19 0h7v12Z" opacity=".5"/>
+  </symbol>
+
+  <symbol id="h10" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M2 5h10l4-3h4l10 4v5H12l-2 4v11h3v3H2v-3h2V11H2Zm12 3h12l-8-3Z"/>
+    <path d="M17 11v9m10-9v9" stroke="currentColor" stroke-width="2.3" opacity=".58"/>
+    <path d="m22 14 3.5 6 4.5 3v5l-8-3-8 3v-5l4.5-3Z"/>
+  </symbol>
+
+  <symbol id="h11" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M2 10 16 2l14 8v19h-4V13H6v16H2Z"/>
+    <path d="M8 23h7v6H8zm9 0h7v6h-7z"/>
+    <path d="M8 15h16v3H8zm0 4h7v2H8zm9 0h7v2h-7Z" opacity=".53"/>
+  </symbol>
+
+  <symbol id="h12" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m16 1 5 6v14H11V7Zm-8 7h1v15H2V13Zm16 0 6 5v10h-7V8Z"/>
+    <path d="M3 25h5l-1 4H4Zm21 0h5l-1 4h-3Zm-12-2h8l-4 8Z" opacity=".66"/>
+    <path d="M13 8h6v2h-6Z" fill="#fff" opacity=".75"/>
+  </symbol>
+
+  <symbol id="h13" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m2 6 8 5 6-9 6 9 8-5-4 15H6ZM6 23h20v4H6Z"/>
+    <path d="m16 11 3.5 4-3.5 4-3.5-4Z" fill="#fff" opacity=".84"/>
+    <path d="m10 28 6 3 6-3Z" opacity=".58"/>
+  </symbol>
+
+  <!-- Pilot -->
+  <symbol id="p1" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M13 18 10 8l2-4h5l4 4-2 3h-3l3 7ZM5 25l5-5h12l5 5v4H5Z"/>
+    <path d="M7 3 2 8l5 5m18-10 5 5-5 5" stroke="currentColor" stroke-width="2.4" fill="none" opacity=".8"/>
+    <path d="M10 24h9v2h-9Z" fill="#fff" opacity=".68"/>
+  </symbol>
+
+  <symbol id="p2" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M1 16Q16-5 31 16 16 37 1 16Zm8.2 0a6.8 6.8 0 1 0 13.6 0 6.8 6.8 0 1 0-13.6 0Z"/>
+    <path d="M14.7 2h2.6v9h-2.6zm0 19h2.6v9h-2.6Z"/>
+    <circle cx="16" cy="16" r="3"/>
+  </symbol>
+
+  <symbol id="p3" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m2 14 29-8-12 21-4-8 9-9-12 7Z"/>
+    <path d="M2 19h8l-1.6 3H2Zm2 5h10l-1.5 3H2Z" opacity=".6"/>
+  </symbol>
+
+  <symbol id="p4" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M16 3 13 9 2 13v4l12-2 2 3 2-3 12 2v-4L19 9Z"/>
+    <path d="M11 17 6 22m15-5 5 5m-10-3v6" stroke="currentColor" stroke-width="2" opacity=".66"/>
+    <path d="m5 19 1.5 4 3.5 1-3.5 1.3L5 29l-1-3.7L1 24l3-1Zm22 0 1 4 3 1-3 1.3-1 3.7-1.5-3.7L22 24l3.5-1Zm-11 3 1.5 3.5L21 27l-3.5 1.2L16 32l-1.5-3.8L11 27l3.5-1.5Z"/>
+  </symbol>
+
+  <symbol id="p5" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M16 1 28 6v9q0 9-12 16Q4 24 4 15V6Zm3 5L9 17h6l-2 8 10-12h-6Z"/>
+  </symbol>
+
+  <symbol id="p6" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M2 15Q4 4 13 3 9 8 9 14Zm9-2Q12 5 16 2q4 3 5 11Zm12 1q0-6-4-11 9 1 11 12Z"/>
+    <path d="m4 16 12 11 12-11m-16-1 4 12 4-12" fill="none" stroke="currentColor" stroke-width="2" opacity=".72"/>
+    <path d="M12 25h8v5h-8Z"/>
+  </symbol>
+
+  <symbol id="p7" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M8 5h5V2h6v3h5l2 3v19l-2 3H8l-2-3V8Zm2 4v17h12V9Z"/>
+    <path d="M12 24v-4h8v4Zm0-6v-3h8v3Z"/>
+    <path d="M12 13v-2h8v2ZM2 9h2v15H2Zm26 0h2v15h-2Z" opacity=".53"/>
+  </symbol>
+
+  <symbol id="p8" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="m3 17 7-5 3 1C19 5 24 3 30 2c-1 6-3 11-11 17l1 3-5 7-2-7-3-3ZM19 11a2 2 0 1 0 4 0 2 2 0 1 0-4 0Z"/>
+    <path d="M1 31q2-9 7-10l3 3Q10 29 1 31Z" opacity=".62"/>
+  </symbol>
+
+  <symbol id="p9" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M3 25a15 15 0 0 1 19-21l-3 3a11 11 0 0 0-13 9 12 12 0 0 0 1 7Zm22-11 4-3q4 7 0 14l-4-2q2-4 0-9Z"/>
+    <path d="M29 4 19 21a4 4 0 1 1-6-5Z"/>
+    <path d="M7 26h18v3H7Z" opacity=".6"/>
+  </symbol>
+
+  <symbol id="p10" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M16 2 24 6v11q0 7-8 13-8-6-8-13V6Zm-2 7v4h-3v4h3v4h4v-4h3v-4h-3V9Z"/>
+    <path d="m1 6 5 3v5l-4-2Zm1 9 4 2 .8 5L4 20ZM31 6l-5 3v5l4-2Zm-1 9-4 2-.8 5 2.8-2Z" opacity=".75"/>
+  </symbol>
+
+  <symbol id="p11" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M3 11V3h8m10 0h8v8M3 21v8h8m10 0h8v-8" stroke="currentColor" stroke-width="2.5" fill="none"/>
+    <path fill-rule="evenodd" d="M9 9h14v14H9Zm4 4v6h6v-6Z"/>
+    <path d="M13 5v4m6-4v4m-6 14v4m6-4v4M5 13h4m-4 6h4m14-6h4m-4 6h4" stroke="currentColor" stroke-width="2.6"/>
+  </symbol>
+
+  <symbol id="p12" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m22 2 4 12 5 6v6l-9-5-9 5v-6l5-6Zm-4 23 4-2 4 2-4 5Z"/>
+    <path d="m2 5 8 10-8 10m7-20 7 9" stroke="currentColor" stroke-width="3.2" fill="none" opacity=".72"/>
+  </symbol>
+
+  <symbol id="p13" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m1 3 9 7 3 5 2-6-3-3 6-1 4 4h-3v6l4-6 8-6-2 10-7 6-6 12-6-12-7-6Z"/>
+    <path d="m2 16 7 5 3 7-7-5Zm28 0-7 5-3 7 7-5Z" opacity=".56"/>
+    <path d="m13 17 3 2 3-2-3 7Z" fill="#fff" opacity=".77"/>
+  </symbol>
+
+  <!-- Kommando -->
+  <symbol id="k1" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M4 23v-7l5-5h7l5 5v7Zm-2 2h22l3 4H1Z"/>
+    <path d="M14 10 23 1l3 3-9 9Zm5 5 9-9 3 3-9 9Z" opacity=".8"/>
+    <circle cx="12" cy="17" r="2.5" fill="#fff" opacity=".68"/>
+  </symbol>
+
+  <symbol id="k2" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m1 10 5-4 5 3-7 11-3-2Zm30 0-5-4-5 3 7 11 3-2Z" opacity=".68"/>
+    <path d="m8 17 4-7h4l-5 5 4 3 3-2 6 6-3 3-4-4-1.6 1.5 3.5 3.5-2.8 2-4.2-4-2 1-4-5Z"/>
+    <path d="m14 15 5-5 7 10-1 1-7-7-2 2Z"/>
+  </symbol>
+
+  <symbol id="k3" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M14 3a13 13 0 1 0 15 15h-3A10 10 0 1 1 14 6Zm2 6a7 7 0 1 0 7 7h-3a4 4 0 1 1-4-4Z" opacity=".64"/>
+    <path d="M13 19 15 11l2 2 6-6V5l6-4v3h3l-5 6h-2l-6 5 2 2Z"/>
+  </symbol>
+
+  <symbol id="k4" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M8 15a8 8 0 0 1 16 0v5l-3 2v5h-3v-4h-1v4h-2v-4h-1v4h-3v-5l-3-2Zm2-1 4.8 2q-2.8 6-4.8-2Zm12 0-4.8 2q2.8 6 4.8-2Z"/>
+    <path d="M6 22Q-2 14 7 5m19 17q8-8-1-17" stroke="currentColor" stroke-width="2.6" fill="none" opacity=".75"/>
+  </symbol>
+
+  <symbol id="k5" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M16 2 20 9l1 5 8 6v7l-13-6-13 6v-7l8-6 1-5Z"/>
+    <path d="m9 26 7 2 7-2-7 5Z" opacity=".61"/>
+    <path d="m14 15 2-7 2 7Z" fill="#fff" opacity=".79"/>
+  </symbol>
+
+  <symbol id="k6" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M1 15h7l4-11 5 17 4-13 4 7h6v3h-8l-1.2-2L17 30l-5-17-2 5H1Z"/>
+    <path d="M5 11Q6 6 10 4m5-1q9-1 13 8M5 22q3 5 8 6m8-1q4-1 6-6" fill="none" stroke="currentColor" stroke-width="2.4" opacity=".6"/>
+  </symbol>
+
+  <symbol id="k7" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m16 1 6 7v11l-6-3-6 3V8Zm-11 13 3 4v7l-3-2-4 2v-7Zm22 0 4 4v7l-4-2-3 2v-7Z"/>
+    <path d="m11 21 5-3 5 3-5 10Z" opacity=".65"/>
+    <path d="M13 9h6v2h-6Z" fill="#fff" opacity=".73"/>
+  </symbol>
+
+  <symbol id="k8" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m2 14 14 7 14-7v5l-14 7-14-7Zm2 8 12 6 12-6v3l-12 6-12-6Z"/>
+    <path d="m16 1 2.8 5.2 6.2 1-4.5 4.6 1 6.2-5.5-3-5.5 3 1-6.2L7 7.2l6.2-1Z" opacity=".8"/>
+  </symbol>
+
+  <symbol id="k9" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M13 15a4 4 0 1 1 6 0l6 15h-4l-1-3h-8l-1 3H7Zm3 1-2.8 8h5.6Z"/>
+    <path d="M6 3q-8 9 0 18M26 3q8 9 0 18M10 6q-5 6 0 12M22 6q5 6 0 12" stroke="currentColor" stroke-width="2.5" fill="none"/>
+  </symbol>
+
+  <symbol id="k10" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path fill-rule="evenodd" d="M22 2 17 8l2 4 5 2 6-6a9 9 0 0 1-12 11L8 29a4 4 0 0 1-5-5l10-10A9 9 0 0 1 22 2ZM5 26a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0Z"/>
+    <path d="M6 3v10M1 8h10m14 13v9m-4.5-4.5h9" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".7"/>
+  </symbol>
+
+  <symbol id="k11" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m8 2 3 10 4 4v8l-7-4-7 4v-8l4-4Zm16 0 3 10 4 4v8l-7-4-7 4v-8l4-4Z"/>
+    <path d="m4 25 4-2 4 2-4 6Zm16 0 4-2 4 2-4 6Z" opacity=".62"/>
+  </symbol>
+
+  <symbol id="k12" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="M3 16 11 8v5h15v6H11v5Zm19-3 6-5v16l-6-5Z" transform="rotate(180 16 16)"/>
+    <path d="M4 10Q11-1 23 5l1-3 5 8h-9l2-3Q12 3 4 10Zm24 12q-7 11-19 5l-1 3-5-8h9l-2 3q10 4 18-3Z" opacity=".78"/>
+  </symbol>
+
+  <symbol id="k13" viewBox="0 0 32 32" fill="currentColor" stroke="none">
+    <path d="m2 3 4 2v6l4 4 2-3v10l-10-2 4-2-4-5Zm28 0-4 2v6l-4 4-2-3v10l10-2-4-2 4-5Z"/>
+    <path d="m16 1 2 4 4 .5-3 3 .5 4-3.5-2-3.5 2 .5-4-3-3 4-.5Z" opacity=".69"/>
+    <circle cx="16" cy="25" r="4.5" stroke="currentColor" fill="none" stroke-width="2.4"/>
+  </symbol>
+</svg>

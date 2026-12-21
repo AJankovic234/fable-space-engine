@@ -354,3 +354,18 @@ module Research =
         (if has state AiCargoRouting then 5 else 0) +
         (if has state TradeMatrix then 20 else 0)
     let escortFeeScale state = if has state TradeMatrix then 0.5 else 1.0
+
+    let hullPoints state hull level = ShipCatalog.hullStrength hull level + bonusHull state
+    let shieldPoints state hull level = ShipCatalog.shieldCapacity hull level + bonusShield state
+
+    /// Immer vom Rumpf ausgehen, damit erneutes Ausrüsten keine Boni vervielfacht.
+    let applyLoadout state (ship: Ship) (levels: int[]) pilot fleet =
+        let hull = ShipCatalog.hulls.[fleet.Active]
+        Mission.fit ship levels pilot fleet (hullPoints state hull levels.[2]) (shieldPoints state hull levels.[1])
+        ship.LaserDamage <- ship.LaserDamage * laserMultiplier state
+        ship.FireInterval <- ship.FireInterval * fireIntervalMultiplier state
+        let turns = handlingMultiplier state
+        ship.MaxPitchRate <- ship.MaxPitchRate * turns
+        ship.MaxYawRate <- ship.MaxYawRate * turns
+        ship.MaxRollRate <- ship.MaxRollRate * turns
+        ship.CruiseSpeed <- ship.CruiseSpeed + bonusCruise state

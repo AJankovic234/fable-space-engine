@@ -44,7 +44,10 @@ module OuterRoutes =
                (v -3180. 325. 1810.) (v -1180. 240. 440.) (v -70. 18. 42.)
            site 8 "Prisma im Zollschatten" "Zollfeuer West" "Die amtliche Bake blinkt regelmäßig. Hinter dem Nebel antwortet ein zweites Feuer."
                "Das falsche Feuer sitzt seitlich am Prisma. Im großen Bogen zur dunklen Flanke fliegen." "Das Prisma zerlegt Funk in drei schmale Linien. Die falsche Zollbake wurde erst später an seinem Sockel befestigt." 510
-               (v -3540. -510. -1120.) (v -1290. -180. -210.) (v -168. 32. 56.) |]
+               (v -3540. -510. -1120.) (v -1290. -180. -210.) (v -168. 32. 56.)
+           site 9 "Kontor-Boje »Nordsee-Lot«" "Lotse Sieben" "Das Lotsenboot prüft die äußere Tiefwassermarke weit vor den westlichen Speichern."
+               "Am Kopf der Boje sitzt ein verplombter Grundbuch-Speicher. Dort mit G auslesen." "Die Tiefwassermarke zählt noch ältere Konzessionen als das heutige Hauptkai." 580
+               (v -2280. -640. -3720.) (v -980. -260. -1680.) (v -85. 35. 40.) |]
 
     let linked finds sector = (sector = 6 && has finds 4) || (sector = 8 && has finds 6)
     let chartComplete finds = has finds 4 && has finds 6 && has finds 8
@@ -60,7 +63,8 @@ module OuterRoutes =
            "Registerdienst an Außenwache. Neue Runde am Satelliten. Kennungen am Lichtsaum erfassen."
            "Ich lege eine zweite Messlinie. Seht ihr das? Das Eis läuft in die andere Richtung."
            "Am hinteren Leichter hat gerade eine Düse gezündet. Ich nehme den langen Weg außen herum."
-           "Graue Wacht an Durchflug. Unser Feuer gibt Einzeltakt. Wer doppelt blinkt, gehört nicht zu uns." |]
+           "Graue Wacht an Durchflug. Unser Feuer gibt Einzeltakt. Wer doppelt blinkt, gehört nicht zu uns."
+           "Lotse Sieben an der äußeren Tiefwassermarke. Die Kontor-Boje trägt noch den alten Bleistempel." |]
 
     let guidePose sector time =
         let s = sites.[sector]

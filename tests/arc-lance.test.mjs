@@ -74,6 +74,7 @@ test("Wraith deals 18 × 0.55^hop damage through a kill and shares the trigger w
   Prologue_step(s, input, 1 / 120);
   assert.equal(s.ShotsFired, 1);
   assert.equal(s.Kills, 1);
+  assert.deepEqual(s.Breakups.map(b => b.Cause), [2], "only the lethal hop leaves an electric breakup");
   assert.equal(w.Arc.Energy, 78);
   assert.equal(s.Bolts.filter(b => b.Team === 0).length, 0);
   [0, 90.1, 94.555, 97.00525, 100].forEach((hp, i) => close(s.Enemies[i].Hull, hp));

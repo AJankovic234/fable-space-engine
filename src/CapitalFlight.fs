@@ -19,7 +19,9 @@ module CapitalFlight =
     let freightSix (port: Vec3) berth elapsed =
         let t = elapsed / landingTime
         Vec3.lerp (port + Vec3(-71.0,21.0,174.0)) berth (t*t*(3.0-2.0*t))
-    let position = Universe.sectors.[1].Gates.[1].Position + Vec3(-42.0,-12.0,72.0)
+    // Unter dem hohen Einflug stehen. Auch bei aktiver Blockade bleibt die
+    // Torachse frei und der Blick bei der Ankunft geht zur Hütte.
+    let position = Universe.sectors.[1].Gates.[1].Position + Vec3(-42.0,-185.0,72.0)
     /// The cruiser is modelled in design units (CapitalMeshes) and flown at this scale:
     /// roughly 400 m from drive bells to ram, about 80 times the length of a cutter.
     let hullScale = 2.2

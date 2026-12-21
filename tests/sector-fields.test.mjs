@@ -58,7 +58,8 @@ test('rocks keep station and gates free, and ore sits under a crust away from th
         assert.ok(Math.abs(hp - (radius * 2.6 + oreCrust(radius))) < 0.01, `${sector.Id} ore rock without crust`);
       }
     }
-    if (['kepler-yard','aether-relay'].includes(sector.Id)) assert.equal(field.Count, 0);
+    if (sector.Id === 'aether-relay') assert.ok(field.Count >= 180 && ore === 0, 'two ore-free debris orbits around the gravity lens');
+    else if (sector.Id === 'kepler-yard') assert.ok(field.Count > 100 && ore === 0, 'Docksburg has ice-rim geology without ore');
     // Gütsel ist auf zwölf Kilometer ausgebaut und hat vier Nester statt zwei.
     else assert.ok(ore >= 8 && ore <= (sector.Id === 'outer-belt' ? 115 : 90), `${sector.Id} has ${ore} ore rocks`);
     // Nur Gütsel hat drei Startbrocken auf dem Weg zur Station; sonst höchstens ein Streufund.
@@ -185,8 +186,12 @@ test('Gütsel names its three nests and five work sites, one in every direction 
   assert.equal(placeAt('Bohrturm Alte Hoffnung'), 'am Bohrturm Alte Hoffnung');
 });
 
-test('Ofenhausen names its work sites after the tap field and the slag drill', () => {
-  assert.deepEqual(places(1).slice(2).map(([name]) => name), ['Abstichfeld', 'Schlackebohrer Glück auf']);
+test('Ofenhausen names its work sites, keeping the first two save indices intact', () => {
+  assert.deepEqual(places(1).slice(2).map(([name]) => name), [
+    'Abstichfeld', 'Schlackebohrer Glück auf',
+    'Brennkammer', 'Gasometer Alte Krone',
+    'Filterbank Dritte Lunge', 'Schichtkessel Kupferblock',
+  ]);
   assert.equal(placeAt('Abstichfeld'), 'am Abstichfeld');
 });
 
@@ -202,7 +207,8 @@ test('Docksburg keeps the east quay first and names the two slipways after their
 });
 
 test('Bochummen keeps listening post Band 7 first and names the antenna field and the barrier buoys', () => {
-  assert.deepEqual(places(4).map(([name]) => name), ['Horchposten Band 7', 'Antennenwald', 'Bermudadreieck']);
+  assert.deepEqual(places(4).map(([name]) => name), ['Horchposten Band 7', 'Antennenwald', 'Bermudadreieck',
+    'Ohr des Westens', 'Laufzeitstrecke', 'Fallsaite']);
 });
 
 test('Herrfort names both gun platforms as work sites, with the feminine article', () => {

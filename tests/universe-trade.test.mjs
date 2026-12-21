@@ -17,8 +17,7 @@ import {
   TradeSystem_loadSalvage as loadSalvage,
   TradeSystem_createMarket as createMarket,
   TradeSystem_createUniverseMarkets as createUniverseMarkets,
-  TradeSystem_driftMarkets as driftMarkets,
-  TradeSystem_triggerMarketEvent as triggerMarketEvent,
+  TradeSystem_setStock as setStock,
   TradeSystem_buyPrice as buyPrice,
   TradeSystem_sellPrice as sellPrice,
   TradeSystem_buyGood as buyGood,
@@ -27,13 +26,18 @@ import {
   TradeSystem_upgradeCargo as upgradeCargo,
   TradeSystem_cargoUpgradePrice as cargoUpgradePrice,
 } from "../build/TradeSystem.js";
+import {
+  SupplyChains_create as createEconomy,
+  SupplyChains_turnover as turnover,
+  SupplyChains_conditions as economyConditions,
+} from "../build/SupplyChains.js";
 
 test("all universe sectors have valid outposts and jump gates pointing to existing sectors", () => {
   assert.ok(sectors.length >= 6);
   for (const sector of sectors) {
     assert.ok(sector.Outpost.DockRadius > 0);
     assert.ok(sector.Outpost.ApproachRadius > sector.Outpost.DockRadius);
-    assert.ok(sector.Gates.length >= 2);
+    assert.ok(sector.Gates.length >= (sector.Id === "nordermuend" ? 1 : 2));
     for (const gate of sector.Gates) {
       assert.ok(tryFindSector(gate.TargetSectorId), `Unknown gate target: ${gate.TargetSectorId}`);
     }
@@ -300,25 +304,71 @@ test("the cutter's outside rack follows occupied volume and samples only goods o
   assert.deepEqual(rack(), []);
 });
 
-test("market drift restores depleted stocks toward equilibrium while respecting Helios blockade", () => {
+test("supply chains restore depleted stocks toward equilibrium while respecting Helios blockade", () => {
   const all = createUniverseMarkets();
+  const economy = createEconomy(all.length);
   const kestrel = all[0];
   const helios = all[1];
   const eqCryo = kestrel.Entries[1].Stock;
   // Drain Kestrel Cryo-Ore and drop Helios MedSupplies to 2 (blockade state).
-  kestrel.Entries[1] = { ...kestrel.Entries[1], Stock: 0 };
-  helios.Entries[5] = { ...helios.Entries[5], Stock: 2 };
-  driftMarkets(all, true);
+  setStock(kestrel, 1, 0);
+  setStock(helios, 5, 2);
+  turnover(economy, economyConditions(true), all);
   assert.ok(kestrel.Entries[1].Stock > 0 && kestrel.Entries[1].Stock <= eqCryo);
   assert.equal(helios.Entries[5].Stock, 2, "blockaded Helios MedSupplies must not self-restock");
-  assert.equal(triggerMarketEvent(all, true, 1, 5, false), undefined);
-  // Live shortage event reduces stock and raises price.
-  const beforePrice = kestrel.Entries[0].Price;
-  const ev = triggerMarketEvent(all, true, 0, 0, true);
-  assert.ok(ev !== undefined);
-  assert.equal(ev[0], "MARKT-ENGPASS");
-  assert.ok(kestrel.Entries[0].Price >= beforePrice);
-  // Once blockade is lifted, Helios MedSupplies drifts normally.
-  driftMarkets(all, false);
+  // Once the blockade is lifted, Frachter Sechs and the background trade restock Helios.
+  turnover(economy, economyConditions(false), all);
   assert.ok(helios.Entries[5].Stock > 2);
+});
+
+import { TradeSystem_commodities as commodities } from "../build/TradeSystem.js";
+
+const portOrder = ["outer-belt", "slag-refinery", "frontier-drift", "kepler-yard", "aether-relay",
+  "morgenlicht-bastion", "kaltstrom", "wracksaum", "schleierpass"];
+const goodIndex = code => commodities.findIndex(good => good.ShortName === code);
+
+test("the seven supply-chain goods open with the rest quotes from WIRTSCHAFT_2601AE.md", () => {
+  // Abschnitt 2 des Entwurfs: Kauf / Verkauf je Hafen in der Reihenfolge von portOrder.
+  const design = {
+    RAT: [[30, 24], [31, 25], [16, 12], [30, 24], [24, 20], [33, 27], [12, 10], [31, 25], [32, 26]],
+    OXY: [[38, 32], [37, 30], [19, 15], [30, 24], [29, 23], [29, 23], [16, 12], [30, 24], [39, 33]],
+    KON: [[54, 46], [54, 46], [25, 20], [52, 44], [40, 34], [43, 35], [45, 36], [52, 44], [59, 49]],
+    STA: [[47, 39], [31, 24], [50, 41], [72, 59], [47, 39], [54, 45], [47, 39], [54, 45], [47, 39]],
+    ERS: [[92, 77], [66, 55], [70, 57], [42, 34], [70, 57], [99, 82], [73, 60], [73, 60], [66, 55]],
+    ELE: [[96, 79], [91, 75], [100, 82], [127, 105], [56, 46], [137, 113], [91, 75], [100, 82], [96, 79]],
+    MUN: [[61, 50], [61, 50], [86, 71], [39, 33], [64, 53], [99, 82], [61, 50], [70, 57], [70, 57]],
+  };
+  assert.equal(commodities.length, 13);
+  assert.deepEqual(commodities.slice(6).map(good => good.ShortName), ["RAT", "KON", "STA", "ERS", "OXY", "ELE", "MUN"]);
+  for (const [code, quotes] of Object.entries(design)) {
+    const id = goodIndex(code);
+    portOrder.forEach((sectorId, port) => {
+      const market = createMarket(tryFindSector(sectorId));
+      assert.deepEqual([buyPrice(market, id), sellPrice(market, id)], quotes[port], `${code} in ${sectorId}`);
+    });
+  }
+});
+
+test("consumer goods from Drift-9 earn the designed 220 CR in Kestrel with the price knee", () => {
+  const drift = createMarket(tryFindSector("frontier-drift")), kestrel = createMarket(tryFindSector("outer-belt"));
+  const hold = createCargo(16), id = goodIndex("KON");
+  const bought = buyGood(drift, hold, 10000, id, 16);
+  assert.equal(bought.CreditsDelta, -440);
+  assert.equal(usedVolume(hold), 16);
+  const sold = sellGood(kestrel, hold, id, 16);
+  // Ohne Knappheitsknick (Stufe 1) waren es 662 CR Erlös und 222 CR Gewinn.
+  assert.equal(sold.CreditsDelta, 660);
+  assert.equal(sold.CreditsDelta + bought.CreditsDelta, 220);
+});
+
+test("hull steel takes two tonnes a unit and every new good has a cheaper origin than its best buyer", () => {
+  const steel = goodIndex("STA"), hold = createCargo(16);
+  assert.equal(buyGood(createMarket(tryFindSector("slag-refinery")), hold, 10000, steel, 20).VolumeDelta, 16);
+  assert.equal(quantityOf(hold, steel), 8);
+  const markets = portOrder.map(id => createMarket(tryFindSector(id)));
+  for (let id = 6; id < commodities.length; id++) {
+    const cheapest = Math.min(...markets.map(market => buyPrice(market, id)));
+    const best = Math.max(...markets.map(market => sellPrice(market, id)));
+    assert.ok(best > cheapest * 1.4, `${commodities[id].ShortName}: ${cheapest} -> ${best}`);
+  }
 });

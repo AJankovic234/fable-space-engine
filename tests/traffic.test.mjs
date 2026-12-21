@@ -4,7 +4,8 @@ import { models, manifests, shipPose, inShippingLane, capacity, driveCapacity, l
 import { Universe_sectors as sectors } from '../build/Universe.js';
 import { forSector, move } from '../build/StationCollision.js';
 import { CapitalFlight_position as cruiser, CapitalFlight_plates as armour } from '../build/CapitalFlight.js';
-import { Vec3, QuatModule_forward as forward } from '../build/Math3D.js';
+import { Vec3, Quat, QuatModule_forward as forward } from '../build/Math3D.js';
+import { gearCapacity, gearMeshes, pushEquipment } from '../build/Traffic.js';
 import { sites, roles, actor, clock, phase, period, bridgeExtension, linerScale, transmission } from '../build/Seizure.js';
 
 const distance = (a, b) => Math.hypot(a.X-b.X, a.Y-b.Y, a.Z-b.Z);
@@ -49,6 +50,146 @@ function extent(v, axis) {
   }
   return hi-lo;
 }
+
+test('civil industry ships are civilian, sized against the FTA conversions and spread across the sectors', () => {
+  const lengths = { Hephaistos:260, Vulcanus:300, Bergmesser:170, 'Titan-Gas':200, 'Scrav-8':132,
+                    Fabrica:146, Kraken:84, 'Mantis-IV':7 };
+  const industry = models.flatMap((m,i) => i >= 45 && i <= 52 ? [[m.Name.match(/»(.+)«/)[1], i]] : []);
+  assert.deepEqual(industry.map(([name]) => name), Object.keys(lengths));
+  const length = name => extent(meshes[models.findIndex(m => m.Name.includes('»'+name+'«'))].Vertices, 2);
+  for (const [name, i] of industry) {
+    const m = models[i];
+    assert.ok(!m.Aether && !m.Corsair && !m.Stealth && m.FleetRole === '' && !isFta(m), name);
+    assert.equal(Math.round(length(name)), lengths[name], name);
+    assert.ok(meshes[i].Vertices.length/10 < 65535, name);
+  }
+  // The refinery stays below the FTA flagship, the ore freighter below the converted Palladium,
+  // the pusher tug below the converted Iridium; the maintenance drone sits between Tantal and Beryllium.
+  assert.ok(length('Vulcanus') < length('Osmium') && length('Hephaistos') < length('Palladium'));
+  assert.ok(length('Kraken') < length('Iridium') && length('Kraken') > length('Rhodium'));
+  assert.ok(length('Mantis-IV') > length('Tantal') && length('Mantis-IV') < length('Beryllium'));
+  // Not every class in every sector, but each one somewhere, always with a name and a job.
+  const seen = new Set();
+  for (const flights of manifests) {
+    const local = flights.filter(f => f.Class >= 45 && f.Class <= 52);
+    assert.ok(local.length <= 3);
+    for (const f of local) {
+      seen.add(f.Class);
+      assert.ok(f.Callsign && f.Duty.startsWith(models[f.Class].Name.match(/»(.+)«/)[1]), f.Callsign);
+    }
+  }
+  assert.equal(seen.size, industry.length);
+  assert.ok(manifests.some(flights => !flights.some(f => f.Class === 46)), 'the refinery is not everywhere');
+});
+
+test('civic rescue, medical, utility and inspection ships follow fleet scale and stay civilian', () => {
+  const lengths = { Aesculap:218, 'Orbital-San':192, Justitia:138, Arkona:112,
+                    Aquapura:96, Nothelfer:46, 'Ignis-IV':38, 'Rescue-3':6 };
+  const civic = models.flatMap((m,i) => i >= 53 && i <= 60 ? [[m.Name.match(/»(.+)«/)[1], i]] : []);
+  assert.deepEqual(civic.map(([name]) => name), Object.keys(lengths));
+  const length = name => extent(meshes[models.findIndex(m => m.Name.includes('»'+name+'«'))].Vertices, 2);
+  for (const [name, i] of civic) {
+    const m = models[i];
+    assert.ok(!m.Aether && !m.Corsair && !m.Stealth && m.FleetRole === '' && !isFta(m), name);
+    assert.equal(Math.round(length(name)), lengths[name], name);
+    assert.ok(meshes[i].Vertices.length/10 < 65535, name);
+  }
+  assert.ok(length('Aesculap') < length('Cougar') && length('Aesculap') > length('Wolfram'));
+  assert.ok(length('Orbital-San') < length('Titan-Gas') && length('Justitia') > length('Iridium'));
+  assert.ok(length('Arkona') > length('Gepard') && length('Aquapura') > length('Kraken'));
+  assert.ok(length('Nothelfer') > length('Serval') && length('Ignis-IV') < length('Serval'));
+  assert.ok(length('Rescue-3') > length('Caracal') && length('Rescue-3') < length('Mantis-IV'));
+  const seen = new Set();
+  for (const flights of manifests) {
+    const local = flights.filter(f => f.Class >= 53 && f.Class <= 60);
+    assert.ok(local.length <= 3);
+    for (const f of local) {
+      seen.add(f.Class);
+      assert.ok(f.Callsign && f.Duty.startsWith(models[f.Class].Name.match(/»(.+)«/)[1]), f.Callsign);
+    }
+  }
+  assert.equal(seen.size, civic.length);
+  assert.ok(manifests.some(flights => !flights.some(f => f.Class === 53)), 'the hospital ship is not everywhere');
+});
+
+function equipmentFrame(name, time) {
+  const Class = models.findIndex(m => m.Name.includes('»'+name+'«'));
+  const Gear = Array.from(gearCapacity, Capacity => ({ Capacity, Count:0, Data:new Float32Array(Capacity*20) }));
+  const signals = [];
+  const ship = { Class, Position:new Vec3(0,0,0), Rotation:new Quat(0,0,0,1), Scale:1 };
+  pushEquipment({ Gear }, ship, time, (_p,_q,point,size,r,g,b) => signals.push({point,size,r,g,b}));
+  const parts = Gear.flatMap(({Count,Data},head) =>
+    Array.from({length:Count}, (_,i) => ({head, matrix:Data.slice(i*20,i*20+16)})));
+  return { parts, signals, radius:models[Class].Radius };
+}
+
+test('industrial and civic machinery turns around fixed bearings inside the traffic clearance envelope', () => {
+  const tools = gearMeshes.map(make => make().Vertices);
+  for (const [name,n] of Object.entries({Bergmesser:2, 'Scrav-8':1, Fabrica:1, Kraken:2,
+                                        Aesculap:1, 'Orbital-San':2, Justitia:1, Arkona:2,
+                                        Nothelfer:1, 'Ignis-IV':1, 'Rescue-3':1})) {
+    const {parts,radius} = equipmentFrame(name,0);
+    assert.equal(parts.length,n,name);
+    const later = equipmentFrame(name,1).parts;
+    for (const [i,{head,matrix}] of parts.entries()) {
+      const m = later[i].matrix;
+      assert.deepEqual(m.slice(12,15),matrix.slice(12,15),name);
+      assert.notDeepEqual(m.slice(0,12),matrix.slice(0,12),name);
+      // The pivot plus the furthest rotating vertex bounds every intermediate angle.
+      const v = tools[head];
+      let reach = 0;
+      for (let j=0; j<v.length; j+=10) reach = Math.max(reach,Math.hypot(v[j],v[j+1],v[j+2]));
+      assert.ok(Math.hypot(m[12],m[13],m[14])+reach*Math.hypot(m[0],m[1],m[2]) < radius,name);
+    }
+    if (name==='Orbital-San' || name==='Bergmesser') {
+      // The opposing faces of both rollers feed material aft (+Z).
+      for (const {matrix:m} of later) assert.ok(m[13]*m[6] < 0);
+    }
+  }
+});
+
+test('emergency bars alternate port and starboard, water treatment follows the filter bank', () => {
+  for (const name of ['Aesculap','Arkona','Nothelfer','Ignis-IV','Rescue-3']) {
+    const [red] = equipmentFrame(name,0.04).signals;
+    const [blue] = equipmentFrame(name,0.64).signals;
+    assert.ok(red.point.X<0 && red.r>red.b && blue.point.X>0 && blue.b>blue.r,name);
+    assert.equal(equipmentFrame(name,0.4).signals.length,0,name);
+  }
+  const light = t => equipmentFrame('Aquapura',t).signals[0].point.Z;
+  assert.ok(light(0) < light(0.5));
+  assert.equal(light(0),light(2));
+  assert.equal(equipmentFrame('Justitia',0.04).signals.length,0);
+});
+
+test('Hephaistos moves its gantry between the end stops, clear of the cargo', () => {
+  const mesh = gearMeshes[equipmentFrame('Hephaistos',0).parts[0].head]().Vertices;
+  let minZ = Infinity, maxZ = -Infinity;
+  for (let t=0; t<70; t+=0.5) {
+    const {parts} = equipmentFrame('Hephaistos',t);
+    assert.equal(parts.length,1);
+    const m = parts[0].matrix;
+    minZ = Math.min(minZ,m[14]);
+    maxZ = Math.max(maxZ,m[14]);
+    for (let i=0; i<mesh.length; i+=10) {
+      const z = mesh[i+2]+m[14];
+      assert.ok(z > -93 && z < 53);
+      if (Math.abs(mesh[i]) < 13.5) assert.ok(mesh[i+1] > 14.6);
+    }
+  }
+  assert.ok(minZ < -80 && maxZ > 40);
+});
+
+test('refinery, gas transfer, welding and probe signals follow the sector clock', () => {
+  const lights = (name,time) => equipmentFrame(name,time).signals;
+  const furnaces = lights('Vulcanus',0);
+  assert.equal(furnaces.length,2);
+  assert.ok(furnaces[0].point.X*furnaces[1].point.X < 0);
+  assert.notEqual(furnaces[0].size,lights('Vulcanus',1)[0].size);
+  assert.ok(lights('Titan-Gas',0)[0].point.Z < lights('Titan-Gas',0.5)[0].point.Z);
+  assert.equal(lights('Fabrica',1).length,0);
+  assert.notDeepEqual(lights('Fabrica',0)[0].point,lights('Fabrica',1.25)[0].point);
+  assert.notEqual(lights('Mantis-IV',0)[0].size,lights('Mantis-IV',0.5)[0].size);
+});
 
 test('FTA lengths match the recognition chart and the Osmium keel stays above the engine pods', () => {
   const fleet = new Map(models.flatMap((m,i) =>
@@ -219,6 +360,7 @@ test('all ten AETHER, eight FTA, eleven Nox and ten Unknowns stealth designs fly
     'kepler-yard': ['Jaguar', 'Margay', 'Ocelot', 'Caracal', 'Caracal', 'Margay', 'Ocelot', 'Caracal', 'Caracal'],
     'aether-relay': ['Gepard', 'Caracal', 'Caracal', 'Serval'],
     'morgenlicht-bastion': ['Smilodon', 'Panther', 'Cougar', 'Margay', 'Margay'],
+    'nordermuend': ['Smilodon', 'Jaguar', 'Panther', 'Cougar', 'Luchs', 'Gepard', 'Ocelot', 'Ocelot'],
   };
   const alliance = {
     'frontier-drift': ['Osmium','Iridium','Rhodium','Niob','Niob'],
@@ -385,11 +527,12 @@ test('requisition stops the ferry, attaches the corvette and hands over its regi
     assert.equal(bridgeExtension(57), 0);
     assert.equal(phase(48.9).tag, 2);
     assert.equal(phase(49).tag, 3);
-    const t = period * 30 - site.Offset + 50.1;
-    assert.equal(clock(site, t), clock(site, t+period));
-    assert.equal(transmission(site, t, 0.2, before.Position)[2], 0);
-    assert.equal(transmission(site, t+0.2, 0.2, before.Position), undefined);
-    assert.equal(transmission(site, t, 0.2, new Vec3(0, 5000, 0)), undefined);
+    const scale = site.Period / period;
+    const t = site.Period * 30 - site.Offset + 50.1 * scale;
+    assert.ok(Math.abs(clock(site, t) - clock(site, t + site.Period)) < 1e-6);
+    assert.equal(transmission(site, t, 0.2 * scale, before.Position)[2], 0);
+    assert.equal(transmission(site, t + 0.2 * scale, 0.2 * scale, before.Position), undefined);
+    assert.equal(transmission(site, t, 0.2 * scale, new Vec3(0, 5000, 0)), undefined);
     for (const role of roles) {
       assert.ok(actor(site, 74, role).Thrust > 0);
       assert.equal(actor(site, 100, role), undefined);
@@ -423,14 +566,15 @@ test('both gate crossings reserve the scaled hulls and clear the station works a
 
 const crews = [
   ['outer-belt', 'Erzschlepper', [new Vec3(-2040, 724, 380), new Vec3(1960, -876, 1380), new Vec3(560, 2424, -1020)]],
-  ['slag-refinery', /^(Schlackezug|Erzzug)/, [new Vec3(-800, -40, 260), new Vec3(420, -20, -180)]],
-  ['frontier-drift', /^(Bojenwart|Schürfkutter)/, [new Vec3(-560, 20, -480), new Vec3(120, -60, 120)]],
+  ['slag-refinery', /^(Schlackezug|Erzzug)/, [new Vec3(-800, -40, 260), new Vec3(1660, 105, 1540)]],
+  ['frontier-drift', /^(Bojenwart|Schürfkutter)/, [new Vec3(-1860, -410, -1060), new Vec3(650, -690, 1180)]],
   ['kepler-yard', /^(Schleppverband|Montageschlepper)/, [new Vec3(0, -40, 60), new Vec3(-650, 30, -650)]],
   ['aether-relay', /^(Messfähre|Bandkurier)/, [new Vec3(100, -30, -100), new Vec3(-750, 40, -500)]],
   ['morgenlicht-bastion', /^(Erzzug|Munitionsleichter)/, [new Vec3(-760, 0, -560), new Vec3(500, -30, -1000)]],
   ['kaltstrom', 'Eisernter', [new Vec3(-520, 0, -420), new Vec3(-150, -40, 120)]],
   ['wracksaum', /^(Bergungsschlepper|Erzschlepper)/, [new Vec3(-300, -20, 80), new Vec3(-620, -30, -850)]],
   ['schleierpass', /^(Bakenwart|Erzschlepper)/, [new Vec3(-600, -20, -700), new Vec3(350, -80, -950)]],
+  ['nordermuend', 'Kontorschlepper', [new Vec3(3380, 140, -720), new Vec3(1920, -360, 2580)]],
 ];
 
 for (const [id, prefix, nests] of crews) {

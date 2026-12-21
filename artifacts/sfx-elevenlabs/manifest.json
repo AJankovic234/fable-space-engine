@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "items": {
+    "weapon_focus": {
+      "target_file": "weapon_focus.mp3",
+      "takes": [
+        {
+          "take": 1,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_focus/take_01.mp3",
+          "bytes": 8820,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "272045b4a0f53260",
+          "created_utc": "2026-12-21T11:54:39+00:00"
+        },
+        {
+          "take": 2,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_focus/take_02.mp3",
+          "bytes": 8820,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "272045b4a0f53260",
+          "created_utc": "2026-12-21T11:54:40+00:00"
+        },
+        {
+          "take": 3,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_focus/take_03.mp3",
+          "bytes": 8820,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "272045b4a0f53260",
+          "created_utc": "2026-12-21T11:54:41+00:00"
+        }
+      ],
+      "selected": 2
+    },
+    "weapon_repeater": {
+      "target_file": "weapon_repeater.mp3",
+      "takes": [
+        {
+          "take": 1,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_repeater/take_01.mp3",
+          "bytes": 8820,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "f97f69476e07cadf",
+          "created_utc": "2026-12-21T11:54:42+00:00"
+        },
+        {
+          "take": 2,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_repeater/take_02.mp3",
+          "bytes": 8820,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "f97f69476e07cadf",
+          "created_utc": "2026-12-21T11:54:43+00:00"
+        },
+        {
+          "take": 3,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_repeater/take_03.mp3",
+          "bytes": 8820,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "f97f69476e07cadf",
+          "created_utc": "2026-12-21T11:54:44+00:00"
+        }
+      ],
+      "selected": 2
+    },
+    "weapon_plasma": {
+      "target_file": "weapon_plasma.mp3",
+      "takes": [
+        {
+          "take": 1,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_plasma/take_01.mp3",
+          "bytes": 15089,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "7a1a63d23f10d412",
+          "created_utc": "2026-12-21T11:54:45+00:00"
+        },
+        {
+          "take": 2,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_plasma/take_02.mp3",
+          "bytes": 15089,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "7a1a63d23f10d412",
+          "created_utc": "2026-12-21T11:54:46+00:00"
+        },
+        {
+          "take": 3,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_plasma/take_03.mp3",
+          "bytes": 15089,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "7a1a63d23f10d412",
+          "created_utc": "2026-12-21T11:54:47+00:00"
+        }
+      ],
+      "selected": 3
+    },
+    "weapon_scatter": {
+      "target_file": "weapon_scatter.mp3",
+      "takes": [
+        {
+          "take": 1,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_scatter/take_01.mp3",
+          "bytes": 10492,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "d6386b8785dec07e",
+          "created_utc": "2026-12-21T11:54:48+00:00"
+        },
+        {
+          "take": 2,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_scatter/take_02.mp3",
+          "bytes": 10492,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "d6386b8785dec07e",
+          "created_utc": "2026-12-21T11:54:49+00:00"
+        },
+        {
+          "take": 3,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_scatter/take_03.mp3",
+          "bytes": 10492,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "d6386b8785dec07e",
+          "created_utc": "2026-12-21T11:54:50+00:00"
+        }
+      ],
+      "selected": 1
+    },
+    "weapon_cryo": {
+      "target_file": "weapon_cryo.mp3",
+      "takes": [
+        {
+          "take": 1,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_cryo/take_01.mp3",
+          "bytes": 12163,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "2e3fa73f5edf7ace",
+          "created_utc": "2026-12-21T11:54:51+00:00"
+        },
+        {
+          "take": 2,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_cryo/take_02.mp3",
+          "bytes": 12163,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "2e3fa73f5edf7ace",
+          "created_utc": "2026-12-21T11:54:52+00:00"
+        },
+        {
+          "take": 3,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_cryo/take_03.mp3",
+          "bytes": 12163,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "2e3fa73f5edf7ace",
+          "created_utc": "2026-12-21T11:54:53+00:00"
+        }
+      ],
+      "selected": 1
+    },
+    "weapon_rail": {
+      "target_file": "weapon_rail.mp3",
+      "takes": [
+        {
+          "take": 1,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_rail/take_01.mp3",
+          "bytes": 17179,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "8438aab6eb144bc4",
+          "created_utc": "2026-12-21T11:54:54+00:00"
+        },
+        {
+          "take": 2,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_rail/take_02.mp3",
+          "bytes": 17179,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "8438aab6eb144bc4",
+          "created_utc": "2026-12-21T11:54:55+00:00"
+        },
+        {
+          "take": 3,
+          "path": "artifacts/sfx-elevenlabs/takes/weapon_rail/take_03.mp3",
+          "bytes": 17179,
+          "model": "eleven_text_to_sound_v3",
+          "fingerprint": "8438aab6eb144bc4",
+          "created_utc": "2026-12-21T11:54:56+00:00"
+        }
+      ],
+      "selected": 2
+    }
+  }
+}

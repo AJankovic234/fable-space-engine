@@ -52,6 +52,7 @@ import json
 import mimetypes
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -72,7 +73,47 @@ DEFAULT_VIDEO_MODEL = "gemini-omni-1.2-flash"
 MISTRAL_SPEECH_URL = "https://api.mistral.ai/v1/audio/speech"
 DEFAULT_VOXTRAL_MODEL = "voxtral-mini-tts-3-0"
 DEFAULT_VOXTRAL_VOICE = "fr_marie_neutral"
+ELEVENLABS_SFX_URL = "https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128"
+DEFAULT_ELEVENLABS_SFX_MODEL = "eleven_text_to_sound_v3"
+SFX_RAW_DIR = ROOT / "assets-src" / "sfx" / "prologue"  # ElevenLabs-Rohfassungen, siehe tools/master-prologue-sfx.py
+INTRO_RAW_DIR = ROOT / "assets-src" / "intro"
 SR = 48000
+
+# --------------------------------------------------------------------------------------
+#  9 signature Prologue SFX via ElevenLabs Sound Effects v3 (eleven_text_to_sound_v3)
+#  Tuple: (filename, duration_seconds, prompt_influence, prompt)
+# --------------------------------------------------------------------------------------
+ELEVENLABS_SFX_CLIPS: list[tuple[str, float, float, str]] = [
+    ("prolog_sfx_burst_ping.mp3", 1.2, 0.55,
+     "Ultra-clean encrypted stealth spacecraft burst ping in deep vacuum, crisp glassy crystalline high-tech digital pulse followed by a single muted sub-bass resonance, cold minimalist sci-fi telemetry, completely dry, no music, no voices"),
+    ("prolog_sfx_phase_charge.mp3", 2.8, 0.55,
+     "Sci-fi stealth fighter gateless phase-jump drive charging up rapidly, rising deep sub-bass electromagnetic hum layered with crackling high-voltage plasma harmonics building intense tension and stopping abruptly at peak charge, dark cinematic hard sci-fi, no music"),
+    ("prolog_sfx_phase_snap.mp3", 1.6, 0.55,
+     "Violent sci-fi spatial rift phase-jump snap in space, brief sharp vacuum suction followed immediately by a massive chest-shaking sub-bass tear and crackling high-energy discharge fading into hollow void resonance, cinematic hard sci-fi, no music"),
+    ("prolog_sfx_stack_glitch.mp3", 1.2, 0.55,
+     "Chilling cyberpunk neural cortical-stack memory lock and data corruption glitch, sharp staggered digital static tears, brief crisp electronic relay lock-in clicks, and a cold heavy low-frequency shutdown thump, clinical dark sci-fi, no music, no voice"),
+    ("prolog_sfx_capsule_eject.mp3", 1.3, 0.55,
+     "Heavy aerospace escape pod ejection from a starship hull, sharp metallic pyrotechnic explosive bolts shearing followed by heavy pneumatic piston thump and cold compressed nitrogen RCS gas venting hiss, grounded industrial sci-fi, no music"),
+    ("prolog_sfx_wraith_implode.mp3", 2.2, 0.55,
+     "Stealth spacecraft traceless vacuum implosion, accelerating inward airless energy suction snapping into a tiny dead silence then collapsing inward with a deep hollow sub-bass gravity drop and faint fading crystalline shimmer, no debris explosion, cinematic sci-fi, no music"),
+    ("prolog_sfx_beacon_pulse.mp3", 1.2, 0.72,
+     "Isolated vintage spacecraft emergency radio beacon sound, two short clean crisp identical electronic beep tones (beep, pause, beep) at a steady medium-high pitch in a completely quiet room with extremely subtle faint radio hiss, clean narrow-band hardware telemetry, no static burst, no screeching, no music, no voice"),
+    ("prolog_sfx_tug_clamp.mp3", 1.8, 0.55,
+     "Rusted heavy industrial ore-tug hydraulic grapple arms groaning under pressure for half a second then slamming shut onto a hollow metal escape capsule with a solid heavy steel mechanical clamp impact and latch lock, grounded industrial sci-fi, no music"),
+    ("prolog_sfx_arc_lance.mp3", 0.8, 0.60,
+     "High-voltage sci-fi chain-lightning arc lance weapon discharge, sudden sharp electric plasma whip crack with heavy sub-bass punch and sizzling crackling blue electrical arc tail, crisp punchy combat SFX, no music"),
+    # --- Übergang Prolog -> Spiel (DREHBUCH_UEBERGANG_2601AE.md, Tonpaket T1-T5) ---
+    ("kestrel_sfx_hatch.mp3", 2.6, 0.60,
+     "Rusted metal pry bar scraping and popping a sealed space escape capsule hatch open right at the start, immediate metallic impact followed by pressurized seal hiss and heavy steel lid creaking open on rusty industrial hinges, grounded hard sci-fi foley, no music, no voice"),
+    ("kestrel_amb_dock2.mp3", 26.0, 0.55,
+     "Quiet dark industrial asteroid mining depot hangar ambience, deep low ventilation rumble, warm subtle sodium-lamp hum, faint dripping condensation water, rare distant metallic clank and muffled hydraulic sigh, distant soft room tone leaving vocal midrange clear, zero speech, no music"),
+    ("kestrel_sfx_scan_line.mp3", 0.5, 0.65,
+     "Vintage analog handheld industrial scanner readout, brief dry mechanical relay click and tiny dot-matrix printer chatter followed immediately by one short warm slightly detuned amber CRT beep, grounded lo-fi hardware telemetry, no music, no voice"),
+    ("kestrel_sfx_stamp.mp3", 0.9, 0.65,
+     "Heavy mechanical steel ID embosser stamp slamming immediately at start in two crisp stages, heavy lever clunk and solid steel punch impact followed by two short dry mechanical relay ticks, grounded industrial dock hardware, no music, no voice"),
+    ("prolog_sfx_stack_memory.mp3", 5.2, 0.62,
+     "Underwater muffled memory fragments of a space battle, distant dull low-passed explosions, cut-off radio squelch, muted distorted cockpit alarm tone, each fragment cut abruptly by a cold sharp electronic memory-sealing click, ending with one final crisp sealing click into complete dead vacuum silence, dark clinical sci-fi, no music, no voice"),
+]
 
 # --------------------------------------------------------------------------------------
 #  31 Mistral Voxtral 3 (voxtral-mini-tts-3-0) clips for the entire Prologue
@@ -100,21 +141,21 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
     ("prolog_03_wolfram_flank", ("ref", "prolog_14_wolfram_capitals.mp3", 0.2, 5.0),
      "[emotion=determined][pace=fast] Bollwerk hat verstanden! Ich schieb den Brechkopf vor eure Steuerbordflanke — die müssen erst durch zehn Meter Stahl, bevor die an eure Kuppel kommen!",
      3.6, "battle"),
-    # --- AETHER TARIFF-04 (sterile bureaucratic customs) ---
-    ("prolog_04_aether_tariff_open", ("ref", "story_vance_intro.wav", 0.2, 6.0),
-     "[emotion=calm][pace=moderate] Flugkontrolle Tariff Vier. Nicht angemeldete Fracht- und Forschungsschiffe im Sperrkorridor bestätigt. Keine Zollfreigabe, keine Ladepapiere.",
-     1.8, ""),
-    # --- AETHER AUDIT-09 (ice-cold write-off) ---
-    ("prolog_05_aether_audit_open", ("ref", "prolog_05_aether_audit_open.mp3", 0.15, 5.5),
-     "[emotion=critical][pace=moderate] Als schweren Schmuggel einstufen. Aufbringung ausgesetzt — sofortige Räumung freigegeben. Keine Fracht, keine Rückläufer.",
-     2.1, ""),
+    # --- AETHER TARIFF-04 (imperious, demanding, condescending) ---
+    ("prolog_04_aether_tariff_open", ("ref", "story_vance_intro.wav", 0.2, 6.2),
+     "[emotion=assertive][pace=moderate] Hier spricht AETHER Tariff Vier. Unregistrierte Schiffe — ihr dringt ohne Genehmigung in unseren Sperrkorridor ein. [emotion=critical][pace=moderate] Schaltet sofort eure Triebwerke und Waffen ab. Jede Gegenwehr ist zwecklos und verlängert nur eure Abrechnung.",
+     3.1, "aether"),
+    # --- AETHER AUDIT-09 (cold sneering contempt) ---
+    ("prolog_05_aether_audit_open", ("ref", "story_vance_taunt.mp3", 0.2, 5.5),
+     "[emotion=disgusted][pace=moderate] Erbärmlich — sie versuchen tatsächlich auszuweichen. [emotion=assertive][pace=moderate] Tariff Vier, spar dir die Beschlagnahme. Als schweren Schmuggel verbuchen und sofort räumen. Keine Überlebenden, keine Rückläufer.",
+     3.4, "aether"),
     # --- BORA (corvette pilot) ---
     ("prolog_06_rhodium_swarms", ("ref", "story_sera_ghosts.wav", 0.4, 5.8),
      "[emotion=urgent][pace=fast] Hier Bora! Zwei Schwärme Abfangjäger stürzen von oben rein! Die kleben sich direkt an Silex — deckt ihre Flanke!",
      3.6, "battle"),
     # --- SILEX (Claire) — French accent, emotional tragic arc ---
     ("prolog_07_beryllium_wing", ("preset", "fr_marie_excited"),
-     "[emotion=urgent][pace=fast] Hier Silex — Abfangjäger auf Achse zwei! [emotion=curious][pace=fast] Hey, schwarzer Jäger ohne Kennung — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! [emotion=determined][pace=fast] Allez, bleib an meinem Flügel — allein fressen die uns!",
+     "[emotion=urgent][pace=fast] Hier Silex — Abfangjäger auf Achse zwei! [emotion=curious][pace=fast] Hey, Banshee — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! [emotion=determined][pace=fast] Allez, bleib an meinem Flügel — allein fressen die uns!",
      3.4, "battle"),
     ("prolog_07b_beryllium_banter", ("preset", "fr_marie_excited"),
      "[emotion=excited][pace=fast] Haha — magnifique! Hast du gesehen, wie der zerplatzt ist?! [emotion=happy][pace=moderate] Wenn wir hier lebend rauskommen, schuldest du mir ’nen echten Kaffee auf der Merian — [emotion=amused] kein Dock-Zeug!",
@@ -131,17 +172,21 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
     ("prolog_10_osm_shields", ("ref", "story_act3_lind.wav", 0.3, 6.0),
      "[emotion=tense][pace=fast] Kranich, sofort abdrehen hinter die Bollwerk! [emotion=urgent][pace=fast] Unsere Schilde fallen unter fünfzig — die legen jedes Langstreckenband mit Störträgern zu!",
      3.7, "battle"),
-    # --- AETHER TARIFF-04 ---
-    ("prolog_11_aether_tariff_id", ("ref", "story_vance_intro.wav", 0.2, 6.0),
-     "[emotion=calm][pace=moderate] Begleitschlepper der Schmugglergruppe kampfunfähig. Hinweis: Ein dunkler Jäger im Verband führt keine gültige Kennung — weder FTA noch Gilde.",
-     1.8, ""),
-    # --- AETHER AUDIT-09 ---
-    ("prolog_12_aether_audit_writeoff", ("ref", "prolog_05_aether_audit_open.mp3", 0.15, 5.5),
-     "[emotion=assertive][pace=moderate] Sonderposten. Nicht ins Register aufnehmen — direkt abschreiben. Der verlässt diesen Sektor nicht.",
-     2.1, ""),
+    # --- AETHER TARIFF-04 (condescending contempt) ---
+    ("prolog_11_aether_tariff_id", ("ref", "story_vance_intro.wav", 0.2, 6.2),
+     "[emotion=sarcastic][pace=moderate] Der Schlepper ist bereits am Ende — kaum mehr als fliegender Schrott. [emotion=critical][pace=moderate] Aber Audit Neun: Dieser schwarze Jäger trägt überhaupt keine Kennung. Weder FTA noch Gilde. Wer erlaubt sich hier draußen ohne Nummer zu fliegen?",
+     3.2, "aether"),
+    # --- AETHER AUDIT-09 (ruthless Borg-like erasure order) ---
+    ("prolog_12_aether_audit_writeoff", ("ref", "story_vance_taunt.mp3", 0.2, 5.5),
+     "[emotion=critical][pace=moderate] Unbedeutend. Ein Schiff ohne Kennung wird nicht registriert — es wird sofort entfernt. [emotion=assertive][pace=moderate] Vollzug Eins — jage diesen Sonderposten und räume den Korridor. Sofort.",
+     3.5, "aether"),
     # --- SILEX (Claire) ---
     ("prolog_12b_beryllium_hit", ("preset", "fr_marie_angry"),
      "[emotion=angry][pace=fast] Merde! Steuerbord-Triebwerk brennt! Meine Schilde sind weg, ich krieg die nicht mehr aus dem Nacken — verdammt, das sind zu viele! [emotion=urgent][pace=fast] Ich halt die Linie… bleib bei der Merian, hörst du?!",
+     4.0, "battle,alarm"),
+    # --- BORA (malfunction & abort plea) ---
+    ("prolog_12c_bora_malfunction", ("ref", "story_sera_ghosts.wav", 0.4, 6.2),
+     "[emotion=anxious][pace=fast] Warnung — meine Feuerleitung ist tot! Die Sensoren spielen komplett verrückt, ich seh nur noch Störrauschen! [emotion=urgent][pace=fast] Merian, wir halten das nicht durch — wir müssen abbrechen und hier raus!",
      4.0, "battle,alarm"),
     # --- WRAITH-SYSTEM ---
     ("prolog_13_wraith_shields", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
@@ -151,17 +196,33 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
     ("prolog_14_wolfram_capitals", ("ref", "prolog_14_wolfram_capitals.mp3", 0.2, 5.0),
      "[emotion=angry][pace=fast] Verdammt nochmal — AETHER-Kreuzer direkt voraus! Das ist ’ne ganze Sperrflotte! Alle Jäger, raus aus der Hauptachse!",
      4.0, "battle,alarm"),
-    # --- AETHER TILGUNG (heavy cruiser) ---
-    ("prolog_15_aether_smilodon", ("ref", "story_vance_intro.wav", 0.2, 6.0),
-     "[emotion=assertive][pace=slow] Sperrkreuzer Tilgung im Schussfeld. Zollverstoß bestätigt. Hauptbatterien auf Primärziel Merian — Feuer frei.",
-     2.0, ""),
+    # --- AETHER TILGUNG (heavy cruiser — supreme imperial arrogance) ---
+    ("prolog_15_aether_smilodon", ("ref", "story_vance_intro.wav", 0.2, 6.2),
+     "[emotion=assertive][pace=slow] Hier Sperrkreuzer AETHER Tilgung. Eure Zeit ist abgelaufen. [emotion=critical][pace=slow] Ihr seid umstellt, eure Schilde sind bedeutungslos und eure Existenz wird in diesem Augenblick beendet. Hauptbatterien auf die Merian — Feuer frei.",
+     3.4, "aether_cap"),
     # --- HAGEL ---
     ("prolog_16_niob_wolfram_burning", ("ref", "story_kipper_drift.wav", 0.2, 5.5),
      "[emotion=anxious][pace=fast] Bollwerk brennt! Der halbe Bug ist weg — oh Gott, die schneiden einfach durch uns durch!",
      4.0, "battle"),
+    # --- FTA BOLLWERK (Brenner — reactor failure & urging Reyes to flee) ---
+    ("prolog_16a_bollwerk_flee", ("ref", "prolog_14_wolfram_capitals.mp3", 0.2, 5.2),
+     "[emotion=angry][pace=fast] Kühlkreislauf drei geplatzt — Reaktor geht durch! [emotion=anxious][pace=fast] Verdammt, die Ruder reagieren nicht mehr, meine Sprungberechnung hängt fest! Reyes — rettet die Merian, verschwindet verdammt noch mal ohne mich!",
+     4.0, "battle,alarm"),
     # --- SILEX (Claire) ---
     ("prolog_16b_beryllium_trapped", ("preset", "fr_marie_sad"),
-     "[emotion=anxious][pace=fast] Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! [emotion=sad][pace=moderate] Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! [emotion=urgent][pace=fast] Schwarzer — dreh ab, ich zieh die Staffel auf mich…",
+     "[emotion=anxious][pace=fast] Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! [emotion=sad][pace=moderate] Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! [emotion=urgent][pace=fast] Banshee — dreh ab, ich zieh die Staffel auf mich…",
+     4.0, "battle,alarm"),
+    # --- FTA KRANICH (desperate surrender offer) ---
+    ("prolog_16c_kranich_surrender", ("ref", "story_kaltstrom_tamm.mp3", 0.2, 6.0),
+     "[emotion=anxious][pace=fast] AETHER, hört auf — wir ergeben uns! Unsere Schilde sind unten, wir fahren alle Waffen runter! [emotion=urgent][pace=fast] Nehmt die Fracht, nehmt alles — lasst nur die Leute leben!",
+     4.0, "battle,alarm"),
+    # --- AETHER TILGUNG (cold Borg-style rejection of surrender) ---
+    ("prolog_16d_aether_reject", ("ref", "story_vance_intro.wav", 0.2, 6.2),
+     "[emotion=disgusted][pace=moderate] Kapitulation abgelehnt. [emotion=assertive][pace=moderate] Ihr stellt keine Bedingungen. Eure Schiffe gehören dem Schrott, eure Fracht ist wertlos und euer Flehen ist irrelevant. [emotion=critical][pace=moderate] Die Räumung wird ohne Ausnahme vollzogen.",
+     3.5, "aether_cap"),
+    # --- HAGEL (realization & panic) ---
+    ("prolog_16e_hagel_panic", ("ref", "story_kipper_drift.wav", 0.2, 5.7),
+     "[emotion=anxious][pace=fast] Die lassen niemanden raus! Mein Antrieb überhitzt — Notausstieg klemmt! [emotion=urgent][pace=fast] Alle fliehen, sofort auseinanderbrechen — die vernichten uns alle!",
      4.0, "battle,alarm"),
     # --- FTA MERIAN (Reyes) — hull breach cutoff ---
     ("prolog_17_osm_breach", ("ref", "story_act3_lind.wav", 0.3, 6.0),
@@ -169,7 +230,7 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
      4.0, "battle,alarm,cutoff"),
     # --- SILEX (Claire) — final warning cutoff ---
     ("prolog_18_beryllium_lost", ("preset", "fr_marie_sad"),
-     "[emotion=urgent][pace=fast] Merian ist weg! Alles was noch fliegt — raus hier! [emotion=anxious][pace=fast] Schwarzer, bitte — lauf! Hinter dir, die schalten alle auf dich—",
+     "[emotion=urgent][pace=fast] Merian ist weg! Alles was noch fliegt — raus hier! [emotion=anxious][pace=fast] Banshee, bitte — lauf! Hinter dir, die schalten alle auf dich—",
      4.0, "battle,alarm,cutoff"),
     # --- WRAITH-SYSTEM (SCHLEIER-0) ---
     ("prolog_19_wraith_multilock", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
@@ -206,6 +267,25 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
     ("prolog_28_voss_dock", ("ref", "story_act1_voss.wav", 0.2, 6.0),
      "[emotion=tense][pace=moderate] Gut. Zieh sie rein, Dock zwei bleibt für dich offen. Und halt den Kanal klein — AETHER dreht heute wieder Runden am Tor.",
      2.7, ""),
+    # --- Übergang ins Spiel: Voss vor Ort an Dock zwei (src/KestrelWake.fs, kein Funkfilter) ---
+    ("kestrel_wake_01_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+     "[emotion=calm][pace=slow] Langsam. Nicht gleich aufsetzen. Die Kalte Ader hat dich einen ganzen Tag lang von draußen reingeschleppt.",
+     2.4, ""),
+    ("kestrel_wake_02_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+     "[emotion=skeptical][pace=moderate] Kein Name, keine Kennung, nichts im Register. Und in deinem Stack ist ’ne Ecke, die mir der Scanner nicht aufmacht.",
+     2.5, ""),
+    ("kestrel_wake_03_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+     "[emotion=tired][pace=moderate] Geht mich nichts an. Aber weißt du, wie wir so was hier draußen nennen? Lizenzleiche.",
+     2.6, ""),
+    ("kestrel_wake_04_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+     "[emotion=calm][pace=moderate] Ohne SIN gibt dir Kestrel keine Luft. Ich hab noch eine im Schrank: Kestrel-vier. Der Mann braucht sie nicht mehr.",
+     2.5, ""),
+    ("kestrel_wake_05_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+     "[emotion=tired][pace=moderate] Da hinten sind Wracks und Ersatzteile. Bei uns gibt’s nichts geschenkt. Wenn du wieder fliegen willst, musst du dafür arbeiten.",
+     2.6, ""),
+    ("kestrel_wake_06_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+     "[emotion=tired][pace=moderate] Jeder Rumpf da hinten hat mal jemandem gehört, der mit Äther noch ’ne Rechnung offen hatte. Siehst ja, wer kassiert hat… [emotion=calm][pace=slow] Meine ist übrigens auch noch offen.",
+     2.6, ""),
 ]
 
 # --------------------------------------------------------------------------------------
@@ -222,17 +302,17 @@ PROLOG_CLIPS: list[tuple[str, str, str, str]] = [
      "Natural spoken German, gruff deep weathered male cruiser captain shouting steadily over ship radio, stubborn and protective",
      "Bollwerk hat verstanden! Ich schieb den Brechkopf vor eure Steuerbordflanke — die müssen erst durch zehn Meter Stahl, bevor die an eure Kuppel kommen!"),
     ("prolog_04_aether_tariff_open", "Charon",
-     "Natural high-register German, calm polite bureaucratic corporate customs officer reading a routine violation, chillingly neutral, zero cartoon villainy",
-     "Flugkontrolle Tariff Vier. Nicht angemeldete Fracht- und Forschungsschiffe im Sperrkorridor bestätigt. Keine Zollfreigabe, keine Ladepapiere."),
+     "Natural high-register German, imperious commanding corporate officer speaking with absolute cold superiority and contempt",
+     "Hier spricht AETHER Tariff Vier. Unregistrierte Schiffe — ihr dringt ohne Genehmigung in unseren Sperrkorridor ein. Schaltet sofort eure Triebwerke und Waffen ab. Jede Gegenwehr ist zwecklos und verlängert nur eure Abrechnung."),
     ("prolog_05_aether_audit_open", "Orus",
-     "Natural high-register German, ice-cold matter-of-fact corporate auditor issuing a clearance code like closing an account",
-     "Als schweren Schmuggel einstufen. Aufbringung ausgesetzt — sofortige Räumung freigegeben. Keine Fracht, keine Rückläufer."),
+     "Natural high-register German, sneering ice-cold corporate auditor issuing an extermination order with total arrogance",
+     "Erbärmlich — sie versuchen tatsächlich auszuweichen. Tariff Vier, spar dir die Beschlagnahme. Als schweren Schmuggel verbuchen und sofort räumen. Keine Überlebenden, keine Rückläufer."),
     ("prolog_06_rhodium_swarms", "Zephyr",
      "Natural colloquial spoken German, quick urgent female picket corvette pilot reporting incoming interceptors under fire",
      "Hier Bora! Zwei Schwärme Abfangjäger stürzen von oben rein! Die kleben sich direkt an Silex — deckt ihre Flanke!"),
     ("prolog_07_beryllium_wing", "fr_marie_excited",
      "Mistral Voxtral (fr_marie_excited, expressiveness 3.4) — French-accented female wingman pilot, energetic and urgent",
-     "Hier Silex — Abfangjäger auf Achse zwei! Hey, schwarzer Jäger ohne Kennung — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! Allez, bleib an meinem Flügel — allein fressen die uns!"),
+     "Hier Silex — Abfangjäger auf Achse zwei! Hey, Banshee — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! Allez, bleib an meinem Flügel — allein fressen die uns!"),
     ("prolog_07b_beryllium_banter", "fr_marie_excited",
      "Mistral Voxtral (fr_marie_excited, expressiveness 3.5) — French-accented female wingman pilot laughing in brief relief",
      "Haha — magnifique! Hast du gesehen, wie der zerplatzt ist?! Wenn wir hier lebend rauskommen, schuldest du mir ’nen echten Kaffee auf der Merian — kein Dock-Zeug!"),
@@ -246,14 +326,17 @@ PROLOG_CLIPS: list[tuple[str, str, str, str]] = [
      "Natural spoken German, strained urgent female commander directing a retreat while comms suffer jamming",
      "Kranich, sofort abdrehen hinter die Bollwerk! Unsere Schilde fallen unter fünfzig — die legen jedes Langstreckenband mit Störträgern zu!"),
     ("prolog_11_aether_tariff_id", "Charon",
-     "Natural high-register German, calm bureaucratic corporate customs officer logging an anomaly without emotion",
-     "Begleitschlepper der Schmugglergruppe kampfunfähig. Hinweis: Ein dunkler Jäger im Verband führt keine gültige Kennung — weder FTA noch Gilde."),
+     "Natural high-register German, mocking imperious corporate officer contemptuous of the crippled convoy",
+     "Der Schlepper ist bereits am Ende — kaum mehr als fliegender Schrott. Aber Audit Neun: Dieser schwarze Jäger trägt überhaupt keine Kennung. Weder FTA noch Gilde. Wer erlaubt sich hier draußen ohne Nummer zu fliegen?"),
     ("prolog_12_aether_audit_writeoff", "Orus",
-     "Natural high-register German, ice-cold corporate auditor dismissing a human life as an accounting write-off",
-     "Sonderposten. Nicht ins Register aufnehmen — direkt abschreiben. Der verlässt diesen Sektor nicht."),
+     "Natural high-register German, absolute Borg-like arrogance dismissing the dark fighter as unworthy",
+     "Unbedeutend. Ein Schiff ohne Kennung wird nicht registriert — es wird sofort entfernt. Vollzug Eins — jage diesen Sonderposten und räume den Korridor. Sofort."),
     ("prolog_12b_beryllium_hit", "fr_marie_angry",
      "Mistral Voxtral (fr_marie_angry, expressiveness 4.0) — French-accented female wingman pilot under heavy fire, angry and desperate",
      "Merde! Steuerbord-Triebwerk brennt! Meine Schilde sind weg, ich krieg die nicht mehr aus dem Nacken — verdammt, das sind zu viele! Ich halt die Linie… bleib bei der Merian, hörst du?!"),
+    ("prolog_12c_bora_malfunction", "Zephyr",
+     "Natural colloquial spoken German, panicked female picket corvette pilot reporting failing fire control and sensors",
+     "Warnung — meine Feuerleitung ist tot! Die Sensoren spielen komplett verrückt, ich seh nur noch Störrauschen! Merian, wir halten das nicht durch — wir müssen abbrechen und hier raus!"),
     ("prolog_13_wraith_shields", "Kore",
      "Calm clinical onboard AI voice in crisp standard German, completely unbothered despite critical damage, quiet and precise",
      "Schildintegrität kritisch. Feindliche Feuerleitung priorisiert diese Einheit."),
@@ -261,20 +344,32 @@ PROLOG_CLIPS: list[tuple[str, str, str, str]] = [
      "Natural spoken German, gruff deep male cruiser captain shouting urgently over hull rumble, grim shock",
      "Verdammt nochmal — AETHER-Kreuzer direkt voraus! Das ist ’ne ganze Sperrflotte! Alle Jäger, raus aus der Hauptachse!"),
     ("prolog_15_aether_smilodon", "Charon",
-     "Deep authoritative high-register German, heavy unhurried cruiser commander ordering main batteries to fire, zero passion",
-     "Sperrkreuzer Tilgung im Schussfeld. Zollverstoß bestätigt. Hauptbatterien auf Primärziel Merian — Feuer frei."),
+     "Deep imperious authoritative German, ruthless Borg-like cruiser commander pronouncing annihilation",
+     "Hier Sperrkreuzer AETHER Tilgung. Eure Zeit ist abgelaufen. Ihr seid umstellt, eure Schilde sind bedeutungslos und eure Existenz wird in diesem Augenblick beendet. Hauptbatterien auf die Merian — Feuer frei."),
     ("prolog_16_niob_wolfram_burning", "Puck",
      "Natural colloquial spoken German, shocked terrified young male pilot watching a cruiser burn in front of him",
      "Bollwerk brennt! Der halbe Bug ist weg — oh Gott, die schneiden einfach durch uns durch!"),
+    ("prolog_16a_bollwerk_flee", "Fenrir",
+     "Natural spoken German, gruff male cruiser captain desperate and furious as reactor fails, urging flagship to flee",
+     "Kühlkreislauf drei geplatzt — Reaktor geht durch! Verdammt, die Ruder reagieren nicht mehr, meine Sprungberechnung hängt fest! Reyes — rettet die Merian, verschwindet verdammt noch mal ohne mich!"),
     ("prolog_16b_beryllium_trapped", "fr_marie_sad",
      "Mistral Voxtral (fr_marie_sad, expressiveness 4.1) — French-accented female wingman pilot trapped with dead engines, terrified and tragic",
-     "Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! Schwarzer — dreh ab, ich zieh die Staffel auf mich…"),
+     "Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! Banshee — dreh ab, ich zieh die Staffel auf mich…"),
+    ("prolog_16c_kranich_surrender", "Leda",
+     "Natural spoken German, broken desperate female tug officer pleading for surrender to save her crew",
+     "AETHER, hört auf — wir ergeben uns! Unsere Schilde sind unten, wir fahren alle Waffen runter! Nehmt die Fracht, nehmt alles — lasst nur die Leute leben!"),
+    ("prolog_16d_aether_reject", "Charon",
+     "Deep imperious authoritative German, cold absolute disdain rejecting surrender like an insect",
+     "Kapitulation abgelehnt. Ihr stellt keine Bedingungen. Eure Schiffe gehören dem Schrott, eure Fracht ist wertlos und euer Flehen ist irrelevant. Die Räumung wird ohne Ausnahme vollzogen."),
+    ("prolog_16e_hagel_panic", "Puck",
+     "Natural colloquial spoken German, terrified young male pilot panicking as drive overheats and ejection jams",
+     "Die lassen niemanden raus! Mein Antrieb überhitzt — Notausstieg klemmt! Alle fliehen, sofort auseinanderbrechen — die vernichten uns alle!"),
     ("prolog_17_osm_breach", "Aoede",
      "Natural spoken German, desperate panicked female commander during hull breach, speaking urgently until her voice cuts off sharply",
      "Hüllenbruch am Laborring! Die Kisten — versiegelt die Datenkerne, das darf nicht in deren Beschlagnahme—"),
     ("prolog_18_beryllium_lost", "fr_marie_sad",
      "Mistral Voxtral (fr_marie_sad, expressiveness 4.0) — French-accented female wingman pilot final warning before abrupt cutoff",
-     "Merian ist weg! Alles was noch fliegt — raus hier! Schwarzer, bitte — lauf! Hinter dir, die schalten alle auf dich—"),
+     "Merian ist weg! Alles was noch fliegt — raus hier! Banshee, bitte — lauf! Hinter dir, die schalten alle auf dich—"),
     ("prolog_19_wraith_multilock", "Kore",
      "Calm clinical onboard AI voice in crisp standard German, flat serene delivery right before fatal impact",
      "Mehrfach-Aufschaltung. Ausweichwahrscheinlichkeit: null."),
@@ -428,6 +523,154 @@ VIDEO_SEQUENCES = [
             "the tug's glowing yellow floodlights against the vast dark asteroid rim, gently fading down to black. "
             "Audio: soft RCS gas hiss, strained hydraulic servo groan, single solid metallic clamp thud on steel, "
             "quiet warm ambient drift fading out — zero speech, zero vocals."
+        ),
+    },
+    # --- Übergang Prolog → Spiel (DREHBUCH_UEBERGANG_2601AE.md / STORY_MEDIA_REGELN.md: 16 s Still-First, alle stumm) ---
+    {
+        "key": "kestrel",
+        "title": "Film A — „Kestrel · Dock zwei“ (Aufwachen, 2 × 8 s = 16 s, Still-First, stumm)",
+        "extract_refs": [
+            (INTRO_DIR / "prolog-03b-zange.mp4", 13.0, INTRO_RAW_DIR / "ref_zange_13s.png"),
+        ],
+        "first_frame": INTRO_RAW_DIR / "key_erwachen_start.png",
+        "refs": [
+            ("Voss Portrait (Jacket/Ochre Piping)", ROOT / "public" / "assets" / "portraits" / "voss.jpg"),
+        ],
+        "turn2_refs": [],
+        "reel_a": INTRO_RAW_DIR / "kestrel-erwachen-a.mp4",
+        "reel_b": INTRO_RAW_DIR / "kestrel-erwachen-b.mp4",
+        "out": INTRO_DIR / "kestrel-erwachen.mp4",
+        "post_extract": (INTRO_DIR / "kestrel-erwachen.mp4", "end", INTRO_RAW_DIR / "ref_erwachen_end.png"),
+        "prompt_a": (
+            "Use the first image as the exact starting frame. "
+            "Ultra-cinematic hard science-fiction sequence in 16:9 widescreen, 65mm anamorphic film, grounded rust-and-oil "
+            "industrial realism like Alien and The Expanse. Pure first-person point of view lying flat inside a dark obsidian "
+            "escape capsule, looking straight up at its sealed steel hatch. Strictly NO text, NO subtitles, NO HUD, NO speech, "
+            "NO lip movement, NO music, NO lens flare, NO helmet or person in the bottom foreground. "
+            "Seconds 0 to 1.2: hold on the razor-thin hairline crack of warm sodium-yellow light across the dark frosted hatch. "
+            "Seconds 1.2 to 3.5: a steel pry bar and a worn work glove pry the hatch open in heavy jerks; warm amber sodium "
+            "light floods in, frost crystals glitter, cold condensation fog spills outward in soft focus. "
+            "At second 2.7 one tiny faint cyan seam along the dark steel capsule rim flickers for 0.3 seconds and dies completely. "
+            "Seconds 3.5 to 6: the hatch swings away out of frame; focus pulls onto the rusty steel ceiling girders, cable "
+            "bundles, and one slightly swaying warm sodium-amber dock lamp overhead (warm amber exposure bloom only). "
+            "Seconds 6 to 8: the weathered man in his sixties from reference 2 (grey stubble, dark worn work jacket with ochre "
+            "piping) leans in from the right edge into the right third, backlit by the warm lamp, face and mouth in deep shadow. "
+            "Keep the top center and bottom fifth calm and dark."
+        ),
+        "prompt_b": (
+            "Continue seamlessly from the final frame for 8 more seconds in identical 65mm anamorphic hard sci-fi realism, "
+            "strictly warm sodium-amber industrial light, rust and oil shadows, cold drifting vapor. Strictly NO text, "
+            "NO subtitles, NO HUD, NO speech, NO lip movement, NO blue or teal light. Keep the man in the right third with "
+            "his mouth permanently hidden in deep shadow or blocked behind the handheld scanner. "
+            "Seconds 0 to 4: in three-quarter profile with lower face in deep shadow, he calmly lifts a battered analog "
+            "handheld scanner glowing with abstract warm amber light (NO readable text or symbols) and sweeps it slowly "
+            "across the camera lens. "
+            "Seconds 4 to 6.5: he lowers the scanner and studies its soft amber glow in half profile, a subtle frown, mouth "
+            "still shadowed. "
+            "Seconds 6.5 to 8: he stays almost completely still in half profile in the right third as cold vapor drifts "
+            "slowly beneath the barely swaying sodium lamp in the upper left. Hold calm for a clean freeze frame."
+        ),
+    },
+    {
+        "key": "stack",
+        "title": "Film B — „Stack-Versiegelung von innen“ (Phase 4, 8 s, genutzt 5,2 s, stumm)",
+        "extract_refs": [
+            (INTRO_DIR / "prolog-02b-spurenvernichtung.mp4", 1.5, INTRO_RAW_DIR / "ref_spuren_1_5s.png"),
+        ],
+        "refs": [
+            ("Wraith Cockpit (02b @ 1.5s)", INTRO_RAW_DIR / "ref_spuren_1_5s.png"),
+            ("FTA Cruiser Observatory Dome", ROOT / "artifacts" / "sektorflug" / "fta-details.webp"),
+            ("FTA Ivory Interceptor", ROOT / "artifacts" / "sektorflug" / "fta-zivilflotte.webp"),
+            ("AETHER Capital Ship Line", ROOT / "artifacts" / "sektorflug" / "aether-einsatzflotte.webp"),
+            ("Wraith Cyan Reference", ROOT / "artifacts" / "sektorflug" / "wraith-kettenblitz.png"),
+        ],
+        "reel_a": INTRO_RAW_DIR / "prolog-02c-stack-innen-raw.mp4",
+        "reel_b": None,
+        "out": INTRO_DIR / "prolog-02c-stack-innen.mp4",
+        "prompt_a": (
+            "Ultra-cinematic hard science-fiction sequence in 16:9 widescreen, 65mm anamorphic film, cold and clinical. "
+            "Strictly NO on-screen text, NO subtitles, NO HUD graphics, NO watermarks, NO speech, NO music, no human face. "
+            "Seconds 0 to 0.5: inside the cockpit of a black stealth fighter from the pilot's point of view (reference 1): "
+            "blackened glass, pulsing cold cyan protocol light, dead dark asteroids outside. "
+            "Seconds 0.5 to 2.1: the image smears into three overexposed, desaturated, silent memory fragments of half a second "
+            "each: a glass observatory dome on an ivory-and-ochre cruiser under fire (reference 2); a small ivory interceptor "
+            "rolling past close with a burning engine (reference 3); a line of white-and-graphite capital ships opening fire with "
+            "white lances (reference 4). Each fragment freezes and cracks along fine glowing cyan seams. "
+            "Seconds 2.1 to 2.9: all fragments are pulled into one single horizontal cyan seam across the center of the frame, "
+            "closing like a zipper. "
+            "Seconds 2.9 to 4.9: the seam closes completely; at second 4.8 one last bright cyan flash. "
+            "Seconds 4.9 to 8: black, with a faint cyan afterglow line that fades out by second 5.2, then pure black."
+        ),
+    },
+    {
+        "key": "kennung",
+        "title": "Film C — „Kestrel-04“ (Kennung aus dem Spind, 2 × 8 s = 16 s, Still-First, stumm)",
+        "first_frame": INTRO_RAW_DIR / "key_kennung_start.png",
+        "refs": [],
+        "turn2_refs": [],
+        "reel_a": INTRO_RAW_DIR / "kestrel-kennung-a.mp4",
+        "reel_b": INTRO_RAW_DIR / "kestrel-kennung-b.mp4",
+        "out": INTRO_DIR / "kestrel-kennung.mp4",
+        "prompt_a": (
+            "Use this image as the exact starting frame. "
+            "Ultra-cinematic hard science-fiction sequence in 16:9 widescreen, 65mm anamorphic film, grounded rust-and-oil "
+            "industrial realism like Alien and The Expanse. Strictly warm sodium-amber dock lighting, cold drifting mist, "
+            "solid closed steel bulkheads. Strictly NO text, NO labels, NO numbers, NO subtitles, NO HUD, NO speech, NO music. "
+            "Keep the camera anchored in this exact single Dock 2 bay room with the dark obsidian capsule rim in the lower-left "
+            "foreground and the rusted steel locker on the right. "
+            "Seconds 0 to 3.5: the man in the dark jacket with ochre piping (seen strictly from behind, mouth never visible) "
+            "smoothly swings the dented rusted steel locker door open. "
+            "Seconds 3.5 to 6.5: he reaches inside the dark locker shelf and lifts out a battered, palm-sized metal transponder "
+            "module with a completely blank scratched metal face and one chipped corner. "
+            "Seconds 6.5 to 8: keeping his back turned, he wipes gray dust off the blank module with his gloved thumb under "
+            "the warm amber lamp. Heavy grounded stillness, smooth realistic motion."
+        ),
+        "prompt_b": (
+            "Continue seamlessly from the final frame inside the exact same Dock 2 bay room for 8 more seconds in identical "
+            "65mm anamorphic realism, strictly warm sodium-amber light, oil shadows, cold drifting vapor. Strictly NO text, "
+            "NO labels, NO HUD, NO speech, NO music. Keep the man turned away so his mouth is never visible. "
+            "Seconds 0 to 4: the man turns smoothly and takes two calm steps toward the dark matte-obsidian escape capsule "
+            "rim in the lower-left foreground; the camera glides gently left to keep the recessed square transponder port "
+            "on the capsule clearly framed. "
+            "Seconds 4 to 6.5: he slides the battered blank metal transponder module straight into the square recessed port "
+            "and pushes it firmly home until a steel latch clicks shut; a tiny indicator lamp right beside the port turns "
+            "steady warm amber. "
+            "Seconds 6.5 to 8: his gloved hand eases off the latched module while thin mist drifts slowly past the warm amber "
+            "indicator dot. Nearly motionless during the final 1.5 seconds for a clean freeze frame."
+        ),
+    },
+    {
+        "key": "wrackplatz",
+        "title": "Film D — „Wrackplatz hinter Dock zwei“ (2 × 8 s = 16 s, Still-First, stumm)",
+        "first_frame": INTRO_RAW_DIR / "key_wrackplatz_start.png",
+        "refs": [],
+        "turn2_refs": [],
+        "reel_a": INTRO_RAW_DIR / "kestrel-wrackplatz-a.mp4",
+        "reel_b": INTRO_RAW_DIR / "kestrel-wrackplatz-b.mp4",
+        "out": INTRO_DIR / "kestrel-wrackplatz.mp4",
+        "prompt_a": (
+            "Use this image as the exact starting frame. "
+            "Ultra-cinematic hard science-fiction sequence in 16:9 widescreen, 65mm anamorphic film, grounded rust-and-oil "
+            "industrial realism like Alien and The Expanse. Strictly warm sodium-amber floodlights across wet grated floors, "
+            "heavy steel girders and solid corrugated roof trusses stretching continuously overhead inside one huge enclosed "
+            "indoor mining-depot warehouse. Strictly NO text, NO numbers, NO HUD, NO speech, NO music. "
+            "Seconds 0 to 2.5: the man in the right third (seen from behind/three-quarter back view, mouth hidden) gives one "
+            "subtle chin nod toward the half-open corrugated steel roller door leading straight into the roofed indoor salvage hall. "
+            "Seconds 2.5 to 8: one continuous, slow, heavy 65mm dolly glide forward past him and straight under the half-open "
+            "steel roller door into the massive enclosed indoor salvage hangar packed with cable drums, stacked engine casings, "
+            "dim stripped freighter hulls, and warm sodium floodlights under the solid steel-trussed warehouse roof."
+        ),
+        "prompt_b": (
+            "Continue seamlessly from the final frame in one continuous slow dolly move deeper inside this exact same massive "
+            "enclosed indoor salvage hangar bay, identical 65mm anamorphic realism, heavy steel roof trusses and pipes clearly "
+            "overhead, warm sodium-amber floodlights, wet dark floor, cold low mist. Strictly NO cuts, NO text, NO numbers, "
+            "NO speech, NO music. "
+            "Seconds 0 to 4.5: glide steadily past coiled cable drums and stripped rusted hull ribs; far in the dark rear of "
+            "the hall a single distant welder emits tiny warm orange sparks. "
+            "Seconds 4.5 to 8: slow gentle deceleration into a calm, nearly still hero frame on one weathered, heavily dented "
+            "industrial cutter wreck sitting on skids under a warm overhead sodium lamp, hollow stripped rear engine bay missing "
+            "all thruster nozzles, dark scorch marks and completely blank unpainted metal flanks. Nearly motionless for the "
+            "final 2 seconds."
         ),
     },
 ]
@@ -1067,6 +1310,25 @@ def _process_voice_wav(wav_bytes: bytes, flags: set[str], seed: int = 260118) ->
     if nch > 1:
         pcm = pcm.reshape(-1, nch).mean(axis=1)
 
+    if "aether" in flags or "aether_cap" in flags:
+        # Clean imperial broadcast authority (0 % static): chest weight + icy consonant edge
+        nyq = sr * 0.5
+        rms = float(np.sqrt(np.mean(pcm * pcm) + 1e-8))
+        target_rms = 0.21
+        gain = min(3.0, max(0.7, target_rms / rms))
+        pcm = np.tanh(pcm * gain * 1.12) / np.tanh(1.12)
+        sos_low = signal.butter(2, [min(0.9, 110.0 / nyq), min(0.95, 250.0 / nyq)], btype="band", output="sos")
+        sos_hi = signal.butter(2, [min(0.9, 2400.0 / nyq), min(0.95, 5500.0 / nyq)], btype="band", output="sos")
+        pcm = pcm + 0.22 * signal.sosfilt(sos_low, pcm).astype(np.float32) + 0.18 * signal.sosfilt(sos_hi, pcm).astype(np.float32)
+        if "aether_cap" in flags:
+            # Subtle (-22 dB) 7 ms micro-doubled low-mid bridge gravitas for AETHER Tilgung
+            delay_n = max(1, int(0.007 * sr))
+            sos_cap = signal.butter(2, [min(0.9, 120.0 / nyq), min(0.95, 1200.0 / nyq)], btype="band", output="sos")
+            grav = signal.sosfilt(sos_cap, pcm).astype(np.float32)
+            delayed = np.zeros_like(grav)
+            delayed[delay_n:] = grav[:-delay_n]
+            pcm = pcm + 0.08 * delayed
+
     if "battle" in flags:
         # Gentle dynamic range boost so urgent shouts punch clearly above battle SFX/music
         rms = float(np.sqrt(np.mean(pcm * pcm) + 1e-8))
@@ -1202,19 +1464,112 @@ def run_voices(args: argparse.Namespace, api_key: str) -> None:
 # --------------------------------------------------------------------------------------
 #  Stage 3: 3 × 16 s (6 × 8 s) Gemini Omni 1.2 Flash cinema reels (EEA-safe)
 # --------------------------------------------------------------------------------------
+def _extract_frame(video_path: Path, sec: float | str, out_png: Path) -> None:
+    """Extract a PNG reference frame from a local MP4 using ffmpeg."""
+    out_png.parent.mkdir(parents=True, exist_ok=True)
+    if sec == "end":
+        cmd = [_ffmpeg_exe(), "-y", "-v", "error", "-sseof", "-0.1", "-i", str(video_path), "-update", "1", "-frames:v", "1", str(out_png)]
+    else:
+        cmd = [_ffmpeg_exe(), "-y", "-v", "error", "-ss", str(sec), "-i", str(video_path), "-frames:v", "1", str(out_png)]
+    subprocess.run(cmd, check=True)
+
+
+def _strip_audio_mp4(src: Path, dst: Path) -> None:
+    """Copy video stream silently (-an, faststart); re-encode gently if > 15 MB."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [_ffmpeg_exe(), "-y", "-v", "error", "-i", str(src), "-c:v", "copy", "-an", "-movflags", "+faststart", str(dst)],
+        check=True,
+    )
+    if dst.stat().st_size > 14.5 * 1024 * 1024:
+        tmp = dst.with_suffix(".tmp.mp4")
+        for crf in ("23", "25", "27"):
+            subprocess.run(
+                [_ffmpeg_exe(), "-y", "-v", "error", "-i", str(src), "-an", "-c:v", "libx264", "-crf", crf, "-preset", "medium", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(tmp)],
+                check=True,
+            )
+            if tmp.stat().st_size <= 14.5 * 1024 * 1024:
+                break
+        tmp.replace(dst)
+
+
+def _video_duration(video_path: Path) -> float:
+    """Return video duration in seconds by inspecting ffmpeg stderr."""
+    r = subprocess.run([_ffmpeg_exe(), "-i", str(video_path)], capture_output=True, text=True)
+    m = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", r.stderr)
+    if not m:
+        return 0.0
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+
+
+def _concat_silent_mp4(reel_a: Path, reel_b: Path, dst: Path) -> None:
+    """Losslessly concatenate two silent MP4 reels with -an and faststart; re-encode if > 15 MB."""
+    import tempfile
+
+    # Gemini Omni 1.2 Flash multi-turn extension returns the FULL cumulative clip (~16 s).
+    if _video_duration(reel_b) >= _video_duration(reel_a) + 4.0:
+        _strip_audio_mp4(reel_b, dst)
+        return
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as tf:
+        tf.write(f"file '{reel_a.resolve().as_posix()}'\n")
+        tf.write(f"file '{reel_b.resolve().as_posix()}'\n")
+        list_path = Path(tf.name)
+    try:
+        subprocess.run(
+            [_ffmpeg_exe(), "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(list_path), "-c", "copy", "-an", "-movflags", "+faststart", str(dst)],
+            check=True,
+        )
+        if dst.stat().st_size > 15 * 1024 * 1024:
+            tmp = dst.with_suffix(".tmp.mp4")
+            subprocess.run(
+                [_ffmpeg_exe(), "-y", "-v", "error", "-i", str(dst), "-an", "-c:v", "libx264", "-crf", "22", "-preset", "medium", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(tmp)],
+                check=True,
+            )
+            tmp.replace(dst)
+    finally:
+        list_path.unlink(missing_ok=True)
+
+
 def run_videos(args: argparse.Namespace, api_key: str) -> None:
-    chosen = [seq for seq in VIDEO_SEQUENCES if not args.seq or seq["key"] in args.seq]
-    print(f"\n=== [3/3] VIDEOS: {args.video_model} ({len(chosen)} × 16 s = {len(chosen) * 2} × 8 s, {args.resolution}) ===")
+    seq_filter: list[str] = []
+    if args.seq:
+        for item in args.seq:
+            if item == "uebergang":
+                seq_filter.extend(["kestrel", "stack", "kennung", "wrackplatz"])
+            else:
+                seq_filter.append(item)
+    chosen = [seq for seq in VIDEO_SEQUENCES if not seq_filter or seq["key"] in seq_filter]
+    print(f"\n=== [3/3] VIDEOS: {args.video_model} ({len(chosen)} sequence(s), {args.resolution}) ===")
     missing = 0
     for seq in chosen:
         print(f"\n  {seq['title']}")
-        for label, path in seq["refs"]:
+        for src_vid, sec, out_png in seq.get("extract_refs", []):
+            if not out_png.exists():
+                if src_vid.exists():
+                    print(f"    extract: {src_vid.relative_to(ROOT)} @ {sec}s -> {out_png.relative_to(ROOT)}")
+                    _extract_frame(src_vid, sec, out_png)
+                else:
+                    print(f"    extract: SKIP (source missing: {src_vid.relative_to(ROOT)})")
+        for ref in seq["refs"]:
+            label, path = ref[0], ref[1]
+            optional = ref[2] if len(ref) > 2 else False
             if path.exists():
-                print(f"    ref: {label:<34s} -> {path.relative_to(ROOT)} ({path.stat().st_size / 1024:.1f} KB)")
+                print(f"    ref: {label:<38s} -> {path.relative_to(ROOT)} ({path.stat().st_size / 1024:.1f} KB)")
+            elif optional:
+                print(f"    ref: {label:<38s} -> PENDING (optional, generated by Film A)")
             else:
                 missing += 1
-                print(f"    ref: {label:<34s} -> MISSING ({path})")
-        print(f"    out: {seq['reel_a'].relative_to(ROOT)}  +  {seq['reel_b'].relative_to(ROOT)}")
+                print(f"    ref: {label:<38s} -> MISSING ({path})")
+        reel_b: Path | None = seq.get("reel_b")
+        out_path: Path | None = seq.get("out")
+        if reel_b:
+            print(f"    out: {seq['reel_a'].relative_to(ROOT)}  +  {reel_b.relative_to(ROOT)}")
+        else:
+            print(f"    out: {seq['reel_a'].relative_to(ROOT)}")
+        if out_path:
+            print(f"    final: {out_path.relative_to(ROOT)} (silent H.264, <= 15 MB)")
     if missing:
         raise FileNotFoundError(f"{missing} reference image(s) missing.")
     if args.dry_run:
@@ -1223,18 +1578,29 @@ def run_videos(args: argparse.Namespace, api_key: str) -> None:
 
     for seq in chosen:
         reel_a: Path = seq["reel_a"]
-        reel_b: Path = seq["reel_b"]
-        if reel_a.exists() and reel_b.exists() and not args.force:
-            print(f"  SKIP {seq['key']}: both reels already exist (pass --force to regenerate).")
+        reel_b: Path | None = seq.get("reel_b")
+        out_path: Path | None = seq.get("out")
+        target_done = out_path if out_path else (reel_b if reel_b else reel_a)
+        if target_done.exists() and (not reel_b or (reel_a.exists() and reel_b.exists())) and not args.force:
+            print(f"  SKIP {seq['key']}: output already exists (pass --force to regenerate).")
             continue
 
         parts = []
-        for _label, path in seq["refs"]:
+        ff_path: Path | None = seq.get("first_frame")
+        if ff_path and ff_path.exists():
+            ff_mime = mimetypes.guess_type(str(ff_path))[0] or "image/png"
+            parts.append({"type": "image", "data": base64.b64encode(ff_path.read_bytes()).decode("ascii"), "mime_type": ff_mime})
+        for ref in seq["refs"]:
+            _label, path = ref[0], ref[1]
+            if not path.exists():
+                continue
             mime = mimetypes.guess_type(str(path))[0] or "image/webp"
             parts.append({"type": "image", "data": base64.b64encode(path.read_bytes()).decode("ascii"), "mime_type": mime})
         parts.append({"type": "text", "text": seq["prompt_a"]})
 
-        print(f"\n  [{seq['key']}] Turn 1/2: rendering 8s {reel_a.name} ({args.resolution})...", flush=True)
+        reel_a.parent.mkdir(parents=True, exist_ok=True)
+        total_turns = 2 if reel_b else 1
+        print(f"\n  [{seq['key']}] Turn 1/{total_turns}: rendering 8s {reel_a.name} ({args.resolution})...", flush=True)
         t0 = time.time()
         resp1 = _post_json(
             INTERACTIONS_URL,
@@ -1253,41 +1619,153 @@ def run_videos(args: argparse.Namespace, api_key: str) -> None:
         _save_video(vid1, reel_a, api_key)
         print(f"    saved {reel_a.name} ({reel_a.stat().st_size / (1024 * 1024):.2f} MB in {time.time() - t0:.1f}s)")
 
-        if not iid:
-            raise RuntimeError(f"{reel_a.name}: missing interaction id; cannot extend Turn 2.")
-        print(f"  [{seq['key']}] Turn 2/2: extending +8s {reel_b.name} via {iid}...", flush=True)
-        t1 = time.time()
-        resp2 = _post_json(
-            INTERACTIONS_URL,
-            {
-                "model": args.video_model,
-                "previous_interaction_id": iid,
-                "input": [{"type": "text", "text": seq["prompt_b"]}],
-                "response_format": {"type": "video", "duration": "8s", "resolution": args.resolution, "delivery": "uri"},
+        if reel_b:
+            if not iid:
+                raise RuntimeError(f"{reel_a.name}: missing interaction id; cannot extend Turn 2.")
+            print(f"  [{seq['key']}] Turn 2/2: extending +8s {reel_b.name} via {iid}...", flush=True)
+            t1 = time.time()
+            t2_parts = []
+            for ref in seq.get("turn2_refs", []):
+                _label, path = ref[0], ref[1]
+                if path.exists():
+                    mime = mimetypes.guess_type(str(path))[0] or "image/webp"
+                    t2_parts.append({"type": "image", "data": base64.b64encode(path.read_bytes()).decode("ascii"), "mime_type": mime})
+            t2_parts.append({"type": "text", "text": seq["prompt_b"]})
+            resp2 = _post_json(
+                INTERACTIONS_URL,
+                {
+                    "model": args.video_model,
+                    "previous_interaction_id": iid,
+                    "input": t2_parts,
+                    "response_format": {"type": "video", "duration": "8s", "resolution": args.resolution, "delivery": "uri"},
+                },
+                api_key,
+                timeout=900,
+            )
+            vid2 = _extract_media(resp2, "video")
+            if not vid2:
+                raise RuntimeError(f"{reel_b.name}: no video output returned (Part A kept at {reel_a.name}).")
+            _save_video(vid2, reel_b, api_key)
+            print(f"    saved {reel_b.name} ({reel_b.stat().st_size / (1024 * 1024):.2f} MB in {time.time() - t1:.1f}s)")
+            if out_path:
+                _concat_silent_mp4(reel_a, reel_b, out_path)
+                print(f"    concat silent -> {out_path.relative_to(ROOT)} ({out_path.stat().st_size / (1024 * 1024):.2f} MB)")
+        elif out_path:
+            _strip_audio_mp4(reel_a, out_path)
+            print(f"    silent -> {out_path.relative_to(ROOT)} ({out_path.stat().st_size / (1024 * 1024):.2f} MB)")
+
+        if "post_extract" in seq and seq["post_extract"][0].exists():
+            src_v, sec, out_png = seq["post_extract"]
+            _extract_frame(src_v, sec, out_png)
+            print(f"    extracted ref -> {out_png.relative_to(ROOT)}")
+
+
+def _load_elevenlabs_key() -> str:
+    key = (os.environ.get("ELEVENLABS_API_KEY") or os.environ.get("XI_API_KEY") or "").strip()
+    if key:
+        return key
+    key_file = os.environ.get("ELEVENLABS_KEY_FILE", "").strip()
+    if key_file and Path(key_file).exists():
+        return Path(key_file).read_text(encoding="utf-8").strip()
+    return ""
+
+
+def _call_elevenlabs_sfx(
+    api_key: str,
+    model_id: str,
+    text: str,
+    duration_seconds: float,
+    prompt_influence: float,
+) -> bytes:
+    payload = {
+        "text": text,
+        "model_id": model_id,
+        "duration_seconds": duration_seconds,
+        "prompt_influence": prompt_influence,
+    }
+    body = json.dumps(payload).encode("utf-8")
+    for attempt in range(5):
+        req = urllib.request.Request(
+            ELEVENLABS_SFX_URL,
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "xi-api-key": api_key,
             },
-            api_key,
-            timeout=900,
+            method="POST",
         )
-        vid2 = _extract_media(resp2, "video")
-        if not vid2:
-            raise RuntimeError(f"{reel_b.name}: no video output returned (Part A kept at {reel_a.name}).")
-        _save_video(vid2, reel_b, api_key)
-        print(f"    saved {reel_b.name} ({reel_b.stat().st_size / (1024 * 1024):.2f} MB in {time.time() - t1:.1f}s)")
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            detail = _sanitize(e.read().decode("utf-8", errors="replace")[:600], api_key)
+            if e.code in (429, 500, 502, 503) and attempt < 4:
+                wait = min(45.0, 4.0 * (2 ** attempt))
+                print(f"  retrying ElevenLabs in {wait:.0f}s (HTTP {e.code}: {detail})", file=sys.stderr, flush=True)
+                time.sleep(wait)
+                continue
+            raise RuntimeError(f"ElevenLabs SFX HTTP {e.code}: {detail}") from None
+    raise RuntimeError("ElevenLabs SFX failed after retries")
+
+
+def run_elevenlabs_sfx(args: argparse.Namespace, api_key: str) -> None:
+    selected = [c for c in ELEVENLABS_SFX_CLIPS if not args.only or any(c[0].startswith(p) for p in args.only)]
+    print(f"\n=== [ELEVENLABS SFX] {args.elevenlabs_model} ({len(selected)} prologue SFX clips) ===")
+    if args.dry_run:
+        for fname, dur_s, infl, prompt in selected:
+            print(f"  {fname:32s} {dur_s:4.1f}s infl={infl:.2f}  {prompt[:68]}")
+        return
+    # Rohfassungen landen außerhalb von public/; erst das Mastering schreibt die Spieldateien.
+    SFX_RAW_DIR.mkdir(parents=True, exist_ok=True)
+    fresh: list[str] = []
+    for idx, (fname, dur_s, infl, prompt) in enumerate(selected, 1):
+        out = SFX_RAW_DIR / fname
+        if out.exists() and not args.force:
+            print(f"  [{idx:02d}/{len(selected):02d}] SKIP {out.name} (use --force to overwrite)", flush=True)
+            continue
+        data = _call_elevenlabs_sfx(api_key, args.elevenlabs_model, prompt, dur_s, infl)
+        out.write_bytes(data)
+        fresh.append(fname)
+        kb = out.stat().st_size / 1024.0
+        print(f"  [{idx:02d}/{len(selected):02d}] OK   {out.name:32s} {dur_s:4.1f}s  {kb:6.1f} KB", flush=True)
+        if args.pace > 0 and idx < len(selected):
+            time.sleep(args.pace)
+    if fresh:
+        print("  mastering -> public/assets/sfx/", flush=True)
+        subprocess.run([sys.executable, str(ROOT / "tools" / "master-prologue-sfx.py"), *fresh], check=True)
+
+
+def _load_dotenv() -> None:
+    env_path = ROOT / ".env"
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k and v:
+            os.environ.setdefault(k, v)
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Space 2601AE Prologue media pipeline (SFX + TTS voices + Mistral Voxtral Claire + 6×8s Omni videos).")
+    _load_dotenv()
+    ap = argparse.ArgumentParser(description="Space 2601AE Prologue media pipeline (local SFX + ElevenLabs SFX v3 + TTS voices + Mistral Voxtral + 6×8s Omni videos).")
     ap.add_argument("--all", action="store_true", help="Run SFX + voices + videos")
     ap.add_argument("--sfx", action="store_true", help="Generate 8 local 48 kHz stereo SFX as MP3 (no API key needed)")
+    ap.add_argument("--sfx-elevenlabs", action="store_true", help="Generate 9 prologue signature SFX via ElevenLabs SFX v3")
     ap.add_argument("--voices", action="store_true", help="Generate German voiceovers via Gemini 3.8 Flash TTS")
-    ap.add_argument("--voxtral", action="store_true", help="Generate 5 emotional French-accented Claire clips via Mistral Voxtral TTS")
+    ap.add_argument("--voxtral", action="store_true", help="Generate all 31 emotional German prologue clips via Mistral Voxtral 3")
     ap.add_argument("--videos", action="store_true", help="Generate 3×16 s (6×8 s) reels via Gemini Omni 1.2 Flash")
-    ap.add_argument("--seq", nargs="*", choices=["opening", "jump", "salvage"], help="Filter video sequences")
-    ap.add_argument("--only", nargs="*", help="Filter voice clips by prefix")
+    ap.add_argument("--seq", nargs="*", choices=["opening", "jump", "salvage", "kestrel", "stack", "kennung", "wrackplatz", "uebergang"], help="Filter video sequences")
+    ap.add_argument("--only", nargs="*", help="Filter voice/SFX clips by prefix")
     ap.add_argument("--resolution", choices=["720p", "1080p", "4k"], default="1080p")
     ap.add_argument("--tts-model", default=DEFAULT_TTS_MODEL)
     ap.add_argument("--voxtral-model", default=DEFAULT_VOXTRAL_MODEL)
     ap.add_argument("--voxtral-voice", default=DEFAULT_VOXTRAL_VOICE)
+    ap.add_argument("--elevenlabs-model", default=DEFAULT_ELEVENLABS_SFX_MODEL)
     ap.add_argument("--video-model", default=DEFAULT_VIDEO_MODEL)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--pace", type=float, default=1.0)
@@ -1296,14 +1774,16 @@ def main() -> int:
     args = ap.parse_args()
 
     do_sfx = args.all or args.sfx
+    do_sfx_el = args.sfx_elevenlabs
     do_voices = args.all or args.voices
     do_voxtral = args.voxtral
     do_videos = args.all or args.videos
-    if not (do_sfx or do_voices or do_voxtral or do_videos):
+    if not (do_sfx or do_sfx_el or do_voices or do_voxtral or do_videos):
         do_sfx = do_voices = do_videos = True
 
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
     mistral_key = os.environ.get("MISTRAL_API_KEY") or ""
+    eleven_key = _load_elevenlabs_key() if do_sfx_el else ""
     if not args.dry_run and (do_voices or do_videos) and not api_key:
         print(
             "ERROR: GEMINI_API_KEY is not set.\n"
@@ -1317,9 +1797,14 @@ def main() -> int:
     if not args.dry_run and do_voxtral and not mistral_key:
         print("ERROR: MISTRAL_API_KEY is not set.", file=sys.stderr)
         return 2
+    if not args.dry_run and do_sfx_el and not eleven_key:
+        print("ERROR: ELEVENLABS_API_KEY is not set (alternatively point ELEVENLABS_KEY_FILE at a key file).", file=sys.stderr)
+        return 2
 
     if do_sfx:
         run_sfx(args.force, args.dry_run)
+    if do_sfx_el:
+        run_elevenlabs_sfx(args, eleven_key)
     if do_voices:
         run_voices(args, api_key)
     if do_voxtral:

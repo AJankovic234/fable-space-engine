@@ -176,10 +176,16 @@ module CombatLights =
                 lit <- near world.Enemies.[e] x y z
                 e <- e + 1
 
+            // Eigene Bolzen beleuchten im Nahbereich auch Stationswände und
+            // Gestein. Das bestehende Lichtbudget wählt die stärksten Quellen.
+            if not lit && int pool.Owner.[i] = CombatVfx.OwnerPlayer then
+                let dx,dy,dz = player.Position.X-x, player.Position.Y-y, player.Position.Z-z
+                lit <- dx*dx + dy*dy + dz*dz < 110.0*110.0
             if lit then
                 let owner = int pool.Owner.[i]
                 let slot = owner - CombatVfx.OwnerEnemySlot
                 let role = if slot >= 0 && slot < brains.Length then int brains.[slot].Role else 0
                 let playerTeam = int pool.Team.[i] <> int Team.Enemy
-                let style = CombatVfx.boltStyles.[CombatVfx.boltStyleId owner playerTeam overdrive focus role]
-                Lights.addPoint lights x y z BoltReach style.R style.G style.B BoltIntensity
+                let style = CombatVfx.styleOf owner playerTeam overdrive focus role (int pool.ShotEffect.[i])
+                let reach = if owner = CombatVfx.OwnerPlayer then BoltReach + 1.2*style.Halo else BoltReach
+                Lights.addPoint lights x y z reach style.R style.G style.B BoltIntensity

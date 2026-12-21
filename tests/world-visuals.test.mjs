@@ -63,7 +63,18 @@ test('civilian timetables loop on the saved clock, face the direction of travel 
         const [p,q] = pose(lane,t), [next] = pose(lane,t+0.0001);
         const heading = rotate(q,forward);
         const dx = next.X-p.X, dy = next.Y-p.Y, dz = next.Z-p.Z;
-        assert.ok((dx*heading.X + dy*heading.Y + dz*heading.Z)/Math.hypot(dx,dy,dz) > 0.999);
+        const step = Math.hypot(dx,dy,dz);
+        if (step === 0) {
+          // Henkelmann holds at the pier. Only scheduled stops may stand still.
+          const local = (t + lane.Offset) % lane.Period;
+          const i = lane.Ends.findIndex(end => local < end);
+          assert.ok(local - (i ? lane.Ends[i-1] : 0) < lane.Stops[i]);
+          assert.deepEqual(p, lane.Points[i]);
+          const tangent = lane.Tangents[i];
+          assert.ok((tangent.X*heading.X+tangent.Y*heading.Y+tangent.Z*heading.Z)/Math.hypot(tangent.X,tangent.Y,tangent.Z) > 0.999);
+        } else {
+          assert.ok((dx*heading.X + dy*heading.Y + dz*heading.Z)/step > 0.999);
+        }
         assert.equal(move(forSector(index),7.5,prev,p,forward),undefined);
         if (p.Z >= port.Z)
           assert.ok(Math.hypot(p.X-port.X,p.Y-port.Y) > 35);

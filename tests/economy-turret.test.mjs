@@ -10,7 +10,7 @@ import {
 } from "../build/Economy.js";
 import { TradeSystem_createCargo as createCargo, TradeSystem_loadSalvage as loadSalvage, TradeSystem_quantityOf as quantityOf } from "../build/TradeSystem.js";
 import {
-  Turret_create as createTurret, Turret_reset as resetTurret, Turret_update as updateTurret,
+  Turret_create as createTurret, Turret_reset as resetTurret, Turret_update as updateTurret, Turret_headScale as headScale,
   Missiles_create as createMissiles, Missiles_tryLaunch as launchMissile,
   Missiles_update as updateMissiles, Missiles_reload as reloadMissiles,
   Missiles_configure as configureMissiles,
@@ -237,16 +237,18 @@ test("an owned turret fires real player bolts, observes cooldown and damages its
   assert.equal(world.Lasers.Data[11], 10);
   assert.equal(turret.Flash, 1);
   assert.equal(turret.LastBarrel, 0);
-  assert.ok(Math.abs(world.Lasers.Data[0] - leftMuzzle.X) < 1e-6, "first shot exits the left barrel");
-  assert.ok(Math.abs(world.Lasers.Data[1] - (0.85 + leftMuzzle.Y)) < 1e-6, "muzzle height matches the model");
-  assert.ok(Math.abs(world.Lasers.Data[2] - (0.65 + leftMuzzle.Z)) < 1e-6, "muzzle depth matches the model");
+  const scale = headScale(world.Player);
+  assert.equal(scale, 0.74);
+  assert.ok(Math.abs(world.Lasers.Data[0] - scale*leftMuzzle.X) < 1e-6, "first shot exits the left barrel");
+  assert.ok(Math.abs(world.Lasers.Data[1] - (0.85 + scale*leftMuzzle.Y)) < 1e-6, "muzzle height matches the model");
+  assert.ok(Math.abs(world.Lasers.Data[2] - (0.65 + scale*leftMuzzle.Z)) < 1e-6, "muzzle depth matches the model");
   assert.ok(turret.Cooldown > 0);
   updateTurret(world, turret, true, 0.1);
   assert.equal(world.Lasers.Count, 1);
   updateTurret(world, turret, true, 0.27);
   assert.equal(world.Lasers.Count, 2);
   assert.equal(turret.LastBarrel, 1);
-  assert.ok(Math.abs(world.Lasers.Data[12] - rightMuzzle.X) < 1e-6, "next shot exits the right barrel");
+  assert.ok(Math.abs(world.Lasers.Data[12] - scale*rightMuzzle.X) < 1e-6, "next shot exits the right barrel");
   const health = enemy.Hull + enemy.Shield;
   stepPhysics(world, 0.2);
   assert.equal(world.Lasers.Count, 0);

@@ -54,6 +54,9 @@ module Salvage =
         | 3 -> [| PlasmaCoresKind, 1; FuelCellsKind, 1 |]
         | 4 -> [| PlasmaCoresKind, 2; TitaniumScrapKind, 2; NavDataKind, 1 |]
         | 5 -> [| NavDataKind, 1; TitaniumScrapKind, 1 |]
+        | 6 -> [| TitaniumScrapKind, 1 |] // Splitter
+        | 7 -> [| FuelCellsKind, 2; TitaniumScrapKind, 1 |] // Maultier
+        | 8 -> [| TitaniumScrapKind, 3 |] // Klammer
         | _ -> Array.empty
 
     let create () : ResizeArray<MineralPickup> = ResizeArray<MineralPickup>(Capacity)

@@ -4,7 +4,8 @@ import { GameSave_capture as capture, GameSave_decode as decode, GameSave_restor
   GameSave_captureTurret as captureTurret, GameSave_restoreBattery as restoreBattery } from '../build/GameSave.js';
 import { ShipCatalog_startFleet as startFleet } from '../build/ShipCatalog.js';
 import { AsteroidFieldModule_clearDockingArea as clearDockingArea, WorldModule_create as createWorld, WorldModule_reset as resetWorld, ShipModule_reset as resetShip, LaserPoolModule_spawn as laser, Physics_step as step } from '../build/PhysicsAndPool.js';
-import { AI_createBrain as createBrain, AI_reset as resetBrain } from '../build/AI.js';
+import { AI_createBrain as createBrain, AI_reset as resetBrain, AI_update as updateAI, AI_resync as resync } from '../build/AI.js';
+import { Damage_hitShip as hit } from '../build/PhysicsAndPool.js';
 import { EnemyProfiles_configure as configure } from '../build/EnemyProfiles.js';
 import { Mission_resetPlayer as resetPlayer, Mission_applyUpgrade as upgrade } from '../build/Mission.js';
 import { Economy_create as wallet } from '../build/Economy.js';
@@ -17,6 +18,8 @@ import { Blockade_create as newBlockade } from '../build/Blockade.js';
 import { CapitalFlight_create as newSortie, CapitalFlight_position as cruiser } from '../build/CapitalFlight.js';
 import { Universe_sectors as sectors } from '../build/Universe.js';
 import { forSector, move } from '../build/StationCollision.js';
+import { createEscort } from '../build/Wingman.js';
+import { sites as hideouts, empty as unspent, engage as ambush } from '../build/Marauders.js';
 
 // The same typed-array conversion used by GameSave.encode's emitted JSON serializer.
 const json = data => JSON.stringify(data, (_, value) => ArrayBuffer.isView(value) ? Array.from(value) : value);
@@ -43,6 +46,116 @@ function fixture() {
 }
 function read(value) { const result=decode(typeof value==='string'?value:json(value));assert.equal(result.tag,0,result.fields[0]);return result.fields[0]; }
 
+test('a marauder ambush resumes with its surviving ship, independent of a pending sector offer',()=>{
+  const r=rig(),dest=rig(),group=hideouts(1)[0],role=group.Roster[0];
+  const enemy=r.w.Enemies[0],brain=r.brains[0];
+  configure(enemy,role,1);
+  resetShip(enemy,group.Berths[0],identity);
+  brain.Role=role;
+  resetBrain(brain,enemy,group.Center);
+  enemy.Hull-=8;
+  const state={...run(),Marauders:ambush(unspent,0),Patrol:group.Roster,Spawned:group.Roster.length,
+    Operation:{Ticket:2,Site:0,Remaining:25,Active:false,Inbound:false}};
+  const data=read(snapshot(r,state));
+  restore(data,dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  assert.equal(dest.w.Enemies[0].Hull,enemy.Hull);
+  assert.equal(dest.w.Enemies[0].Beam,undefined);
+  assert.equal(dest.w.Enemies[1].Alive,false);
+  assert.equal(dest.brains[0].Role,role);
+  assert.equal(data.Run.Operation.Remaining,25);
+  for (const patch of [{Marauders:undefined},{Marauders:{Active:0,Spent:0}},{Marauders:{Active:99,Spent:1}},
+    {Patrol:[role,1]},{Spawned:1},{Phase:0},{Operation:{...state.Operation,Active:true}}]) {
+    assert.equal(decode(json({...data,Run:{...data.Run,...patch}})).tag,1);
+  }
+});
+
+test('combat faults, energy, wing and allied bolts survive a mission save and malformed fields are rejected',()=>{
+  const r=rig(),dest=rig();
+  const mission={...run(),Trading:false,SectorId:sectors[0].Id,Wave:1,Patrol:[]};
+  r.w.Wingman=createEscort(r.w.Player);
+  const sys=r.w.Player.Systems;
+  sys.Enabled=true;sys.Power=2;sys.Heat=.7;sys.Faults[0]=4;
+  r.w.Wingman.Hull=55;
+  laser(r.w.Lasers,-100,40,-200,0,0,-520,0,0,0,1,8,2);
+  const data=JSON.parse(json(snapshot(r,mission)));
+  restore(read(data),dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  assert.equal(dest.w.Wingman.Hull,55);
+  assert.equal(dest.w.Player.Systems.Power,2);
+  assert.equal(dest.w.Player.Systems.Faults[0],4);
+  assert.equal(dest.w.Lasers.Team[0],2);
+  data.Player.Systems[0]=99;
+  assert.equal(decode(json(data)).tag,1);
+});
+
+test('a saved shield break resumes without granting a second turn or leaking into the next spawn',()=>{
+  // Slot 1 is the scout in this patrol.
+  const r=rig(), e=r.w.Enemies[1], b=r.brains[1];
+  configure(e,1,1);
+  resetShip(e,new Vec3(0,0,-1400),identity);
+  b.Role=1;
+  resetBrain(b,e,r.w.Player.Position);
+  e.Systems.Enabled=true;
+  function fly(s,ticks) {
+    for(let i=0;i<ticks;i++){
+      updateAI(s.w,s.brains,1/120);
+      step(s.w,1/120);
+    }
+  }
+  function load(data) {
+    const d=rig();
+    restore(read(data),d.w,d.brains,d.wallet,d.cargo,d.markets,d.levels,d.turret,d.pickups);
+    resync(d.w,d.brains);
+    return d;
+  }
+  hit(r.w,e,e.MaxShield/2,false);
+  fly(r,100);
+  const active=snapshot(r);
+  assert.equal(active.Enemies[0].Breakaway,'active');
+  const mid=load(active);
+  assert.equal(mid.brains[1].Maneuver,11);
+  assert.equal(mid.brains[1].StateTime,b.StateTime);
+  fly(mid,230);
+  assert.notEqual(mid.brains[1].Maneuver,11);
+  const spent=snapshot(mid);
+  assert.equal(spent.Enemies[0].Breakaway,'spent');
+  const end=load(spent);
+  fly(end,230);
+  const ship=end.w.Enemies[1];
+  hit(end.w,ship,ship.MaxShield/2,false);
+  fly(end,90);
+  assert.notEqual(end.brains[1].Maneuver,11);
+  resetBrain(end.brains[1],ship,end.w.Player.Position);
+  assert.equal(snapshot(end).Enemies[0].Breakaway,undefined);
+  spent.Enemies[0].Breakaway='active';
+  assert.equal(decode(json(spent)).tag,1);
+  delete spent.Enemies[0].Breakaway;
+  assert.ok(load(spent).w.Enemies[1].Alive);
+});
+
+test('a retreating raider cannot jettison its cargo twice after a save',()=>{
+  const r=fixture(),dest=rig();
+  r.brains[1].Jettisoned=true;
+  const data=read(snapshot(r));
+  restore(data,dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  assert.equal(dest.brains[1].Jettisoned,true);
+});
+
+test('in-flight weapon effects survive saves, validate per bolt and fall back for old saves', () => {
+  const source = fixture(), dest = rig();
+  source.w.Lasers.ShotEffect[0] = 8;
+  const data = JSON.parse(json(snapshot(source)));
+  const load = () => restore(read(data),dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  load();
+  assert.equal(dest.w.Lasers.ShotEffect[0], 8);
+  for (const invalid of [[], [100], [8,8]]) {
+    data.Lasers.ShotEffects = invalid;
+    assert.equal(decode(json(data)).tag, 1);
+  }
+  delete data.Lasers.ShotEffects;
+  load();
+  assert.equal(dest.w.Lasers.ShotEffect[0], 1);
+});
+
 test('fleet response timers are optional in old saves and validated in trade runs', () => {
   const data = JSON.parse(json(snapshot(fixture())));
   assert.equal(read(data).Run.Defense, undefined);
@@ -60,9 +173,20 @@ test('POI jobs preserve completed sites, partial readings and remote bearings in
   const Poi={Done:1, WestFix:1<<4, Pinned:17};
   data.Run.Poi=Poi;
   assert.deepEqual(read(data).Run.Poi,Poi);
-  for (const bad of [{Done:1<<18},{Done:1.5},{WestFix:1},{Done:1<<4},{Pinned:18},{Pinned:-1}]) {
+  for (const bad of [{Done:1<<20},{Done:1.5},{WestFix:1},{Done:1<<4},{Pinned:20},{Pinned:-1}]) {
     assert.equal(decode(json({...data,Run:{...data.Run,Poi:{...Poi,...bad}}})).tag,1);
   }
+});
+
+test('discovery stages are optional in old saves and validated in trade runs', () => {
+  const data=JSON.parse(json(snapshot(fixture())));
+  assert.equal(read(data).Run.Discovery, undefined);
+  data.Run.Discovery=['gs-zeche-null:3','gs-herde:1'];
+  assert.deepEqual(read(data).Run.Discovery,data.Run.Discovery);
+  for (const bad of [['gs-zeche-null:0'],['nirgendwo:2'],['gs-herde:1','gs-herde:3'],[5],'gs-herde:1']) {
+    assert.equal(decode(json({...data,Run:{...data.Run,Discovery:bad}})).tag,1,JSON.stringify(bad));
+  }
+  assert.equal(decode(json({...data,Run:{...data.Run,Trading:false,Discovery:['gs-herde:1']}})).tag,1);
 });
 
 test('exterior discoveries, bearings and ambushes round-trip alongside legacy saves', () => {
@@ -71,7 +195,7 @@ test('exterior discoveries, bearings and ambushes round-trip alongside legacy sa
   const log = {Finds:17,Sprung:1<<7,Tracking:true,Engaged:false};
   data.Run.OuterFlight=log;
   assert.deepEqual(read(data).Run.OuterFlight,log);
-  for (const change of [{Finds:512},{Sprung:2},{Tracking:1},{Engaged:true}]) {
+  for (const change of [{Finds:1<<sectors.length},{Sprung:2},{Tracking:1},{Engaged:true}]) {
     assert.equal(decode(json({...data, Run:{...data.Run,OuterFlight:{...log,...change}}})).tag,1);
   }
 });
@@ -132,9 +256,9 @@ test('save roundtrip preserves the economy, damaged upgraded ships, combat, depl
   for(let i=0;i<8;i++) assert.equal(random(dest.w.Rng),random(source.w.Rng));
 });
 
-test('six- and eight-sector saves preserve markets by ID and initialise added ports', () => {
+test('six-, eight- and nine-sector saves preserve markets by ID and initialise added ports', () => {
   const source = fixture(), dest = rig();
-  for (const size of [6, 8]) {
+  for (const size of [6, 8, 9]) {
     const old = snapshot(source);
     old.Markets = old.Markets.slice(0, size).reverse();
     const restored = read(old);
@@ -209,6 +333,18 @@ test('legacy holds and freight saves restore correctly; malformed or over-capaci
   for(const patch of [{Fee:760},{Destination:5},{Origin:1},{Tonnes:16},{Tonnes:24,Fee:172}]) {
     data.Cargo.Freight={...job,...patch};
     assert.equal(decode(json(data)).tag,1);
+  }
+});
+
+test('line freight keeps its line and good through a save; a changed line or fee is refused', () => {
+  const data=JSON.parse(json(snapshot(fixture()))), dest=rig();
+  const job={Origin:0,Destination:1,Tonnes:8,Fee:228,Load:{Line:'Erzlinie',Good:1}};
+  data.Cargo.Freight=job;
+  restore(read(data),dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  assert.deepEqual(dest.cargo.Freight,job);
+  for(const patch of [{Fee:76},{Load:{Line:'Südlinie',Good:1}},{Load:{Line:'Erzlinie',Good:5}}]) {
+    data.Cargo.Freight={...job,...patch};
+    assert.equal(decode(json(data)).tag,1,JSON.stringify(patch));
   }
 });
 
@@ -295,6 +431,7 @@ test('combat saves keep the selected and purchased hulls and restore the fitted 
   const mission = {...run(), Trading: false, SectorId: sectors[0].Id, Phase: 0, Spawned: 0, Patrol: []};
   const data = snapshot(source, mission);
   data.Run.Fleet = {Active: 2, Owned: (1 << 2) | (1 << 3), Kit: 0, Kits: 1};
+  data.Player.Status[0] = 80;
   data.Cargo.Capacity = 8;
   const saved = read(data);
   assert.deepEqual(saved.Run.Fleet, data.Run.Fleet);
@@ -303,6 +440,46 @@ test('combat saves keep the selected and purchased hulls and restore the fitted 
   assert.equal(dest.cargo.Capacity, 8);
   data.Run.Fleet.Owned = 1 << 3;
   assert.equal(decode(json(data)).tag, 1);
+});
+
+test('old 100/100 hulls migrate once, retaining relative damage and the exact research and upgrade limits', () => {
+  const data = snapshot(fixture(), {...run(), Fleet:startFleet(1,'')});
+  data.Cargo.Capacity = 32;
+  data.Research = {LabInstalled:true,Unlocked:(1<<5)|(1<<6)|(1<<7)};
+  delete data.HullProfiles;
+  data.Player.Status[0] = 77.5;
+  data.Player.Status[1] = 150;
+  const migrated = read(data);
+  assert.deepEqual(migrated.Player.Status.slice(0,2), [107.5,130]);
+  const saved = read(migrated), dest = rig();
+  restore(saved,dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  const ship = dest.w.Player;
+  assert.deepEqual([ship.Hull,ship.Shield,ship.MaxHull,ship.MaxShield], [107.5,130,215,130]);
+  assert.equal(ship.ShieldRate,16);
+  for (const [h,s] of [[216,130],[215,131]]) {
+    saved.Player.Status[0] = h;
+    saved.Player.Status[1] = s;
+    assert.equal(decode(json(saved)).tag,1);
+  }
+  data.Player.Status[0] = 156;
+  assert.equal(decode(json(data)).tag,1);
+});
+
+test('a borrowed bomber and its parked ship have separate limits through migration and reload', () => {
+  const data = snapshot(rig(), {...run(),Fleet:startFleet(5,'')});
+  data.Cargo.Capacity = 144;
+  data.Run.Blockade = Object.assign(newBlockade(),{Started:true,BomberReady:true});
+  data.Run.Sortie = Object.assign(newSortie(),{Role:1,ParkedHull:75,ParkedShield:50});
+  delete data.HullProfiles;
+  const saved = read(data), dest = rig();
+  assert.deepEqual([saved.Run.Sortie.ParkedHull,saved.Run.Sortie.ParkedShield], [195,60]);
+  restore(saved,dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  assert.deepEqual([dest.w.Player.MaxHull,dest.w.Player.MaxShield], [100,100]);
+  saved.Player.Status[0] = 101;
+  assert.equal(decode(json(saved)).tag,1);
+  saved.Player.Status[0] = 100;
+  saved.Run.Sortie.ParkedHull = 261;
+  assert.equal(decode(json(saved)).tag,1);
 });
 
 test('the trade campaign accepts legacy saves and restores a launched torpedo without granting a free shot', () => {
@@ -410,4 +587,87 @@ test('ordinary simulation snapshots, quiet trading and all combat mission phases
     read(snapshot(empty,state));
     if(wave>0)read(snapshot(empty,{...state,Phase:2}));
   }
+});
+
+test('saves from before the supply chains keep six goods and the new goods start on their rest stock', () => {
+  const r = fixture(), data = JSON.parse(json(snapshot(r)));
+  assert.equal(data.Cargo.Quantities.length, 13);
+  assert.equal(data.Markets[0].Stocks.length, 13);
+  data.Cargo.Quantities = data.Cargo.Quantities.slice(0, 6);
+  data.Cargo.AvgCost = data.Cargo.AvgCost.slice(0, 6);
+  for (const market of data.Markets) market.Stocks = market.Stocks.slice(0, 6);
+  data.Markets[0].Stocks[1] = 3;
+  const dest = rig(), fresh = markets();
+  restore(read(data), dest.w, dest.brains, dest.wallet, dest.cargo, dest.markets, dest.levels, dest.turret, dest.pickups);
+  assert.equal(dest.cargo.Quantities[1], 8);
+  assert.deepEqual(Array.from(dest.cargo.Quantities.slice(6)), [0, 0, 0, 0, 0, 0, 0]);
+  assert.equal(dest.markets[0].Entries[1].Stock, 3);
+  for (let i = 6; i < 13; i++) assert.equal(dest.markets[2].Entries[i].Stock, fresh[2].Entries[i].Stock);
+  for (const length of [5, 7, 12, 14]) {
+    const bad = JSON.parse(json(data));
+    bad.Cargo.Quantities = Array.from({ length }, () => 0);
+    bad.Cargo.AvgCost = Array.from({ length }, () => 0);
+    assert.equal(decode(json(bad)).tag, 1, `cargo with ${length} goods`);
+    const market = JSON.parse(json(data));
+    market.Markets[0].Stocks = Array.from({ length }, () => 1);
+    assert.equal(decode(json(market)).tag, 1, `market with ${length} goods`);
+  }
+});
+
+test('rations and electronics in the hold survive a save with their purchase cost', () => {
+  const r = fixture(), drift = r.markets[2], relay = r.markets[4];
+  r.wallet.Credits += buy(drift, r.cargo, r.wallet.Credits, 6, 3).CreditsDelta;
+  r.wallet.Credits += buy(relay, r.cargo, r.wallet.Credits, 11, 2).CreditsDelta;
+  assert.deepEqual([r.cargo.Quantities[6], r.cargo.Quantities[11]], [3, 2]);
+  const dest = rig();
+  restore(read(snapshot(r)), dest.w, dest.brains, dest.wallet, dest.cargo, dest.markets, dest.levels, dest.turret, dest.pickups);
+  assert.deepEqual([dest.cargo.Quantities[6], dest.cargo.Quantities[11]], [3, 2]);
+  assert.equal(dest.cargo.AvgCost[6], r.cargo.AvgCost[6]);
+  assert.equal(dest.cargo.AvgCost[11], r.cargo.AvgCost[11]);
+  assert.equal(dest.markets[2].Entries[6].Stock, drift.Entries[6].Stock);
+  assert.equal(dest.markets[4].Entries[11].Stock, relay.Entries[11].Stock);
+});
+
+import { SupplyChains_create as createEconomy, SupplyChains_turnover as turnover, SupplyChains_blockLine as blockLine,
+  SupplyChains_calm as calm } from '../build/SupplyChains.js';
+
+test('the supply-chain state survives a save and broken states are refused', () => {
+  const r = fixture(), economy = createEconomy(r.markets.length);
+  turnover(economy, blockLine('Erzlinie', calm), r.markets);
+  economy.Clock = 75.5;
+  const data = JSON.parse(json(snapshot(r, {...run(), Economy: economy})));
+  const saved = read(data).Run.Economy;
+  assert.equal(saved.Turnovers, 1);
+  assert.equal(saved.Clock, 75.5);
+  assert.deepEqual(Array.from(saved.Fractions[1]), Array.from(economy.Fractions[1]));
+  for (const patch of [e => e.Clock = 240, e => e.Fractions[1][1] = -0.1, e => e.Strike = [true], e => e.NotCount[0] = 'x']) {
+    const bad = JSON.parse(JSON.stringify(data));
+    patch(bad.Run.Economy);
+    assert.equal(decode(JSON.stringify(bad)).tag, 1, String(patch));
+  }
+  delete data.Run.Economy;
+  read(data);
+});
+
+import { Situations_create as createSituations, Situations_prepare as prepareSituation,
+  Situations_step as situationStep } from '../build/Situations.js';
+
+test('a running situation survives a save; stage-two economies load without one', () => {
+  const r = fixture(), economy = createSituations(r.markets.length, 4711);
+  economy.Situations = [prepareSituation(economy, 1)];
+  situationStep(economy, false, r.markets, false);
+  situationStep(economy, false, r.markets, false);
+  const data = JSON.parse(json(snapshot(r, {...run(), Economy: economy})));
+  const saved = read(data).Run.Economy;
+  assert.equal(saved.Seed, economy.Seed);
+  assert.deepEqual([saved.Situations[0].Kind, saved.Situations[0].Rumour, saved.Situations[0].Elapsed], [1, 0, 1]);
+  assert.equal(saved.Chronicle[0], economy.Chronicle[0]);
+  for (const patch of [e => e.Situations[0].Kind = 12, e => e.Situations[0].Elapsed = 4, e => e.Seed = 0]) {
+    const bad = JSON.parse(JSON.stringify(data));
+    patch(bad.Run.Economy);
+    assert.equal(decode(JSON.stringify(bad)).tag, 1, String(patch));
+  }
+  const old = JSON.parse(JSON.stringify(data));
+  for (const key of ['Seed', 'Situations', 'LastEnded', 'SupplyLevels', 'Chronicle']) delete old.Run.Economy[key];
+  assert.equal(decode(JSON.stringify(old)).tag, 0, 'a stage-two economy still loads');
 });

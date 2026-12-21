@@ -10,7 +10,10 @@ type BeamProfile =
       ChargeTime: float
       HeatPerSec: float
       CoolingPerSec: float
-      LockoutTime: float }
+      LockoutTime: float
+      /// Quergeschwindigkeit des Ziels in m/s, bei der der Strahl nur noch halb wirkt.
+      /// Ein querendes Ziel verteilt die Energie. 0 schaltet die Regel ab.
+      Dwell: float }
 
 /// Flüchtiger Waffenzustand wie bei den Laserbolzen. Nach dem Laden erneut vorwarnen.
 type BeamState =
@@ -31,7 +34,16 @@ module Beam =
     let aether =
         { ShieldDps = 26.0; HullDps = 12.0
           FullRange = 200.0; Range = 320.0; ConeCos = cos (6.0 * System.Math.PI / 180.0)
-          ChargeTime = 0.8; HeatPerSec = 22.0; CoolingPerSec = 30.0; LockoutTime = 2.5 }
+          ChargeTime = 0.8; HeatPerSec = 22.0; CoolingPerSec = 30.0; LockoutTime = 2.5; Dwell = 0.0 }
+
+    /// Starr im Bug eines Jägers, der Kegel folgt der Nase. Die Stärke richtet
+    /// sich nach der Laserleistung des Rumpfs: hoch gegen Schilde, gering gegen die Hülle.
+    /// Ein Ziel, das mit 15 m/s quer zum Strahl zieht, bekommt nur noch die halbe Leistung ab.
+    let fighter laser =
+        { ShieldDps = laser * 9.0; HullDps = laser * 3.5
+          FullRange = 200.0; Range = 400.0; ConeCos = cos (7.0 * System.Math.PI / 180.0)
+          ChargeTime = 0.4; HeatPerSec = 25.0; CoolingPerSec = 30.0; LockoutTime = 0.6
+          Dwell = 15.0 }
 
     let create profile =
         { Profile = profile; Trigger = false; Charge = 0.0; Heat = 0.0; Lockout = 0.0
@@ -57,6 +69,13 @@ module Beam =
         if distance > profile.Range then 0.0
         elif distance <= profile.FullRange then 1.0
         else 1.0 - 0.7 * (distance - profile.FullRange) / (profile.Range - profile.FullRange)
+
+    /// Anteil der Leistung, der bei dieser Quergeschwindigkeit des Ziels auf einer Stelle bleibt.
+    let dwell profile crossing =
+        if profile.Dwell <= 0.0 then 1.0
+        else
+            let ratio = crossing / profile.Dwell
+            1.0 / (1.0 + ratio * ratio)
 
     let inCone beam offset distance =
         beam.Lockout <= 0.0 && distance > 0.001 && distance <= beam.Profile.Range

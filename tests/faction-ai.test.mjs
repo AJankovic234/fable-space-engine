@@ -40,6 +40,21 @@ test('AETHER holds a second line, fills gaps and responds to a breakthrough', ()
   }
 });
 
+test('an attacking corvette and one escort fill the first line until a gap opens', () => {
+  const sim = createSim({ aether: true });
+  const { world, brains } = sim;
+  spawn(sim, 0, 4, point(-170, -60));
+  const escort = spawn(sim, 1, DRONE, point(-140, 60));
+  const rear = spawn(sim, 2, GUNSHIP, point(-280));
+  advance(world, brains, 0.04);
+  assert.deepEqual(brains.slice(0, 3).map(stateName), ['Attack', 'Attack', 'Chase']);
+  assert.ok(rear.Controls.Brake);
+  escort.Alive = false;
+  advance(world, brains, 0.04);
+  assert.equal(stateName(brains[2]), 'Attack');
+  assert.equal(rear.Controls.Brake, false);
+});
+
 test('AETHER escorts dress on the heavy ship and gunships join on a full volley', () => {
   const sim = createSim({ aether: true });
   const { world, brains } = sim;

@@ -2,8 +2,8 @@
 blender --background artifacts/werft/eisvogel.blend --python tools/render-ship-card.py -- <ship|alle>
         [--ansicht karte|verfolger|beide] [--bilder <folder>] [--save-scene] [--vorschau]
 
-Ships are the catalogue art names or kepler-bomber (with both mounted torpedoes); 'alle' selects
-all seven, no name selects eisvogel. Re-renders a shipyard card from the hull mesh the game draws,
+Ships are the catalogue art names, wraith or kepler-bomber (with both mounted torpedoes).
+'alle' selects all eight, no name selects eisvogel. Renders a card from the hull mesh the game draws,
 including its vertex normals. The camera direction and the positions of the lights come from the
 opened scene; their strength, the surround and the exposure are set below (YARD_LIGHT). Large
 hulls are scaled by their span into that light rig.
@@ -32,7 +32,7 @@ from mathutils import Matrix, Vector
 root = Path(__file__).resolve().parents[1]
 cards = root / "public" / "assets" / "ships"
 archive = root / "artifacts" / "werft" / "vorher"
-SHIPS = ("kutter", "lastkahn", "sperber", "eisvogel", "sturmfalke", "sozialraupe", "kepler-bomber")
+SHIPS = ("kutter", "lastkahn", "sperber", "eisvogel", "sturmfalke", "sozialraupe", "kepler-bomber", "wraith")
 VIEWS = ("karte", "verfolger", "beide")
 # The scene's AgX view transform washes out paint. Lit surfaces get this much extra saturation
 # so the weathered hull colours read as they do in the game, without turning back into candy.
@@ -117,7 +117,7 @@ def options(args):
 names, view, images, save_scene, preview, panels = options(
     sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
-for module in ("PlayerMeshes.js", "ShipCatalog.js", "ProceduralMeshes.js"):
+for module in ("PlayerMeshes.js", "ShipCatalog.js", "ProceduralMeshes.js", "StealthWingMeshes.js"):
     if not (root / "build" / module).is_file():
         fail(f"build/{module} fehlt, der Spielcode ist noch nicht übersetzt.",
              "Zuerst den Prüfbefehl 'Fable und Tests' (npm test) laufen lassen.")
@@ -125,11 +125,13 @@ for module in ("PlayerMeshes.js", "ShipCatalog.js", "ProceduralMeshes.js"):
 # Transfer the same triangles, colours and emissions that WebGL draws.
 extract = """
 import { PlayerMeshes_models as models, PlayerMeshes_bomber as bomber, PlayerMeshes_torpedo as torpedo } from './build/PlayerMeshes.js';
+import { StealthWingMeshes_wraith as wraith } from './build/StealthWingMeshes.js';
 import { ShipCatalog_hulls as hulls, ShipCatalog_turretMounts as turretMounts } from './build/ShipCatalog.js';
 import { ShipHardpoints_bomberRails as rails, ShipHardpoints_daaTurrets as mounts, ShipHardpoints_raupeTurrets as roof,
          ProceduralMeshes_autoTurret as turret, ProceduralMeshes_autoTurretBase as base } from './build/ProceduralMeshes.js';
 const pick = JSON.parse(process.argv[1]);
 const byName = new Map(hulls.map((hull, i) => [hull.Art, models[i]]));
+byName.set('wraith', wraith);
 const extract = mesh => [Array.from(mesh.Vertices), Array.from(mesh.Indices)];
 function attach([vertices, indices], part, socket, yaw = 0) {
     const start = vertices.length / 10;

@@ -27,20 +27,20 @@ let private inside width height (r: Rect) =
 
 /// Stabile Instrumentenplaetze, bevorzugt bei den Schiffswerten. Enge Ansichten
 /// verwenden dessen Platz. Visier und bestehende Anzeigen bestimmen das Ausweichfach.
-let targetBox width height walletVisible (sight: Rect) (reserved: ResizeArray<Rect>) =
-    let w,h = min 220.0 (width-24.0),104.0
+let targetBoxForHeight width height walletVisible (sight: Rect) (reserved: ResizeArray<Rect>) h =
+    let w = min 220.0 (width-24.0)
     let right = width-w-16.0
     let top = if walletVisible then 163.0 elif width < 680.0 then 126.0 else 38.0
     let box x y = rect x (max 4.0 (min (height-h-4.0) y)) w h
     let area (a: Rect) (b: Rect) =
         max 0.0 (min (a.X+a.W) (b.X+b.W) - max a.X b.X) *
         max 0.0 (min (a.Y+a.H) (b.Y+b.H) - max a.Y b.Y)
-    let aboveGauges = box 16.0 (height-290.0)
+    let aboveGauges = box 16.0 (height-h-186.0)
     let byWallet = box right top
     let choices =
         [| if walletVisible then aboveGauges else byWallet
            if walletVisible then byWallet else aboveGauges
-           box 16.0 126.0; box right (height-278.0)
+           box 16.0 126.0; box right (height-h-174.0)
            box right 38.0; box 16.0 (height-h-12.0) |]
     let mutable best = choices.[0]
     let mutable cost = infinity
@@ -53,6 +53,9 @@ let targetBox width height walletVisible (sight: Rect) (reserved: ResizeArray<Re
             cost <- score
         i <- i + 1
     best
+
+let targetBox width height walletVisible sight reserved =
+    targetBoxForHeight width height walletVisible sight reserved 104.0
 
 /// Das größere Instrument braucht eine freie rechte Spalte. Bei Platzmangel
 /// hat das Visier Vorrang und die kompakte Zielanzeige sucht ein freies Fach.

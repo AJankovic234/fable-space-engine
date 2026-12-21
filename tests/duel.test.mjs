@@ -1,9 +1,11 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
-import { create, createMatch, createExercise, activePilot, attacker, remaining, result, start, pause, resume, capture, step } from '../build/Duel.js';
+import { create, createMatch, createScenario, createExercise, activePilot, attacker, remaining, result, start, pause, resume, capture, step } from '../build/Duel.js';
 import { AI_opponent as opponent } from '../build/AI.js';
+import { Missiles_setProfile as setProfile } from '../build/Turret.js';
+import { PlayerMeshes_hulls as hulls } from '../build/PlayerMeshes.js';
 import { Input_endFrame as endFrame } from '../build/Input.js';
-import { QuatModule_forward as forward, QuatModule_right as right, QuatModule_up as up } from '../build/Math3D.js';
+import { Vec3, QuatModule_lookRotation as look, QuatModule_forward as forward, QuatModule_right as right, QuatModule_up as up } from '../build/Math3D.js';
 import { Ballistics_interceptTime as intercept, Damage_hitShip as hit, LaserPoolModule_spawn as bolt } from '../build/PhysicsAndPool.js';
 
 const dt = 1 / 120;
@@ -67,7 +69,7 @@ test('target speed, maneuvering jets, drift, manual override and boost lock work
   keys.WheelThrottle = 0.1;
   frame(s, keys);
   assert.ok(!s.MatchSpeed && !s.Drift);
-  keys.Pressed[20] = 1; // 1
+  keys.Pressed[17] = 1; // 2
   frame(s, keys);
   assert.equal(p.Controls.Throttle, 0.33);
   keys.Down[6] = 1; // Shift
@@ -109,6 +111,32 @@ function chase(s, keys) {
   frame(s,keys);
 }
 
+test('opening engagement leaves room for counterplay against a precise laser pilot', t => {
+  let early = 0, missiles = 0, wins = 0;
+  for (const hull of [0,2,-1]) for (const skill of [1,2]) for (let style=1;style<=6;style++) {
+    const s=createScenario(hull,skill,true,false,style,false), keys=input();
+    const p=s.World.Player,e=s.World.Enemies[0];
+    start(s);
+    frame(s,keys,360);
+    let close=false, passed=false, stalled=0;
+    for(let i=0;i<60*60 && phase(s)==='Flying';i++){
+      const d=delta(e.Position,p.Position);
+      close ||= dot(d,d)<450**2;
+      // The Sperber and strategist once circled each other at 39 m indefinitely.
+      stalled = dot(d,d)<80**2 && !p.Controls.Fire && !e.Controls.Fire ? stalled+1 : 0;
+      assert.ok(stalled<60*15,`prolonged circle, hull ${hull} skill ${skill} style ${style}`);
+      passed ||= close && dot(d,delta(e.Velocity,p.Velocity))>0;
+      chase(s,keys);
+    }
+    if(!e.Alive && !passed)early++;
+    if(!e.Alive && p.Alive)wins++;
+    if(s.Weapons.Launchers[0].ReadyAt>0)missiles++;
+  }
+  t.diagnostic(`36 engagements, ${early} kills before first pass, ${missiles} with hostile missiles, ${wins} wins`);
+  // At least a quarter of these approaches must get beyond the first pass.
+  assert.ok(early<=27 && missiles>2);
+});
+
 test('all three hulls can win the same one-on-one engagement with ordinary laser fire', () => {
   for (const hull of [0,2,-1]) {
     const s = launch(hull), keys = input();
@@ -149,7 +177,7 @@ test('maneuvers require actual turns at 33% throttle and in drift on all three h
     frame(s,keys,72);
     assert.equal(s.Exercise.Index,1);
     keys.Down[6] = 0;
-    issue(s,20); // 1
+    issue(s,17); // 2
     frame(s,keys,120);
     assert.equal(s.Exercise.Index,1);
     keys.Down[0] = 1; // W
@@ -225,11 +253,44 @@ function flyUntil(s, condition, seconds = 5) {
   assert.ok(condition(), 'condition not reached in ' + seconds + ' seconds');
 }
 
+// Restflugzeit wie in der Warnanzeige: Abstand durch Annäherung.
+function eta(s, shot) {
+  const p = s.World.Player, m = shot.Body;
+  const d = delta(m.Position,p.Position);
+  const distance = Math.hypot(d.X,d.Y,d.Z);
+  const closing = -(d.X*(m.Velocity.X-p.Velocity.X) + d.Y*(m.Velocity.Y-p.Velocity.Y) + d.Z*(m.Velocity.Z-p.Velocity.Z)) / distance;
+  return closing > 1 ? distance/closing : Infinity;
+}
+
+function lineUp(s) {
+  const p = s.World.Player;
+  const d = delta(s.World.Enemies[0].Position,p.Position);
+  p.Rotation = look(new Vec3(d.X,d.Y,d.Z),new Vec3(0,1,0));
+}
+
+test('all fighters have two distinct launcher positions and switching seekers restarts acquisition', () => {
+  for (let hull = -1; hull < hulls.length; hull++) {
+    const mounts = create(hull, 0, false).Weapons.Rack.Mounts;
+    assert.equal(mounts.length, 2);
+    assert.notDeepEqual(mounts[0], mounts[1]);
+  }
+  const s = pair(), w = s.Weapons;
+  lineUp(s);
+  flyUntil(s, () => w.Lock > 0.45, 15);
+  setProfile(w.Rack, { ...w.Rack.Profile, Id: 'slow', LockSeconds: 2 });
+  frame(s, input(), 1);
+  assert.equal(w.Lock, dt / 2);
+  setProfile(w.Rack, { ...w.Rack.Profile, Id: 'short', Range: 1 });
+  frame(s, input(), 1);
+  assert.equal(w.Lock, 0);
+});
+
 test('J needs one uninterrupted second on a valid target and consumes a single round', () => {
   const s = pair(), w = s.Weapons;
+  lineUp(s);
   issue(s,26);
   assert.equal(w.Rack.Ammo,4); // outside 440m
-  flyUntil(s,()=>w.Lock > 0.45);
+  flyUntil(s,()=>w.Lock > 0.45,15);
   issue(s,26);
   assert.equal(w.Fired,0);
   issue(s,15); // new target invalidates the first lock
@@ -250,27 +311,52 @@ test('J needs one uninterrupted second on a valid target and consumes a single r
   assert.ok(fresh.Rack.Missiles.every(m=>!m.Alive));
 });
 
-test('a live missile freezes on pause, G deflects it once and flares recharge', () => {
+test('a live missile freezes on pause, 1 deflects it once and flares recharge', () => {
   const s = launch(), w = s.Weapons, launcher = w.Launchers[0];
-  flyUntil(s,()=>launcher.Lock > 0);
-  issue(s,24); // yellow is too early
+  // Isolate the diverted warhead from the laser burst during the crossing.
+  s.World.Enemies[0].FireCooldown = 30;
+  flyUntil(s,()=>launcher.Lock > 0,15);
+  issue(s,20); // yellow is too early
   assert.equal(w.Flares,3);
   flyUntil(s,()=>launcher.Shot.Body.Alive);
   assert.ok(w.Cues.some(c=>c.cases()[c.tag]==='Warning'));
   const position = launcher.Shot.Body.Position;
   pause(s);
-  issue(s,24);
+  issue(s,20);
   frame(s,input(),360);
   assert.equal(launcher.Shot.Body.Position,position);
   assert.equal(launcher.Shot.Diverted,false);
   resume(s);
-  issue(s,24);
-  issue(s,24);
+  flyUntil(s,()=>eta(s,launcher.Shot) <= 0.6);
+  issue(s,20);
+  issue(s,20);
+  assert.equal(w.Notice,'WERFER LÄDT');
   assert.equal(w.Flares,2);
   assert.equal(launcher.Shot.Diverted,true);
   flyUntil(s,()=>w.Deflected === 1);
   assert.equal(s.World.Player.Shield,s.World.Player.MaxShield);
   flyUntil(s,()=>w.Flares === 3,9);
+});
+
+test('a flare thrown far out burns out, the warning returns and the dispenser needs its cycle', () => {
+  const s = launch(), w = s.Weapons, launcher = w.Launchers[0], shot = launcher.Shot;
+  s.World.Enemies[0].FireCooldown = 30;
+  flyUntil(s,()=>shot.Body.Alive,15);
+  flyUntil(s,()=>eta(s,shot) <= 1.9);
+  assert.ok(eta(s,shot) > 1.5);
+  issue(s,20);
+  assert.equal(shot.Diverted,true);
+  assert.equal(w.Flares,2);
+  w.Cues.length = 0;
+  flyUntil(s,()=>!shot.Diverted,1);
+  assert.equal(shot.Body.Alive,true);
+  assert.equal(w.Notice,'FACKEL VERBRANNT · RAKETE ERFASST DICH WIEDER');
+  assert.ok(w.Cues.some(c=>c.cases()[c.tag]==='Warning'));
+  if (s.World.Time < w.FlareReadyAt) {
+    issue(s,20);
+    assert.equal(w.Notice,'WERFER LÄDT');
+    assert.equal(w.Flares,2);
+  }
 });
 
 test('the missile drill requires a hit and real diversion, repeats after a missed warning and leaves older lessons quiet', () => {
@@ -296,7 +382,8 @@ test('the missile drill requires a hit and real diversion, repeats after a misse
     assert.equal(s.World.Player.Shield,s.World.Player.MaxShield);
     assert.equal(phase(s),'Flying');
     flyUntil(s,()=>shot.Body.Alive);
-    issue(s,24);
+    flyUntil(s,()=>eta(s,shot) <= 0.6);
+    issue(s,20);
     flyUntil(s,()=>phase(s)==='Debrief');
     assert.equal(w.Deflected,1);
     assert.equal(s.Exercise.Index,3);
@@ -409,6 +496,8 @@ test('paired combat splits the approach, locks an order to a target, covers and 
   assert.equal(s.Wing.Order,0);
   assert.match(s.Wing.Reply,/Heck/);
   frame(s,input(),240);
+  assert.equal(s.Wing.Target,-1); // stays in formation while the scouts are still distant
+  flyUntil(s,()=>s.Wing.Target>=0,14);
   assert.equal(s.Wing.Target,0);
   issue(s,38); // F4
   assert.equal(s.Wing.Target,-1);

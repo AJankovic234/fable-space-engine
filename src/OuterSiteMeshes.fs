@@ -308,8 +308,17 @@ module OuterSiteMeshes =
             beam b ridge next 1.9 violet
 
     // Each site has one opaque fixed batch and one batch for moving parts.
+    let private nordseeLot (b: MeshBuilder) =
+        let p = v 0. 0. 0.
+        spindle b p 8 [| -44., 6.; -18., 18.; 18., 16.; 42., 7. |] basalt
+        for k in 0 .. 3 do
+            let a = float k * (Math.PI * 0.5)
+            beam b (v (cos a * 18.) -12. (sin a * 18.)) (v (cos a * 34.) 28. (sin a * 34.)) 2.4 ochre
+            box b (cos a * 34.) 30. (sin a * 34.) 3.5 3.5 3.5 aqua
+        box b 0. 45. 0. 5.5 4.5 5.5 violet
+
     let private siteForms =
-        [|kestrel;smelter;illicitBuoy;drydock;thetaSupports;sleeve;iceDrift;convoy;prismFoot|]
+        [|kestrel;smelter;illicitBuoy;drydock;thetaSupports;sleeve;iceDrift;convoy;prismFoot;nordseeLot|]
 
     let private movingForms : (MeshBuilder -> unit)[] =
         [| (fun b ->
@@ -331,7 +340,8 @@ module OuterSiteMeshes =
            (fun b ->
                 let jet z r = ring(8,0.,0.,z,r,r)
                 b.Loft([|jet 0. 2.05;jet 2.3 1.7;jet 5.2 0.2|],true,true,amber))
-           prism |]
+           prism
+           (fun b -> dish b 16. ochre) |]
 
     // The guides fly with the bow on local -Z, like the other traffic.
     let private tanker (b: MeshBuilder) =
@@ -400,7 +410,8 @@ module OuterSiteMeshes =
           Guides = [|tug; guide (fun () -> build tanker) 1; guide (fun () -> build courier) 1; tug
                      guide (fun () -> build listeningPlatform) 1; guide AetherTrafficMeshes.escort 1
                      guide (fun () -> build survey) 1; guide (fun () -> build salvageTender) 1
-                     guide (fun () -> build (fun b -> beaconHousing b Vec3.zero green)) 1|]
+                     guide (fun () -> build (fun b -> beaconHousing b Vec3.zero green)) 1
+                     guide (fun () -> build survey) 1|]
           FalseLamp = guide (fun () -> build counterfeitLamp) 1
           Tow = guide (fun () -> build carriedFrame) 1 }
 
@@ -440,11 +451,12 @@ module OuterSiteMeshes =
             let phase = time % 5.
             let level = if phase<0.16 || (phase>0.32 && phase<0.50) then 1.4 else 0.035
             place thrusterOffset Quat.identity level
-        | _ ->
+        | 8 ->
             place (v -45. (-2.+2.5*sin (time*0.26)) -9.) (rotate Vec3.up (time*0.15)) 1.
             let phase = time % 2.8
             let level = if phase<0.21 || (phase>0.43 && phase<0.64) then 1.6 else 0.08
             drawAt renderer models.FalseLamp.Value (origin+falseBeacon) Quat.identity level
+        | _ -> place (v 0. 52. 0.) (rotate Vec3.up (time*0.22)) 1.
 
     let drawGuide renderer models (sector: int) (position: Vec3) (rotation: Quat) (time: float) =
         let guide = models.Guides.[sector].Value

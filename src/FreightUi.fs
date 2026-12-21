@@ -28,17 +28,64 @@ module FreightUi =
         (button "freight-route").addEventListener ("click", fun _ -> (button "tab-routes").click (); (button "tab-routes").focus ())
         ui
 
-    let refresh ui cargo port trading terms escortPort credits =
+    /// Linienfracht stehender Linien: je Posten zwei Größen, solange Platz und Lager reichen.
+    let private showLines ui (cargo: CargoHold) (offers: LineOffer[]) =
+        let list = get "freight-line-offers"
+        list.innerHTML <- ""
+        show (get "freight-lines") (offers.Length > 0)
+        let free = TradeSystem.freeVolume cargo
+        for offer in offers do
+            let good = TradeSystem.commodities.[int offer.Good]
+            let row = document.createElement "article"
+            row.className <- "freight-line"
+            let title = document.createElement "p"
+            title.textContent <- sprintf "%s · %s nach %s" offer.Line good.Name (Freight.portName offer.Destination)
+            let cause = document.createElement "small"
+            cause.textContent <- sprintf "%s · Lager hier %d · %d %s" offer.Cause offer.Stock
+                                     (Freight.hops offer.Origin offer.Destination)
+                                     (if Freight.hops offer.Origin offer.Destination = 1 then "Sprung" else "Sprünge")
+            let buttons = document.createElement "div"
+            buttons.className <- "freight-buttons"
+            for tonnes in Freight.sizes do
+                let amount = Freight.units offer.Good tonnes
+                let accept = document.createElement "button" :?> HTMLButtonElement
+                accept.setAttribute ("type", "button")
+                accept.disabled <- tonnes > free || amount > offer.Stock
+                accept.textContent <- sprintf "%d t · %d CR" tonnes (Freight.lineFee offer.Origin offer.Destination tonnes)
+                let detail = document.createElement "small"
+                detail.textContent <-
+                    if tonnes > free then sprintf "%d t Platz fehlen" (tonnes - free)
+                    elif amount > offer.Stock then sprintf "Lager reicht nicht für %d" amount
+                    else sprintf "%d %s übernehmen" amount good.ShortName
+                accept.appendChild detail |> ignore
+                accept.addEventListener ("click", fun _ ->
+                    ui.Request <- Some (AcceptLine (offer.Line, offer.Good, offer.Destination, tonnes)))
+                buttons.appendChild accept |> ignore
+            row.appendChild title |> ignore
+            row.appendChild cause |> ignore
+            row.appendChild buttons |> ignore
+            list.appendChild row |> ignore
+
+    /// lines: Linienfracht der Frachtbörse aus Freight.lineOffers.
+    let refresh ui cargo port trading terms escortPort credits (lines: LineOffer[]) =
         show (get "freight-board") trading
         if trading then
             show (get "freight-offers") cargo.Freight.IsNone
             show (get "freight-active") cargo.Freight.IsSome
             let origin = match cargo.Freight with Some job -> job.Origin | None -> port
-            (get "freight-goods").textContent <- Freight.goods origin
+            (get "freight-goods").textContent <-
+                match cargo.Freight |> Option.bind (fun job -> job.Load) with
+                | Some load -> TradeSystem.commodities.[int load.Good].Name + " · " + load.Line
+                | None -> Freight.goods origin
             match cargo.Freight with
             | Some job ->
                 (get "freight-manifest").textContent <-
-                    sprintf "%d t versiegelt · %s → %s · %d CR bei Übergabe" job.Tonnes (Freight.portName job.Origin) (Freight.portName job.Destination) job.Fee
+                    match job.Load with
+                    | Some load ->
+                        sprintf "%d %s für die %s · %s → %s · %d CR bei Übergabe" (Freight.units load.Good job.Tonnes)
+                            TradeSystem.commodities.[int load.Good].Name load.Line (Freight.portName job.Origin) (Freight.portName job.Destination) job.Fee
+                    | None ->
+                        sprintf "%d t versiegelt · %s → %s · %d CR bei Übergabe" job.Tonnes (Freight.portName job.Origin) (Freight.portName job.Destination) job.Fee
                 (get "freight-instruction").textContent <- Freight.hint port job
                 show ui.Deliver (port = job.Destination)
                 show ui.Return (port = job.Origin)
@@ -73,3 +120,4 @@ module FreightUi =
                             else sprintf "Annehmen · danach %d t frei" (free - tonnes)
                         offer.appendChild detail |> ignore)
                 ui.Select ()
+                showLines ui cargo lines

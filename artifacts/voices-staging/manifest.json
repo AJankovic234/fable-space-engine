@@ -1,0 +1,229 @@
+{
+  "schema_version": 1,
+  "items": {
+    "kestrel_wake_01_voss": {
+      "character": "voss",
+      "text": "Langsam. Nicht gleich aufsetzen. Die Kalte Ader hat dich einen ganzen Tag lang von draußen reingeschleppt.",
+      "takes": {
+        "voxtral_take_01": {
+          "engine": "voxtral",
+          "path": "artifacts/voices-staging/takes/kestrel_wake_01_voss/voxtral_take_01.wav",
+          "created_at": "2026-12-20T17:58:50+00:00",
+          "qa": {
+            "kind": "audio",
+            "path": "E:\\fable-space-engine\\artifacts\\voices-staging\\takes\\kestrel_wake_01_voss\\voxtral_take_01.wav",
+            "label": "kestrel_wake_01_voss:voxtral_take_01",
+            "role": "voice",
+            "exists": true,
+            "issues": [
+              {
+                "severity": "WARN",
+                "code": "LUFS_OUT_OF_RANGE",
+                "message": "Lautheit -26.1 LUFS außerhalb [-21.0, -15.0] LUFS (Ziel -18.0 LUFS)."
+              },
+              {
+                "severity": "WARN",
+                "code": "SAMPLE_RATE_MISMATCH",
+                "message": "Sample-Rate 24000 Hz statt 48000 Hz."
+              },
+              {
+                "severity": "WARN",
+                "code": "MUDDY_VOICE",
+                "message": "67.5 % Energie < 250 Hz (> 65 %)."
+              }
+            ],
+            "status": "WARN",
+            "size_kb": 393.8,
+            "sample_rate": 24000,
+            "channels": "mono",
+            "duration_s": 8.4,
+            "lufs": -26.1,
+            "lufs_is_rms_fallback": false,
+            "true_peak_dbtp": -5.6,
+            "rms_db": -26.2,
+            "mono_sum_peak_db": -5.6,
+            "onset_ms": 44.8,
+            "tail_silence_ms": 74.9,
+            "max_pause_s": 0.56,
+            "bands": {
+              "low_lt_250": 67.5,
+              "mid_250_1500": 25.1,
+              "vox_1500_4000": 3.4,
+              "hi_gt_4000": 4.0
+            }
+          }
+        },
+        "voxtral_take_02": {
+          "engine": "voxtral",
+          "path": "artifacts/voices-staging/takes/kestrel_wake_01_voss/voxtral_take_02.wav",
+          "created_at": "2026-12-20T17:58:52+00:00",
+          "qa": {
+            "kind": "audio",
+            "path": "E:\\fable-space-engine\\artifacts\\voices-staging\\takes\\kestrel_wake_01_voss\\voxtral_take_02.wav",
+            "label": "kestrel_wake_01_voss:voxtral_take_02",
+            "role": "voice",
+            "exists": true,
+            "issues": [
+              {
+                "severity": "WARN",
+                "code": "LUFS_OUT_OF_RANGE",
+                "message": "Lautheit -25.3 LUFS außerhalb [-21.0, -15.0] LUFS (Ziel -18.0 LUFS)."
+              },
+              {
+                "severity": "WARN",
+                "code": "SAMPLE_RATE_MISMATCH",
+                "message": "Sample-Rate 24000 Hz statt 48000 Hz."
+              },
+              {
+                "severity": "WARN",
+                "code": "EXCESS_LEADING_SILENCE",
+                "message": "Vorlauf-Stille 242 ms > 120 ms."
+              }
+            ],
+            "status": "WARN",
+            "size_kb": 378.8,
+            "sample_rate": 24000,
+            "channels": "mono",
+            "duration_s": 8.08,
+            "lufs": -25.3,
+            "lufs_is_rms_fallback": false,
+            "true_peak_dbtp": -5.1,
+            "rms_db": -25.7,
+            "mono_sum_peak_db": -5.1,
+            "onset_ms": 242.0,
+            "tail_silence_ms": 131.9,
+            "max_pause_s": 0.76,
+            "bands": {
+              "low_lt_250": 59.3,
+              "mid_250_1500": 31.2,
+              "vox_1500_4000": 4.6,
+              "hi_gt_4000": 4.9
+            }
+          }
+        }
+      },
+      "selected": null
+    },
+    "kestrel_wake_06_voss": {
+      "character": "voss",
+      "text": "Jeder Rumpf da hinten hat mal jemandem gehört, der mit AETHER noch ’ne Rechnung offen hatte. Siehst ja, wer kassiert hat. Meine ist übrigens auch noch offen.",
+      "takes": {
+        "voxtral_take_01": {
+          "engine": "voxtral",
+          "path": "artifacts/voices-staging/takes/kestrel_wake_06_voss/voxtral_take_01.wav",
+          "created_at": "2026-12-20T17:58:54+00:00",
+          "qa": {
+            "kind": "audio",
+            "path": "E:\\fable-space-engine\\artifacts\\voices-staging\\takes\\kestrel_wake_06_voss\\voxtral_take_01.wav",
+            "label": "kestrel_wake_06_voss:voxtral_take_01",
+            "role": "voice",
+            "exists": true,
+            "issues": [
+              {
+                "severity": "WARN",
+                "code": "LUFS_OUT_OF_RANGE",
+                "message": "Lautheit -23.3 LUFS außerhalb [-21.0, -15.0] LUFS (Ziel -18.0 LUFS)."
+              },
+              {
+                "severity": "WARN",
+                "code": "SAMPLE_RATE_MISMATCH",
+                "message": "Sample-Rate 24000 Hz statt 48000 Hz."
+              },
+              {
+                "severity": "WARN",
+                "code": "EXCESS_LEADING_SILENCE",
+                "message": "Vorlauf-Stille 244 ms > 120 ms."
+              },
+              {
+                "severity": "WARN",
+                "code": "MUDDY_VOICE",
+                "message": "70.6 % Energie < 250 Hz (> 65 %)."
+              },
+              {
+                "severity": "WARN",
+                "code": "LONG_INTERNAL_PAUSE",
+                "message": "Lange interne Pause 1.86 s (> 0.90 s)."
+              }
+            ],
+            "status": "WARN",
+            "size_kb": 551.3,
+            "sample_rate": 24000,
+            "channels": "mono",
+            "duration_s": 11.76,
+            "lufs": -23.3,
+            "lufs_is_rms_fallback": false,
+            "true_peak_dbtp": -3.6,
+            "rms_db": -23.8,
+            "mono_sum_peak_db": -3.6,
+            "onset_ms": 244.0,
+            "tail_silence_ms": 162.2,
+            "max_pause_s": 1.86,
+            "bands": {
+              "low_lt_250": 70.6,
+              "mid_250_1500": 26.3,
+              "vox_1500_4000": 0.9,
+              "hi_gt_4000": 2.2
+            }
+          }
+        },
+        "voxtral_take_02": {
+          "engine": "voxtral",
+          "path": "artifacts/voices-staging/takes/kestrel_wake_06_voss/voxtral_take_02.wav",
+          "created_at": "2026-12-20T17:58:56+00:00",
+          "qa": {
+            "kind": "audio",
+            "path": "E:\\fable-space-engine\\artifacts\\voices-staging\\takes\\kestrel_wake_06_voss\\voxtral_take_02.wav",
+            "label": "kestrel_wake_06_voss:voxtral_take_02",
+            "role": "voice",
+            "exists": true,
+            "issues": [
+              {
+                "severity": "WARN",
+                "code": "LUFS_OUT_OF_RANGE",
+                "message": "Lautheit -25.0 LUFS außerhalb [-21.0, -15.0] LUFS (Ziel -18.0 LUFS)."
+              },
+              {
+                "severity": "WARN",
+                "code": "SAMPLE_RATE_MISMATCH",
+                "message": "Sample-Rate 24000 Hz statt 48000 Hz."
+              },
+              {
+                "severity": "WARN",
+                "code": "MUDDY_VOICE",
+                "message": "73.6 % Energie < 250 Hz (> 65 %)."
+              }
+            ],
+            "status": "WARN",
+            "size_kb": 480.0,
+            "sample_rate": 24000,
+            "channels": "mono",
+            "duration_s": 10.24,
+            "lufs": -25.0,
+            "lufs_is_rms_fallback": false,
+            "true_peak_dbtp": -5.3,
+            "rms_db": -24.8,
+            "mono_sum_peak_db": -5.3,
+            "onset_ms": 100.6,
+            "tail_silence_ms": 185.1,
+            "max_pause_s": 0.8,
+            "bands": {
+              "low_lt_250": 73.6,
+              "mid_250_1500": 19.9,
+              "vox_1500_4000": 2.8,
+              "hi_gt_4000": 3.6
+            }
+          }
+        }
+      },
+      "selected": "voxtral_take_02",
+      "promoted": {
+        "take": "voxtral_take_02",
+        "target": "public/assets/sfx/kestrel_wake_06_voss.mp3",
+        "duration_s": 10.03,
+        "lufs": -20.8,
+        "true_peak_dbtp": -1.5,
+        "at": "2026-12-20T18:00:37+00:00"
+      }
+    }
+  }
+}

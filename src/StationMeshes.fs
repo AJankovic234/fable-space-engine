@@ -674,16 +674,225 @@ module StationMeshes =
         | ResearchRelay -> 251.
         | FleetDock -> 209.
 
+    let private kronwerkDock (b: MeshBuilder) =
+        // Bespoke Hanseatic-AETHER docking collar in luminous chalk/gold/cyan (identical envelope to `dock`).
+        let chalk = rgb 0.72 0.71 0.66
+        let gold = rgb 0.78 0.60 0.25
+        let klinkerDark = rgb 0.26 0.092 0.064
+        let slate = rgb 0.065 0.078 0.092
+        let keelSteel = MeshColor.metal 0.22 0.26 0.29
+        let signal = glow 0.14 0.94 0.96
+        let ivory = glow 1.0 0.92 0.74
+        let hoop z r = ProceduralMeshes.ring(16, 0.0, 0.0, z, r, r)
+        let front, rear = hoop 3.0 15.8, hoop -5.0 16.7
+        for i in 0..15 do
+            let j = (i+1)%16
+            bar b front.[i] front.[j] 1.50 chalk
+            bar b rear.[i] rear.[j] 1.55 keelSteel
+            bar b rear.[i] front.[i] 1.15 klinkerDark
+            bar b rear.[i] front.[j] 0.52 gold
+            let point t = Vec3.lerp front.[i] front.[j] t + v 0.0 0.0 1.67
+            bar b (point 0.14) (point 0.86) 0.62 (if i % 2 = 0 then signal else ivory)
+        bar b (v 0 -15 -5) (v 0 -15 -99) 3.6 slate
+        for z in [-18.; -34.; -50.; -66.; -82.] do
+            box b 0 -15 z 4.3 4.05 1.0 chalk
+            box b 0 -10.8 z 4.5 0.55 1.2 gold
+            box b -4.4 -15 z 0.35 0.65 1.0 signal
+            box b 4.4 -15 z 0.35 0.65 1.0 ivory
+
+    let private kronwerk (b: MeshBuilder) =
+        // Hauptkai »Kronwerk«: AETHER-Admiralitätssitz im hanseatischen Gütsel-Niveau —
+        // leuchtender Klinker, Elfenbein-Werkstein, Patina-Kupferkuppeln, Goldgesimse
+        // und echter orbitaler Versorgungskiel unter dem Mittelrumpf und beiden Bastionen.
+        let platinum = rgb 0.58 0.57 0.53
+        let ivoryStone = rgb 0.72 0.71 0.66
+        let paleGold = rgb 0.78 0.60 0.25
+        let goldMetal = MeshColor.metal 0.82 0.62 0.24
+        let beatenGold = rgb 0.58 0.39 0.12
+        let klinker = rgb 0.42 0.145 0.095
+        let klinkerDark = rgb 0.26 0.092 0.064
+        let slate = rgb 0.065 0.078 0.092
+        let keelSteel = MeshColor.metal 0.22 0.26 0.29
+        let crimson = rgb 0.52 0.045 0.055
+        let patina = rgb 0.14 0.44 0.36
+        let warm = glow 1.0 0.90 0.68
+        let ivory = glow 1.0 0.95 0.82
+        let amber = glow 1.0 0.66 0.22
+        let cyan = glow 0.14 0.92 0.96
+        let windows (b: MeshBuilder) x y z count pitch color = windowBand b 0 x y z count pitch color
+        let plate side footprint depth thickness color =
+            let outline = footprint |> Array.map (fun (x,y) -> v (side*x) y depth)
+            ProceduralMeshes.armorPanel b outline Vec3.unitZ thickness color slate
+
+        let copperDome cx cz y0 height radius segs =
+            let profile =
+                [| 0.00, 1.00
+                   0.16, 1.04
+                   0.34, 0.92
+                   0.52, 0.70
+                   0.68, 0.44
+                   0.84, 0.24
+                   1.00, 0.12 |]
+            let rings =
+                profile |> Array.map (fun (t, f) ->
+                    let r = max 0.4 (radius * f)
+                    let y = y0 + height * t
+                    ProceduralMeshes.ring(segs, cx, cz, y, r, r) |> Array.map (fun p -> v p.X p.Z p.Y))
+            b.Loft(rings, true, true, patina)
+            for i in 0..segs-1 do
+                let j = (i+1)%segs
+                bar b rings.[0].[i] rings.[0].[j] (max 0.35 (radius * 0.05)) goldMetal
+                bar b rings.[1].[i] rings.[1].[j] (max 0.25 (radius * 0.032)) beatenGold
+                if i % 2 = 0 then
+                    for k in 0..rings.Length-2 do
+                        bar b rings.[k].[i] rings.[k+1].[i] (max 0.25 (radius * 0.028)) goldMetal
+            let ly = y0 + height
+            drum b 12 cx cz [| ly, radius * 0.28; ly + 4.5, radius * 0.26 |] paleGold
+            drum b 12 cx cz [| ly + 0.8, radius * 0.22; ly + 3.6, radius * 0.22 |] warm
+            drum b 8 cx cz [| ly + 4.5, radius * 0.24; ly + 10.5, 0.45 |] patina
+            box b cx (ly + 11.4) cz 1.1 1.4 1.1 goldMetal
+
+        // Central Admiralty hull plinth + orbital tank/strut keel underside (fits FleetDock hull).
+        deck b 0 -131 [|-58.,13.,9.; -34.,42.,25.; -16.,68.,37.; 6.,74.,39.; 20.,62.,34.|] keelSteel
+        for i in 0..5 do
+            let a = float i * Math.PI / 3.0 + Math.PI / 6.0
+            let p d y = v (d * cos a) y (-131. + d * sin a * 0.65)
+            IndustryMeshes.tube b (p 36. -18.) (p 17. -54.) 3.8 8 platinum
+            IndustryMeshes.tube b (p 28. -32.) (p 25. -38.) 4.1 8 patina
+            bar b (p 40. -16.) (p 12. -58.) 1.1 keelSteel
+        IndustryMeshes.socket b (v 0. -58. -131.) (-Vec3.up) 8.0 paleGold pane
+        deck b 0 -131 [|-16.,69.,38.; 2.,74.,40.; 14.,70.,38.|] klinker
+        deck b 0 -131 [|6.,75.,40.5; 10.,75.,40.5|] paleGold
+        deck b 0 -131 [|-18.,69.5,38.5; -14.,69.5,38.5|] platinum
+        // Lower keel colonnade windows & approach dock apron.
+        deck b 0 -96 [|-28.,12.,12.; -22.,15.,14.; -11.,13.,12.|] platinum
+        windows b 0 -18 -82.7 7 3.1 warm
+        box b 0 -12.6 -82.3 11.8 0.55 0.55 paleGold
+        // Grand waterfront arcade across central hull face (+Z).
+        windows b 0 -4 -93.0 13 4.2 warm
+        windows b 0 4 -92.5 13 4.2 amber
+        for i in -6..6 do
+            let px = float i * 4.4
+            box b px 0. -92.2 0.45 7.2 0.75 ivoryStone
+        box b 0 11.5 -91.8 32. 1.0 1.4 paleGold
+        box b 0 -10.5 -91.8 32. 1.0 1.4 beatenGold
+        AetherTrafficMeshes.fleetShield b (v 0. 2. -90.6) (Vec3.unitX * 5.0) (Vec3.unitY * 6.0) Vec3.unitZ
+
+        // Sweeping Admiralty wings (identical envelope to FleetDock wings).
+        for side in [-1.; 1.] do
+            let wing = [|30.,-17.; 72.,-7.; 113.,4.; 152.,40.; 139.,44.; 69.,26.; 30.,20.|]
+            let wingFace z = wing |> Array.map (fun (x,y) -> v (side*x) y z)
+            b.Loft([|wingFace -159.; wingFace -117.|], true, true, slate)
+            plate side wing -116.8 2.0 beatenGold
+            plate side [|40.,-8.; 75.,1.; 109.,10.; 135.,34.; 76.,20.; 40.,17.|] -114.6 1.8 platinum
+            plate side [|48.,-4.; 81.,4.; 119.,21.; 104.,9.; 71.,-1.|] -112.6 0.85 crimson
+            // Layered klinker cornice strips and warm lit arcade slits along wing rise.
+            for i in 0..5 do
+                let x = side * (44. + float i * 9.5)
+                let y = 7. + float i * 2.1
+                box b x y -111.7 1.8 1.0 0.45 warm
+                box b x (y + 2.0) -111.9 2.2 0.45 0.55 paleGold
+            for i in 0..2 do
+                let x, y = 71. + float i * 15., 5. + float i * 5.6
+                plate side [|x,y; x+11.,y+3.; x+17.,y+10.; x+4.,y+7.|] -112.4 1.2 ivoryStone
+            for i in 0..3 do
+                let x = side * (17. + float i * 10.5)
+                windows b x -0.8 -90.0 3 2.5 warm
+            // Twin gilded barbette defence turrets per wing.
+            for x, z, y in [102., -133., 28.; 57., -153., 42.] do
+                let cx = side * x
+                deck b cx z [|y-24.,12.,14.; y-11.,15.,15.; y-2.,12.,12.|] klinker
+                drum b 12 cx z [|y-3.,10.8; y,11.6; y+2.,10.1|] paleGold
+                deck b cx z [|y+1.,9.,8.; y+8.,10.,9.; y+13.,6.4,6.4|] platinum
+                for dz in [-3.; 3.] do
+                    let start = v (cx + side * 5.) (y + 9.) (z + dz)
+                    let tip = start + v (side * 21.) 6.5 7.5
+                    bar b start tip 1.3 slate
+                    bar b (Vec3.lerp start tip 0.76) tip 1.8 paleGold
+            // Heavy diagonal under-keel wing buttress.
+            let foot, shoulder = v (side * 51.) -30. -151., v (side * 155.) 32. -151.
+            bar b foot shoulder 4.2 slate
+            bar b (foot + v 0. 1. -5.) (shoulder + v 0. 1. -5.) 2.0 beatenGold
+
+        // Central Imperial Senate Keep (seated cleanly on FleetDock keep collision boxes).
+        deck b 0 -137 [|14.,42.,27.; 26.,40.,26.; 34.,37.,24.; 42.,29.,20.; 57.,25.,17.|] klinker
+        deck b 0 -137 [|25.,41.,27.; 28.,40.,26.5|] platinum
+        deck b 0 -137 [|32.,38.5,25.5; 35.,37.5,25.|] paleGold
+        windows b 0 22 -111.0 13 3.4 warm
+        windows b 0 30 -111.4 13 3.4 ivory
+        for i in -5..5 do
+            box b (float i * 4.4) 26. -110.6 0.42 7.2 0.65 paleGold
+        // Upper Keep shaft + golden harbour clock bezel + baroque copper dome!
+        deck b 0 -141 [|54.,26.,19.; 61.,27.,20.; 72.,20.,16.; 85.,17.,14.|] platinum
+        deck b 0 -141 [|60.,27.5,20.5; 63.,26.,19.5|] paleGold
+        deck b 0 -141 [|83.,18.5,15.5; 86.,18.5,15.5|] beatenGold
+        windows b 0 58 -121.0 9 3.1 warm
+        windows b 0 74 -124.5 7 3.2 amber
+        inspectionHead b 0. 48. -121.
+        // Circular 20-segment golden harbour clock on keep facade (+Z).
+        let clockC = v 0. 67. -120.2
+        let clockRing r zOff =
+            ProceduralMeshes.ring(20, 0., 67., -120.2 + zOff, r, r)
+        let crOut, crIn = clockRing 6.6 0.8, clockRing 5.4 0.9
+        for i in 0..19 do
+            let j = (i + 1) % 20
+            bar b crOut.[i] crOut.[j] 0.62 paleGold
+            if i % 5 = 0 then
+                box b (crIn.[i].X * 0.82) (67. + (crIn.[i].Y - 67.) * 0.82) -119.2 0.35 0.35 0.25 slate
+        b.PolygonOutward(crIn, clockC - Vec3.unitZ, ivory)
+        bar b (v 0. 67. -119.0) (v 0. 71.2 -119.0) 0.26 slate
+        bar b (v 0. 67. -119.0) (v 2.8 68.4 -119.0) 0.24 slate
+        for side in [-1.; 1.] do
+            box b (side * 10.) 44. -114. 5.7 1.3 6.2 paleGold
+            plate side [|4.5,48.; 14.,47.; 13.,19.; 8.5,12.; 4.5,18.|] -108.5 0.9 crimson
+            plate side [|5.5,42.; 12.,43.; 9.,35.; 6.5,35.|] -107.4 0.5 paleGold
+        // Soaring central baroque patinated-copper cupola & lantern spire (radius <= 209 m from worksCenter!).
+        copperDome 0. -141. 85. 24. 14.5 16
+
+        // Twin flanking Baroque Admiralty Bastion Towers (x = ±145, seated squarely on FleetDock bastions).
+        for side in [-1.; 1.] do
+            let x = side * 145.0
+            deck b x -147. [|22.,15.,15.; 39.,23.,22.; 58.,21.,23.; 64.,19.,20.|] klinkerDark
+            // Underside orbital support tank cradle linking bastion into wing root.
+            for dz in [-8.; 8.] do
+                IndustryMeshes.tube b (v (x - side * 10.) 24. (-147. + dz)) (v (x - side * 26.) 14. (-147. + dz)) 3.2 8 platinum
+            deck b x -147. [|47.,22.5,24.; 60.,23.5,25.; 64.,21.5,23.|] beatenGold
+            deck b x -149. [|59.,18.,19.; 69.,20.,22.; 94.,16.,20.; 104.,15.,18.|] platinum
+            deck b x -149. [|68.,21.,23.; 71.,21.,23.|] paleGold
+            deck b x -149. [|101.,17.,21.; 105.,17.,21.|] beatenGold
+            windows b x 55. -121.0 8 3.2 warm
+            windows b x 72. -126.2 7 3.2 amber
+            // Heraldic crimson & gold shutter bays facing arriving traffic.
+            plate side [|129.,77.; 160.,77.; 158.,99.; 132.,102.|] -125.8 1.5 slate
+            plate side [|134.,79.; 156.,79.; 155.,95.; 135.,97.|] -124.2 0.9 crimson
+            for row in 0..4 do
+                let y = 81. + float row * 3.3
+                bar b (v (side * 135.) y -122.9) (v (side * 155.) (y + 1.2) -122.9) 0.85 platinum
+            for edge in [-1.; 1.] do
+                let rimX = x + edge * 15.5
+                bar b (v rimX 75. -123.2) (v (x + edge * 12.0) 103. -125.2) 1.05 paleGold
+            plate side [|149.,24.; 171.,41.; 164.,63.; 155.,50.|] -122.8 2.1 ivoryStone
+            plate side [|152.,29.; 167.,42.; 162.,54.; 155.,47.|] -120.0 0.85 crimson
+            AetherTrafficMeshes.fleetShield b (v x 44. -120.8) (Vec3.unitX * 4.5) (Vec3.unitY * 5.2) Vec3.unitZ
+            // Corner beacon turrets and baroque verdigris-copper domes on both bastions!
+            copperDome x -149. 104. 20. 13.0 16
+            for dx in [-11.; 11.] do
+                box b (x + dx) 109. -138. 1.3 2.5 1.3 cyan
+
     let private build kind satellite =
         let b = MeshBuilder()
-        dock b
-        match kind with
-        | MiningDepot -> kestrel b
-        | Refinery -> helios b
-        | FrontierBazaar -> drift b
-        | OrbitalYard -> kepler b
-        | ResearchRelay -> theta b
-        | FleetDock -> morgenlicht b
+        if satellite = Some NordermuendLayout.sector then
+            kronwerkDock b
+            kronwerk b
+        else
+            dock b
+            match kind with
+            | MiningDepot -> kestrel b
+            | Refinery -> helios b
+            | FrontierBazaar -> drift b
+            | OrbitalYard -> kepler b
+            | ResearchRelay -> theta b
+            | FleetDock -> morgenlicht b
         satellite |> Option.iter (PortWork.appendMesh b)
         b.Build()
 

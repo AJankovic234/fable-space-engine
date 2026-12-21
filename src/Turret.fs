@@ -11,6 +11,9 @@ type AutoTurret =
 module Turret =
     let Range = 280.0
     let Mount = Vec3(0.0, 0.85, 0.65)
+    let headScale (ship: Ship) =
+        if ship.IsDaaFrigate || ship.IsRaupe then ShipHardpoints.fleetTurretScale
+        else ShipHardpoints.lightGunScale
     let mountFor (ship: Ship) =
         if ship.IsDaaFrigate then ShipHardpoints.daaTurret
         elif ship.IsRaupe then ShipHardpoints.raupeTurret
@@ -23,7 +26,7 @@ module Turret =
         turret.LastBarrel <- -1
         turret.Flash <- 0.0
 
-    let private clearShot (world: World) (origin: Vec3) (target: Vec3) =
+    let internal clearShot (world: World) (origin: Vec3) (target: Vec3) =
         let field = world.Asteroids
         let mutable clear = true
         let mutable i = 0
@@ -55,10 +58,11 @@ module Turret =
         if turret.Cooldown <= 0.0 && Vec3.dot forward desired > 0.998 && clearShot world origin aim then
             let barrel = if turret.LastBarrel = 0 then 1 else 0
             let gun = if barrel = 0 then ShipHardpoints.turretGunLeft else ShipHardpoints.turretGunRight
-            let muzzle = origin + Quat.rotateVec3 turret.Rotation gun
+            let muzzle = origin + Quat.rotateVec3 turret.Rotation (gun * headScale player)
             let v = forward * Combat.LaserSpeed + player.Velocity
             let q = turret.Rotation
             if LaserPool.spawn world.Lasers muzzle.X muzzle.Y muzzle.Z v.X v.Y v.Z q.X q.Y q.Z q.W 10.0 Team.Player then
+                world.Lasers.ShotEffect.[world.Lasers.Count - 1] <- byte ShipBreakup.Cause.Turret
                 let boosted = PilotSkills.level world.Pilot 1 = 3
                 if boosted then world.Lasers.Piercing.[world.Lasers.Count-1] <- 1uy
                 turret.Cooldown <- if boosted then 0.36 / 1.4 else 0.36
@@ -155,15 +159,28 @@ module Turret =
 
 type HomingMissile =
     { mutable Alive: bool
+      mutable LaunchId: int
+      mutable DefenseHits: int
+      mutable Decoy: Vec3 option
+      mutable DecoyVelocity: Vec3
+      /// Flugalter, bei dem die Fackel ausbrennt.
+      mutable DecoyUntil: float
+      mutable Profile: MissileProfile
+      mutable Age: float
+      mutable CruiseSpeed: float
       mutable Position: Vec3
       mutable PrevPosition: Vec3
       mutable Velocity: Vec3
       mutable Rotation: Quat
+      mutable PrevRotation: Quat
       mutable Target: int
       mutable Life: float }
 
 type MissileRack =
     { mutable Ammo: int
+      mutable Profile: MissileProfile
+      mutable Mounts: Vec3[]
+      mutable NextMount: int
       mutable Reserve: int
       mutable Capacity: int
       mutable ReloadInterval: float
@@ -183,27 +200,96 @@ module Missiles =
     let ReserveCapacity = 6
     [<Literal>]
     let ReloadInterval = 16.0
-    [<Literal>]
-    let Cooldown = 0.45
-    [<Literal>]
-    let Range = 440.0
-    [<Literal>]
-    let Speed = 185.0
-    [<Literal>]
-    let TurnRate = 5.4
-    [<Literal>]
-    let DamageAmount = 38.0
-    [<Literal>]
-    let Lifetime = 4.5
+    let Cooldown = MissileProfiles.interceptor.Cooldown
+    let Range = MissileProfiles.interceptor.Range
+    let Speed = MissileProfiles.interceptor.Speed
+    let TurnRate = MissileProfiles.interceptor.TurnRate
+    let DamageAmount = MissileProfiles.interceptor.Damage
+    let Lifetime = MissileProfiles.interceptor.Lifetime
     [<Literal>]
     let PoolSize = 8
 
+    /// Sekunden, die eine Fackel den Suchkopf bindet.
+    [<Literal>]
+    let DecoyBurn = 0.8
+
+    /// Halber Öffnungswinkel des Suchkopfs nach dem Start, cos 30°.
+    [<Literal>]
+    let SeekerCos = 0.866
+
+    /// Die Fackel löst sich langsam und behält fast die ganze Schiffsgeschwindigkeit.
+    /// Erst ein Ausweichmanöver nach dem Wurf trennt Schiff und Fackel im Suchkopf.
+    [<Literal>]
+    let FlareEject = 20.0
+    [<Literal>]
+    let FlareInherit = 0.9
+
+    /// Ort und Geschwindigkeit einer Fackel, seitlich (-1 links, 1 rechts), schräg nach oben und achtern.
+    let flare (ship: Ship) side =
+        let eject = Quat.rotateVec3 ship.Rotation (Vec3(side * 0.8, 0.5, 0.35))
+        Vec3.mulAdd ship.Position eject ship.Radius, ship.Velocity * FlareInherit + Vec3.normalize eject * FlareEject
+
     let internal createBody () : HomingMissile =
-        { Alive = false; Position = Vec3.zero; PrevPosition = Vec3.zero
-          Velocity = Vec3.zero; Rotation = Quat.identity; Target = -1; Life = 0.0 }
+        { Alive = false; LaunchId = 0; DefenseHits = 0; Profile = MissileProfiles.interceptor; Age = 0.0; CruiseSpeed = Speed
+          Decoy = None; DecoyVelocity = Vec3.zero; DecoyUntil = 0.0
+          Position = Vec3.zero; PrevPosition = Vec3.zero; Velocity = Vec3.zero
+          Rotation = Quat.identity; PrevRotation = Quat.identity; Target = -1; Life = 0.0 }
+
+    let internal release (m: HomingMissile) (profile: MissileProfile) (source: Ship) pos dir target =
+        // Auch im Boost muss der Flugkörper den Werfer nach vorn verlassen.
+        let forwardSpeed = Vec3.dot source.Velocity dir
+        let eject = max profile.LaunchSpeed (forwardSpeed * (1.0 - profile.Inherit) + 25.0)
+        let carrierSpeed =
+            if source.Controls.Boost then max forwardSpeed (source.CruiseSpeed + source.BoostSpeed)
+            else forwardSpeed
+        m.Profile <- profile
+        m.LaunchId <- m.LaunchId + 1
+        m.DefenseHits <- 0
+        m.Decoy <- None
+        m.DecoyUntil <- 0.0
+        m.CruiseSpeed <- max profile.Speed (carrierSpeed + 35.0)
+        m.Age <- 0.0
+        m.Life <- profile.Lifetime
+        m.Position <- pos
+        m.PrevPosition <- pos
+        m.Rotation <- Quat.lookRotation dir (Quat.up source.Rotation)
+        m.PrevRotation <- m.Rotation
+        m.Velocity <- dir * eject + source.Velocity * profile.Inherit
+        m.Target <- target
+        m.Alive <- true
+
+    /// Der Suchkopf folgt der Fackel, bis sie ausbrennt.
+    let seduce (m: HomingMissile) (pos: Vec3) (velocity: Vec3) =
+        m.Decoy <- Some pos
+        m.DecoyVelocity <- velocity
+        m.DecoyUntil <- m.Age + DecoyBurn
+
+    /// Das Ziel liegt vor der Nase, in Reichweite des restlichen Treibstoffs und in freier Sicht.
+    let sees (world: World) (m: HomingMissile) (target: Ship) =
+        let offset = target.Position - m.Position
+        let distance = Vec3.length offset
+        target.Alive && distance <= m.Life * m.CruiseSpeed &&
+        Vec3.dot offset (Quat.forward m.Rotation) >= SeekerCos * distance &&
+        Turret.clearShot world m.Position target.Position
+
+    /// Nach dem Ausbrennen schaltet der Kopf das alte Ziel wieder auf, wenn er es sieht.
+    /// Sonst zerstört sich der Flugkörper. 0 nichts geschehen, 1 wieder erfasst, 2 verloren.
+    let expire (world: World) (m: HomingMissile) (target: Ship option) =
+        match m.Decoy with
+        | Some _ when m.Alive && m.Age >= m.DecoyUntil - 1e-9 ->
+            m.Decoy <- None
+            match target with
+            | Some ship when sees world m ship -> 1
+            | _ ->
+                m.Alive <- false
+                2
+        | _ -> 0
 
     let create () : MissileRack =
         { Ammo = MaxAmmo
+          Profile = MissileProfiles.interceptor
+          Mounts = [||]
+          NextMount = 0
           Reserve = 0
           Capacity = MaxAmmo
           ReloadInterval = ReloadInterval
@@ -213,12 +299,16 @@ module Missiles =
           FireCooldown = 0.0
           Missiles = Array.init PoolSize (fun _ -> createBody ()) }
 
+    let setProfile (rack: MissileRack) (profile: MissileProfile) =
+        rack.Profile <- profile
+        rack.Damage <- profile.Damage
+
     let configure (rack: MissileRack) (hasMissilePod: bool) (hasMissileLoader: bool) =
         let cap = MaxAmmo + (if hasMissilePod then 2 else 0) + (if hasMissileLoader then 2 else 0)
         let baseReload = if hasMissilePod then 9.0 else ReloadInterval
         rack.Capacity <- cap
         rack.ReloadInterval <- if hasMissileLoader then baseReload * 0.65 else baseReload
-        rack.Damage <- if hasMissilePod then 52.0 else DamageAmount
+        setProfile rack (if hasMissilePod then MissileProfiles.enhanced else MissileProfiles.interceptor)
         rack.Ammo <- min cap rack.Ammo
 
     let applyResearch (rack: MissileRack) (cooling: bool) (swarm: bool) =
@@ -228,6 +318,7 @@ module Missiles =
     let clear (rack: MissileRack) =
         for m in rack.Missiles do m.Alive <- false
         rack.FireCooldown <- 0.0
+        rack.NextMount <- 0
 
     let reload (rack: MissileRack) =
         clear rack
@@ -241,8 +332,8 @@ module Missiles =
         elif rack.Ammo <= 0 && rack.Reserve <= 0 then Error "RAKETEN LADEN NACH"
         elif target < 0 || target >= world.Enemies.Length || not world.Enemies.[target].Alive then
             Error "KEIN ZIEL ERFASST · T/N ZUM ERFASSEN"
-        elif Vec3.distance player.Position world.Enemies.[target].Position > Range then
-            Error "ZIEL AUSSER REICHWEITE (MAX 440 m)"
+        elif Vec3.distance player.Position world.Enemies.[target].Position > rack.Profile.Range * FlightSystems.range player.Systems then
+            Error (sprintf "ZIEL AUSSER REICHWEITE (MAX %.0f m)" (rack.Profile.Range * FlightSystems.range player.Systems))
         else
             let mutable slot = -1
             for i in 0 .. rack.Missiles.Length - 1 do
@@ -253,18 +344,15 @@ module Missiles =
                 let up = Quat.up player.Rotation
                 let side = Quat.right player.Rotation
                 let origin =
-                    if player.IsDaaFrigate then player.Position + fwd * 7.5 - up * 1.95
+                    if rack.Mounts.Length > 0 then
+                        let index = rack.NextMount % rack.Mounts.Length
+                        rack.NextMount <- (index + 1) % rack.Mounts.Length
+                        player.Position + Quat.rotateVec3 player.Rotation rack.Mounts.[index]
+                    elif player.IsDaaFrigate then player.Position + fwd * 7.5 - up * 1.95
                     elif player.IsRaupe then player.Position + fwd * 10.2 - up * 2.45
                     else player.Position + fwd * 3.0 - up * 0.9
-                let spawnOne s (pos: Vec3) (dir: Vec3) (tIdx: int) =
-                    let m = rack.Missiles.[s]
-                    m.Alive <- true
-                    m.Position <- pos
-                    m.PrevPosition <- pos
-                    m.Rotation <- Quat.lookRotation dir up
-                    m.Velocity <- dir * Speed + player.Velocity * 0.35
-                    m.Target <- tIdx
-                    m.Life <- Lifetime
+                let spawnOne s pos dir tIdx =
+                    release rack.Missiles.[s] rack.Profile player pos dir tIdx
                 spawnOne slot origin fwd target
                 if rack.Swarm then
                     let mutable extras = 0
@@ -279,7 +367,7 @@ module Missiles =
                             let mutable subTarget = target
                             while cand < world.Enemies.Length && subTarget = target do
                                 if cand <> target && world.Enemies.[cand].Alive &&
-                                   Vec3.distance player.Position world.Enemies.[cand].Position <= Range then
+                                   Vec3.distance player.Position world.Enemies.[cand].Position <= rack.Profile.Range then
                                     subTarget <- cand
                                 cand <- cand + 1
                             let dir = Vec3.normalize (fwd + side * (sign * 0.22) + up * 0.08)
@@ -287,17 +375,90 @@ module Missiles =
                             extras <- extras + 1
                 if rack.Ammo > 0 then rack.Ammo <- rack.Ammo - 1
                 else rack.Reserve <- rack.Reserve - 1
-                rack.FireCooldown <- Cooldown
+                rack.FireCooldown <- rack.Profile.Cooldown
                 Ok origin
 
-    let internal fly (m: HomingMissile) (aim: Vec3) dt =
-        let delta = aim - m.Position
-        let distSq = Vec3.lengthSq delta
-        if distSq > 1e-4 then
-            let desired = Quat.lookRotation (delta * (1.0 / sqrt distSq)) Vec3.up
-            m.Rotation <- Quat.slerp m.Rotation desired (min 1.0 (dt * TurnRate))
-        m.Velocity <- Quat.forward m.Rotation * Speed
-        m.Position <- Vec3.mulAdd m.PrevPosition m.Velocity dt
+    // Die Bahn dreht um die kürzeste Achse zur Abfangrichtung. Keine Neuausrichtung
+    // an der Welthochachse: Die Rollage bleibt auch beim Flug über den Pol stetig.
+    let private steer (m: HomingMissile) (target: Vec3) (velocity: Vec3) dt =
+        let d = target - m.Position
+        let lead = Ballistics.interceptTime d.X d.Y d.Z velocity.X velocity.Y velocity.Z m.CruiseSpeed
+        let aim = Vec3.mulAdd d velocity (max 0.0 (min (min m.Life 1.6) lead))
+        let nose = Quat.forward m.Rotation
+        let axis = Vec3.cross nose aim
+        let sine = Vec3.length axis
+        let angle = atan2 sine (Vec3.dot nose aim)
+        if angle > 1e-8 then
+            let normal = if sine > 1e-8 then axis / sine else Quat.up m.Rotation
+            let turn = min (m.Profile.TurnRate * dt) (angle * (1.0 - exp (-12.0 * dt)))
+            m.Rotation <- Quat.normalize (Quat.fromAxisAngle normal turn * m.Rotation)
+
+    // Bis zur Zündung gilt die Ausstoßgeschwindigkeit. Beim Hochlaufen des Motors
+    // klingt die vom Träger geerbte Drift stetig bis zur Marschgeschwindigkeit ab.
+    let private fly (m: HomingMissile) target (velocity: Vec3) elapsed remaining =
+        let p = m.Profile
+        let dt = min (1.0 / 120.0) (min m.Life remaining)
+        let delay = p.LaunchDelay - m.Age
+        if delay > 1e-9 then
+            let h = min dt delay
+            m.Position <- Vec3.mulAdd m.Position m.Velocity h
+            h
+        else
+            let speed = min m.CruiseSpeed (p.LaunchSpeed + max 0.0 (-delay) * p.Acceleration)
+            let gap = m.CruiseSpeed - speed
+            let h = if gap > 1e-8 && p.Acceleration > 0.0 then min dt (gap / p.Acceleration) else dt
+            let next = min m.CruiseSpeed (speed + h * p.Acceleration)
+            let drift = m.Velocity - Quat.forward m.Rotation * speed
+            let keep = if gap > 1e-8 then (m.CruiseSpeed - next) / gap else 0.0
+            match target with
+            | Some start -> steer m (Vec3.mulAdd start velocity elapsed) velocity h
+            | None -> ()
+            let v = Quat.forward m.Rotation * next + drift * keep
+            m.Position <- Vec3.mulAdd m.Position (m.Velocity + v) (0.5 * h)
+            m.Velocity <- v
+            h
+
+    // Ein großer Zeitschritt folgt derselben Kurve. Jede Teilstrecke wird auf
+    // den frühesten Treffer geprüft, auch im letzten Bruchteil der Lebensdauer.
+    let internal advance (m: HomingMissile) dt target velocity sweep =
+        m.PrevPosition <- m.Position
+        m.PrevRotation <- m.Rotation
+        let mutable elapsed = 0.0
+        let mutable hit = false
+        while m.Alive && elapsed < dt do
+            let start = m.Position
+            let rotation = m.Rotation
+            let h = fly m target velocity elapsed (dt - elapsed)
+            let t = sweep start m.Position (elapsed / dt) ((elapsed + h) / dt)
+            hit <- t >= 0.0
+            if hit then
+                m.Position <- Vec3.lerp start m.Position t
+                m.Rotation <- Quat.slerp rotation m.Rotation t
+            let used = if hit then t * h else h
+            elapsed <- elapsed + used
+            m.Age <- m.Age + used
+            m.Life <- m.Life - used
+            m.Alive <- not hit && m.Life > 1e-10
+        hit
+
+    // Relativ zum bewegten Ziel prüfen, damit sich schnell kreuzende Bahnen treffen.
+    let internal sweepSphere (previous: Vec3) (current: Vec3) radius (a: Vec3) (b: Vec3) t0 t1 =
+        let first = a - Vec3.lerp previous current t0
+        let last = b - Vec3.lerp previous current t1
+        Collision.segmentSphere first.X first.Y first.Z last.X last.Y last.Z 0.0 0.0 0.0 radius
+
+    // Both seekers must resolve the first contact on each integration substep.
+    let internal firstRock (field: AsteroidField) (a: Vec3) (b: Vec3) =
+        let data = field.Data
+        let mutable nearest = 2.0
+        for i in 0 .. field.Count - 1 do
+            let o = i * AsteroidField.Stride
+            let t =
+                Collision.segmentSphere a.X a.Y a.Z b.X b.Y b.Z
+                    (float data.[o]) (float data.[o + 1]) (float data.[o + 2])
+                    (float data.[o + 6] + 0.5)
+            if t >= 0.0 && t < nearest then nearest <- t
+        nearest
 
     let update (world: World) (rack: MissileRack) (dt: float) : ResizeArray<MissileImpact> =
         let impacts = ResizeArray<MissileImpact>()
@@ -313,58 +474,51 @@ module Missiles =
                 rack.ReloadTimer <- 0.0
 
             let field = world.Asteroids
-            let fdata = field.Data
             for m in rack.Missiles do
+                let aimed =
+                    if m.Target >= 0 && m.Target < world.Enemies.Length && world.Enemies.[m.Target].Alive then
+                        Some world.Enemies.[m.Target]
+                    else None
+                if expire world m aimed = 2 then impacts.Add { HitEnemy = false; Position = m.Position }
                 if m.Alive then
-                    m.PrevPosition <- m.Position
-                    m.Life <- m.Life - dt
-                    if m.Life <= 0.0 then
-                        m.Alive <- false
-                    else
-                        let aim =
-                            if m.Target >= 0 && m.Target < world.Enemies.Length && world.Enemies.[m.Target].Alive then
-                                let enemy = world.Enemies.[m.Target]
-                                enemy.Position + enemy.Velocity * 0.15
-                            else m.Position
-                        fly m aim dt
-
-                        let mutable hit = false
-                        let mutable ei = 0
-                        while not hit && ei < world.Enemies.Length do
-                            let enemy = world.Enemies.[ei]
-                            if enemy.Alive then
-                                let t =
-                                    Collision.segmentSphere
-                                        m.PrevPosition.X m.PrevPosition.Y m.PrevPosition.Z
-                                        m.Position.X m.Position.Y m.Position.Z
-                                        enemy.Position.X enemy.Position.Y enemy.Position.Z
-                                        (enemy.Radius + 1.8)
-                                if t >= 0.0 then
-                                    let point = Vec3.lerp m.PrevPosition m.Position t
-                                    let shielded = enemy.Shield > 0.0
-                                    Damage.ship world enemy rack.Damage
-                                    if shielded && enemy.Shield <= 0.0 && enemy.Alive && world.Wingman.IsSome then
-                                        world.Events.Add(EnemyShieldLost(ei, Team.Player))
-                                    m.Alive <- false
-                                    hit <- true
-                                    impacts.Add { HitEnemy = true; Position = point }
-                            ei <- ei + 1
-
-                        let mutable ai = 0
-                        while not hit && ai < field.Count do
-                            let o = ai * AsteroidField.Stride
-                            let t =
-                                Collision.segmentSphere
-                                    m.PrevPosition.X m.PrevPosition.Y m.PrevPosition.Z
-                                    m.Position.X m.Position.Y m.Position.Z
-                                    (float fdata.[o]) (float fdata.[o + 1]) (float fdata.[o + 2])
-                                    (float fdata.[o + 6] + 0.5)
-                            if t >= 0.0 then
-                                let point = Vec3.lerp m.PrevPosition m.Position t
-                                m.Alive <- false
-                                hit <- true
-                                impacts.Add { HitEnemy = false; Position = point }
-                            ai <- ai + 1
+                    let mutable struck = -1
+                    let sweep (a: Vec3) (b: Vec3) t0 t1 =
+                        let mutable nearest = 2.0
+                        for i in 0 .. world.Enemies.Length - 1 do
+                            let e = world.Enemies.[i]
+                            if e.Alive then
+                                let t = sweepSphere e.PrevPosition e.Position (e.Radius + m.Profile.FuseRadius) a b t0 t1
+                                if t >= 0.0 && t < nearest then
+                                    nearest <- t
+                                    struck <- i
+                        // Der Suchkopf folgt der Fackel, der Rumpf bleibt ein reales Hindernis.
+                        match m.Decoy with
+                        | Some pos ->
+                            let t = sweepSphere pos (Vec3.mulAdd pos m.DecoyVelocity dt) 3.0 a b t0 t1
+                            if t >= 0.0 && t < nearest then
+                                nearest <- t
+                                struck <- -1
+                        | None -> ()
+                        let rock = firstRock field a b
+                        if rock < nearest then
+                            nearest <- rock
+                            struck <- -1
+                        if nearest <= 1.0 then nearest else -1.0
+                    let start, velocity =
+                        match m.Decoy, aimed with
+                        | Some pos, _ -> Some pos, m.DecoyVelocity
+                        | _, Some e -> Some e.PrevPosition, e.Velocity
+                        | _ -> None, Vec3.zero
+                    let hit = advance m dt start velocity sweep
+                    if m.Alive then m.Decoy <- m.Decoy |> Option.map (fun pos -> Vec3.mulAdd pos velocity dt)
+                    if hit then
+                        if struck >= 0 then
+                            let enemy = world.Enemies.[struck]
+                            let shielded = enemy.Shield > 0.0
+                            Damage.hitShipAt world enemy m.Profile.Damage false m.Profile.Effect m.Velocity (m.Position - enemy.Position)
+                            if shielded && enemy.Shield <= 0.0 && enemy.Alive && world.Wingman.IsSome then
+                                world.Events.Add(EnemyShieldLost(struck, Team.Player))
+                        impacts.Add { HitEnemy = struck >= 0; Position = m.Position }
             impacts
 
 /// Eine feindliche Lenkrakete im Jägertraining. Nach dem Auswurf verfolgt
@@ -373,26 +527,20 @@ module Missiles =
 module Inbound =
     type State =
         { Body: HomingMissile
+          mutable Profile: MissileProfile
           mutable Victim: Team
           mutable Diverted: bool
           mutable Decoy: Vec3
           mutable DecoyVelocity: Vec3 }
 
     let create () : State =
-        { Body = Missiles.createBody (); Victim = Team.Player; Diverted = false
+        { Body = Missiles.createBody (); Profile = MissileProfiles.scout; Victim = Team.Player; Diverted = false
           Decoy = Vec3.zero; DecoyVelocity = Vec3.zero }
 
     let launch (s: State) (source: Ship) (victim: Ship) =
-        let m = s.Body
-        let delta = victim.Position - source.Position
-        let direction = Vec3.normalize delta
-        let origin = Vec3.mulAdd source.Position direction (min (source.Radius + 0.5) (Vec3.length delta * 0.5))
-        m.Alive <- true
-        m.Position <- origin
-        m.PrevPosition <- origin
-        m.Rotation <- Quat.lookRotation direction (Quat.up source.Rotation)
-        m.Velocity <- direction * Missiles.Speed
-        m.Life <- Missiles.Lifetime
+        let direction = Quat.forward source.Rotation
+        let origin = Vec3.mulAdd source.Position direction (source.Radius + 0.5)
+        Missiles.release s.Body s.Profile source origin direction -1
         s.Victim <- victim.Team
         s.Diverted <- false
         s.Decoy <- Vec3.zero
@@ -401,48 +549,71 @@ module Inbound =
     let divert (s: State) (victim: Ship) =
         if s.Body.Alive && not s.Diverted && victim.Alive && victim.Team = s.Victim then
             let side = if Vec3.dot (s.Body.Position - victim.Position) (Quat.right victim.Rotation) < 0.0 then -1.0 else 1.0
-            let eject = Quat.rotateVec3 victim.Rotation (Vec3(side * 0.8, 0.5, 0.35))
-            s.Decoy <- Vec3.mulAdd victim.Position eject victim.Radius
-            s.DecoyVelocity <- victim.Velocity * 0.35 + eject * 62.0
+            let pos, velocity = Missiles.flare victim side
+            s.Decoy <- pos
+            s.DecoyVelocity <- velocity
+            s.Body.DecoyUntil <- s.Body.Age + Missiles.DecoyBurn
             s.Diverted <- true
 
-    // Im Bezugssystem des Ziels schneiden sich auch zwei schnelle, querende
-    // Flugbahnen zwischen den Ticks. Am Lebensende nur die Restflugzeit prüfen.
-    let private approach (s: State) (start: Vec3) (finish: Vec3) (velocity: Vec3) radius dt =
+    // Auch hinter der Fackel bleibt der Rumpf ein Hindernis: 6 meldet diesen Treffer.
+    let private approach (world: World) (s: State) (start: Vec3) (finish: Vec3) (velocity: Vec3) radius (hull: Ship option) dt =
         let m = s.Body
-        let travel = min dt m.Life
-        let endpoint = if travel < dt then Vec3.lerp start finish (travel / dt) else finish
-        let delta = start - m.Position
-        let lead = Ballistics.interceptTime delta.X delta.Y delta.Z velocity.X velocity.Y velocity.Z Missiles.Speed
-        m.PrevPosition <- m.Position
-        Missiles.fly m (Vec3.mulAdd start velocity (max 0.0 (min m.Life lead))) travel
-        m.Life <- m.Life - travel
-        let a = m.PrevPosition - start
-        let b = m.Position - endpoint
-        let t = Collision.segmentSphere a.X a.Y a.Z b.X b.Y b.Z 0.0 0.0 0.0 radius
-        if t >= 0.0 then m.Position <- Vec3.lerp m.PrevPosition m.Position t
-        if s.Diverted then s.Decoy <- if t >= 0.0 then Vec3.lerp start endpoint t else endpoint
-        m.Alive <- t < 0.0 && m.Life > 0.0
-        t >= 0.0
+        let age = m.Age
+        let mutable blocked = false
+        let mutable struck = false
+        let sweep a b t0 t1 =
+            let target = Missiles.sweepSphere start finish radius a b t0 t1
+            let mutable nearest = if target >= 0.0 then target else 2.0
+            struck <- false
+            match hull with
+            | Some ship ->
+                let t = Missiles.sweepSphere ship.PrevPosition ship.Position (ship.Radius + m.Profile.FuseRadius) a b t0 t1
+                if t >= 0.0 && t < nearest then
+                    nearest <- t
+                    struck <- true
+            | None -> ()
+            let rock = Missiles.firstRock world.Asteroids a b
+            blocked <- rock <= 1.0 && rock < nearest
+            if blocked then rock elif nearest <= 1.0 then nearest else -1.0
+        let hit = Missiles.advance m dt (Some start) velocity sweep
+        if s.Diverted then s.Decoy <- Vec3.mulAdd start velocity (m.Age - age)
+        if blocked then 4 elif hit && struck then 6 elif hit then 1 elif m.Alive then 0 else 3
 
-    /// 0 unterwegs/inaktiv, 1 Schiff getroffen, 2 abgelenkt, 3 Ziel verloren/verfehlt.
+    /// 0 unterwegs/inaktiv, 1 Schiff getroffen, 2 abgelenkt, 3 Ziel verloren/verfehlt, 4 Asteroid,
+    /// 5 nach ausgebrannter Fackel wieder aufgeschaltet. Sieht der Kopf sein Ziel dann nicht, zerstört er sich.
     let update (world: World) (s: State) (dt: float) : int =
         let m = s.Body
         if not m.Alive || dt <= 0.0 then 0
-        elif s.Diverted then
-            let next = Vec3.mulAdd s.Decoy s.DecoyVelocity dt
-            approach s s.Decoy next s.DecoyVelocity 3.0 dt |> ignore
-            if m.Alive then 0 else 2
         else
-            let target = if s.Victim = Team.Player then Some world.Player else world.Wingman
-            match target with
-            | Some ship when ship.Alive && ship.Team = s.Victim ->
-                if approach s ship.PrevPosition ship.Position ship.Velocity (ship.Radius + 1.8) dt then
-                    if ship.Team = Team.Player then
-                        world.Events.Add(PlayerHitFrom(Vec3.normalize (ship.Velocity - m.Velocity)))
-                    Damage.ship world ship 28.0
+            let target =
+                (if s.Victim = Team.Player then Some world.Player else world.Wingman)
+                |> Option.filter (fun ship -> ship.Alive && ship.Team = s.Victim)
+            let strike (ship: Ship) =
+                if ship.Team = Team.Player then
+                    world.Events.Add(PlayerHitFrom(Vec3.normalize (ship.Velocity - m.Velocity)))
+                Damage.hitShipAt world ship m.Profile.Damage false m.Profile.Effect m.Velocity (m.Position - ship.Position)
+            let mutable reacquired = false
+            if s.Diverted && m.Age >= m.DecoyUntil - 1e-9 then
+                s.Diverted <- false
+                match target with
+                | Some ship when Missiles.sees world m ship -> reacquired <- true
+                | _ -> m.Alive <- false
+            if not m.Alive then 2
+            elif s.Diverted then
+                let next = Vec3.mulAdd s.Decoy s.DecoyVelocity dt
+                match approach world s s.Decoy next s.DecoyVelocity 3.0 target dt with
+                | 0 -> 0
+                | 4 -> 4
+                | 6 ->
+                    target |> Option.iter strike
                     1
-                elif m.Alive then 0 else 3
-            | _ ->
-                m.Alive <- false
-                3
+                | _ -> 2
+            else
+                match target with
+                | Some ship ->
+                    let result = approach world s ship.PrevPosition ship.Position ship.Velocity (ship.Radius + m.Profile.FuseRadius) None dt
+                    if result = 1 then strike ship
+                    if reacquired && result = 0 then 5 else result
+                | None ->
+                    m.Alive <- false
+                    3

@@ -6,9 +6,13 @@ open Fable.Core.JsInterop
 
 [<RequireQualifiedAccess>]
 module StartHangar =
-    let show trading launch =
+    /// `fromWake`: Der Flug beginnt nach dem Prolog an Dock zwei. Voss schenkt nichts: Das Schiff
+    /// entsteht aus Wracks und Ersatzteilen vom Platz hinter dem Dock und wird abgearbeitet.
+    let show trading fromWake launch =
         let get id = document.getElementById id
         let dialog = get "start-hangar"
+        (get "start-heading").textContent <- if fromWake then "Wrackplatz hinter Dock zwei" else "Startschiff wählen"
+        (get "start-place").textContent <- if fromWake then "Bergbau-Depot Kestrel · Kennung Kestrel-04" else "Bergbau-Depot Kestrel"
         let opener = document.activeElement :?> HTMLElement
         let options = get "start-hulls"
         let code = get "start-code" :?> HTMLInputElement
@@ -31,6 +35,9 @@ module StartHangar =
             let daa = index = ShipCatalog.Daa
             (get "start-clearance").hidden <- not daa
             (get "start-ownership").hidden <- daa
+            (get "start-ownership").textContent <-
+                if fromWake then "Geschenkt wird hier nichts: Du machst ein Wrack mit Ersatzteilen vom Platz wieder flott und arbeitest die Teile bei Voss ab. Die anderen Serienmodelle kannst du später an Ausrüstungshäfen kaufen."
+                else "Dein Startschiff ist kostenlos. Die anderen Serienmodelle kannst du später an Ausrüstungshäfen kaufen."
             checkCode ()
             let photo = get "start-portrait"
             photo.setAttribute ("src", "/assets/ships/" + hull.Art + ".webp")
@@ -42,6 +49,9 @@ module StartHangar =
             (get "start-hold").textContent <- sprintf "%d t" hull.Hold
             (get "start-cruise").textContent <- sprintf "%g m/s" hull.Cruise
             (get "start-laser").textContent <- ShipCatalog.laserPrefix index + sprintf "%g" hull.Laser
+            (get "start-hull").textContent <- string hull.BaseHull
+            (get "start-shield").textContent <- string hull.BaseShield
+            (get "start-rate").textContent <- sprintf "+%g/s" hull.ShieldRate
         options.innerHTML <- ""
         for index in [| 3; 0; 1; 2; ShipCatalog.Raupe; ShipCatalog.Daa |] do
             let hull = ShipCatalog.hulls.[index]

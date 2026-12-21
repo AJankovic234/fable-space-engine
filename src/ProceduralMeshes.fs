@@ -218,6 +218,12 @@ type MeshBuilder() =
 /// Befestigungspunkte und Abmessungen der Schiffe in lokalen Koordinaten
 /// (fuer Triebwerkslichter, Abgasflammen, Laser-Muendungen und Kollision).
 module ShipHardpoints =
+    // In Modellkoordinaten verkleinern. Die vorhandenen Montagepunkte und
+    // die individuelle Abstufung der Geschützgrößen jedes Rumpfs bleiben erhalten.
+    let lightGunScale = 0.74
+    let fleetTurretScale = 0.88
+    let wraithGunLeft = Vec3(-3.15,-0.34,0.12)
+    let wraithGunRight = Vec3(3.15,-0.34,0.12)
     let playerEngineLeft = Vec3(-0.62, 0.02, 2.0)
     let playerEngineRight = Vec3(0.62, 0.02, 2.0)
     // Externe Schienen des Kepler-Bombers, in seiner tatsächlichen Modellgröße.
@@ -248,6 +254,7 @@ module ShipHardpoints =
            Vec3(-4.45,3.13,5.20); Vec3(4.45,3.13,5.20) |]
     // Freier Mittelsockel für den zusätzlich gekauften Sentinel.
     let daaTurret = Vec3(0.0,1.93,2.52)
+    let daaDefense = [| Vec3(-2.02,1.34,-2.35); Vec3(2.02,1.34,-2.35) |]
 
     // Sozialraupe. Drei Dachlafetten und eine freie Fassung am vorletzten Modul.
     let raupeGunLeft = Vec3(-0.96,-1.06,-12.58)
@@ -263,6 +270,7 @@ module ShipHardpoints =
     let raupeSections = [| -5.92; -2.16; 1.60; 5.36; 9.12 |]
     let raupeTurrets = [| for i in [0;2;4] -> Vec3(0.0,3.18,raupeSections.[i]) |]
     let raupeTurret = Vec3(0.0,3.18,raupeSections.[3])
+    let raupeDefense = [| Vec3(-1.08,2.53,0.35); Vec3(1.08,2.53,0.35) |]
     /// Lokale Austrittsmitten des beweglichen Turret-Kopfes (vor Rueckstoss).
     let turretGunLeft = Vec3(-0.30, 0.20, -1.60)
     let turretGunRight = Vec3(0.30, 0.20, -1.60)
@@ -846,17 +854,22 @@ module ProceduralMeshes =
         let cream = MeshColor.rgb 0.46 0.44 0.375
         let box x y z hx hy hz color = b.Box(Vec3(x,y,z),Vec3(hx,hy,hz),color)
         match kind with
-        | CommodityId.TitaniumScrap ->
+        | CommodityId.TitaniumScrap | CommodityId.Steel ->
+            // Hüttenstahl liegt als dunkle, gerade gestapelte Platten im Korb.
+            let steel = kind = CommodityId.Steel
+            let plate = if steel then MeshColor.rgb 0.20 0.225 0.24 else alloy
             for tier in 0..2 do
                 let y = float tier * 0.103
-                let offset = if tier = 1 then -0.024 else 0.018
-                b.Loft([|hullSection offset -0.25 0.26 y (y+0.095);hullSection offset 0.25 0.24 y (y+0.095)|],true,true,alloy)
+                let offset = if steel then 0.0 elif tier = 1 then -0.024 else 0.018
+                b.Loft([|hullSection offset -0.25 0.26 y (y+0.095);hullSection offset 0.25 0.24 y (y+0.095)|],true,true,plate)
             for x in [-0.15;0.15] do box x 0.31 0.0 0.023 0.016 0.25 iron
-        | CommodityId.CryoOre | CommodityId.FuelCells | CommodityId.PlasmaCores ->
+        | CommodityId.CryoOre | CommodityId.FuelCells | CommodityId.PlasmaCores | CommodityId.Oxygen | CommodityId.Munitions ->
             let paint =
                 match kind with
                 | CommodityId.CryoOre -> MeshColor.rgb 0.10 0.34 0.43
                 | CommodityId.FuelCells -> MeshColor.rgb 0.53 0.285 0.045
+                | CommodityId.Oxygen -> MeshColor.rgb 0.50 0.56 0.58
+                | CommodityId.Munitions -> MeshColor.rgb 0.25 0.28 0.15
                 | _ -> MeshColor.rgb 0.38 0.20 0.38
             box 0.0 0.047 0.0 0.296 0.047 0.255 iron
             for x in [-0.148;0.148] do
@@ -866,7 +879,14 @@ module ProceduralMeshes =
                 b.Loft([|collar 0.43 0.076;collar 0.47 0.064|],true,true,alloy)
         | _ ->
             let med = kind = CommodityId.MedSupplies
-            let seal = if med then MeshColor.rgb 0.05 0.33 0.235 else MeshColor.rgb 0.14 0.19 0.38
+            let seal =
+                match kind with
+                | CommodityId.MedSupplies -> MeshColor.rgb 0.05 0.33 0.235
+                | CommodityId.Rations -> MeshColor.rgb 0.42 0.30 0.10
+                | CommodityId.ConsumerGoods -> MeshColor.rgb 0.42 0.12 0.10
+                | CommodityId.SpareParts -> MeshColor.rgb 0.24 0.25 0.25
+                | CommodityId.Electronics -> MeshColor.rgb 0.05 0.29 0.31
+                | _ -> MeshColor.rgb 0.14 0.19 0.38
             b.Loft([|hullSection 0.0 -0.255 0.272 0.0 0.33;hullSection 0.0 0.255 0.272 0.0 0.33|],true,true,cream)
             box 0.0 0.33 0.0 0.29 0.030 0.258 seal
             for x in [-0.18;0.18] do box x 0.17 0.0 0.025 0.169 0.262 seal
@@ -880,7 +900,7 @@ module ProceduralMeshes =
 
     /// Ikosphaere mit gemeinsamen Eckpunkten (noetig, damit die Verformung
     /// keine Risse zwischen Nachbardreiecken erzeugt).
-    let private icosphere (subdivisions: int) : Vec3[] * int[] =
+    let internal icosphere (subdivisions: int) : Vec3[] * int[] =
         let t = (1.0 + sqrt 5.0) / 2.0
 
         let raw =

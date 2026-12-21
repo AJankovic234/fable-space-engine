@@ -27,6 +27,7 @@ type MissileProfile =
       TurnRate: float
       Lifetime: float
       Damage: float
+      Effect: ShipBreakup.Cause
       FuseRadius: float
       Appearance: MissileAppearance }
 
@@ -37,25 +38,38 @@ module MissileProfiles =
           Range = 440.0; LockSeconds = 1.0; LockCos = 0.978; Cooldown = 0.45
           LaunchSpeed = 88.0; Inherit = 0.35; LaunchDelay = 0.065
           Acceleration = 470.0; Speed = 185.0; TurnRate = 3.8; Lifetime = 4.5
-          Damage = 38.0; FuseRadius = 1.8
+          Damage = 38.0; FuseRadius = 1.8; Effect = ShipBreakup.Cause.Warhead
           Appearance =
             { Scale = Vec3.one; Tint = Vec3(0.82,1.05,1.18); Exhaust = Vec3(0.12,0.68,1.0)
-              FlameLength = 2.45; TrailSeconds = 0.47; TrailWidth = 0.34 } }
+              FlameLength = 2.45; TrailSeconds = 0.56; TrailWidth = 0.34 } }
 
     let enhanced =
         { interceptor with
             Id = "interceptor-mk2"; Name = "Abfangrakete Mk II"; Damage = 52.0
+            Effect = ShipBreakup.Cause.Enhanced
             Appearance =
                 { interceptor.Appearance with
                     Scale = Vec3(1.1,1.1,1.08); Exhaust = Vec3(0.33,0.43,1.0)
                     FlameLength = 2.9; TrailWidth = 0.4 } }
 
+    let torpedo =
+        { interceptor with
+            Id = "heavy-torpedo"; Name = "Schwerer Torpedo"; Effect = ShipBreakup.Cause.Torpedo
+            Range = 520.0; LockSeconds = 2.0; Cooldown = 18.0; LaunchSpeed = 68.0
+            Speed = 145.0; Acceleration = 220.0; TurnRate = 1.05; Damage = 108.0
+            Lifetime = 6.0; FuseRadius = 2.2
+            Appearance =
+                { interceptor.Appearance with
+                    Scale = Vec3(1.7,1.7,1.55); Tint = Vec3(1.0,0.82,0.63)
+                    Exhaust = Vec3(1.55,0.51,0.10); FlameLength = 4.2; TrailWidth = 0.58 } }
+
     let scout =
         { interceptor with
             Id = "scout"; Name = "Späherrakete"; Damage = 28.0
+            Effect = ShipBreakup.Cause.Scout
             LockSeconds = 1.55; LockCos = 0.88; Cooldown = 16.0
             LaunchSpeed = 85.0
             Appearance =
                 { interceptor.Appearance with
                     Scale = Vec3(0.95,0.95,0.9); Tint = Vec3(1.35,0.72,0.48)
-                    Exhaust = Vec3(1.0,0.22,0.045); FlameLength = 2.2; TrailSeconds = 0.52 } }
+                    Exhaust = Vec3(1.0,0.22,0.045); FlameLength = 2.2; TrailSeconds = 0.60 } }

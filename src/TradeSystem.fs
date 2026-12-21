@@ -16,6 +16,13 @@ type CommodityId =
     | NavData = 3
     | FuelCells = 4
     | MedSupplies = 5
+    | Rations = 6
+    | ConsumerGoods = 7
+    | Steel = 8
+    | SpareParts = 9
+    | Oxygen = 10
+    | Electronics = 11
+    | Munitions = 12
 
 type CommodityDef =
     { Id: CommodityId
@@ -41,7 +48,11 @@ type StationMarket =
       StationKind: StationKind
       Entries: MarketEntry[] }
 
-type FreightContract = { Origin: int; Destination: int; Tonnes: int; Fee: int }
+/// Ware einer stehenden Linie in einem Linienauftrag (WIRTSCHAFT_2601AE.md, Linienfracht).
+type LineLoad = { Line: string; Good: CommodityId }
+
+/// Load fehlt bei gewöhnlicher, versiegelter Auftragsfracht und in älteren Spielständen.
+type FreightContract = { Origin: int; Destination: int; Tonnes: int; Fee: int; Load: LineLoad option }
 
 type CargoHold =
     { mutable Capacity: int
@@ -74,7 +85,17 @@ module TradeSystem =
            { Id = CommodityId.PlasmaCores; Name = "Plasmakerne"; ShortName = "PLS"; BasePrice = 64; UnitVolume = 2 }
            { Id = CommodityId.NavData; Name = "Nav-Daten"; ShortName = "NAV"; BasePrice = 52; UnitVolume = 1 }
            { Id = CommodityId.FuelCells; Name = "Treibstoffzellen"; ShortName = "TRB"; BasePrice = 34; UnitVolume = 1 }
-           { Id = CommodityId.MedSupplies; Name = "Med-Module"; ShortName = "MED"; BasePrice = 46; UnitVolume = 1 } |]
+           { Id = CommodityId.MedSupplies; Name = "Med-Module"; ShortName = "MED"; BasePrice = 46; UnitVolume = 1 }
+           { Id = CommodityId.Rations; Name = "Rationen"; ShortName = "RAT"; BasePrice = 20; UnitVolume = 1 }
+           { Id = CommodityId.ConsumerGoods; Name = "Konsumgüter"; ShortName = "KON"; BasePrice = 36; UnitVolume = 1 }
+           { Id = CommodityId.Steel; Name = "Hüttenstahl"; ShortName = "STA"; BasePrice = 44; UnitVolume = 2 }
+           { Id = CommodityId.SpareParts; Name = "Ersatzteile"; ShortName = "ERS"; BasePrice = 58; UnitVolume = 1 }
+           { Id = CommodityId.Oxygen; Name = "Sauerstoff"; ShortName = "OXY"; BasePrice = 24; UnitVolume = 1 }
+           { Id = CommodityId.Electronics; Name = "Elektronik"; ShortName = "ELE"; BasePrice = 80; UnitVolume = 1 }
+           { Id = CommodityId.Munitions; Name = "Munition"; ShortName = "MUN"; BasePrice = 56; UnitVolume = 1 } |]
+
+    /// So viele Waren kannten Spielstände vor den Lieferketten (WIRTSCHAFT_2601AE.md).
+    let legacyCommodityCount = 6
 
     let inline private idx (id: CommodityId) = int id
 
@@ -158,6 +179,46 @@ module TradeSystem =
         | FleetDock, CommodityId.MedSupplies -> 1.50
         | FleetDock, CommodityId.PlasmaCores -> 1.48
         | FleetDock, CommodityId.NavData -> 1.35
+        // Neue Waren aus WIRTSCHAFT_2601AE.md, Abschnitt 2. Die Werte je Art gelten für den
+        // ersten Hafen dieser Art; Raureif, Letzte Leine und Graue Wacht weichen in marketFactor ab.
+        | MiningDepot, CommodityId.Rations -> 1.25
+        | MiningDepot, CommodityId.ConsumerGoods -> 1.30
+        | MiningDepot, CommodityId.SpareParts -> 1.35
+        | MiningDepot, CommodityId.Oxygen -> 1.35
+        | MiningDepot, CommodityId.Electronics -> 1.10
+        | Refinery, CommodityId.Rations -> 1.30
+        | Refinery, CommodityId.ConsumerGoods -> 1.30
+        | Refinery, CommodityId.Steel -> 0.70
+        | Refinery, CommodityId.SpareParts -> 1.05
+        | Refinery, CommodityId.Oxygen -> 1.30
+        | Refinery, CommodityId.Electronics -> 1.05
+        | FrontierBazaar, CommodityId.Rations -> 0.80
+        | FrontierBazaar, CommodityId.ConsumerGoods -> 0.70
+        | FrontierBazaar, CommodityId.Steel -> 1.05
+        | FrontierBazaar, CommodityId.SpareParts -> 1.10
+        | FrontierBazaar, CommodityId.Oxygen -> 0.80
+        | FrontierBazaar, CommodityId.Electronics -> 1.15
+        | FrontierBazaar, CommodityId.Munitions -> 1.30
+        | OrbitalYard, CommodityId.Rations -> 1.25
+        | OrbitalYard, CommodityId.ConsumerGoods -> 1.25
+        | OrbitalYard, CommodityId.Steel -> 1.40
+        | OrbitalYard, CommodityId.SpareParts -> 0.72
+        | OrbitalYard, CommodityId.Oxygen -> 1.15
+        | OrbitalYard, CommodityId.Electronics -> 1.35
+        | OrbitalYard, CommodityId.Munitions -> 0.72
+        | ResearchRelay, CommodityId.Rations -> 1.10
+        | ResearchRelay, CommodityId.ConsumerGoods -> 1.05
+        | ResearchRelay, CommodityId.SpareParts -> 1.10
+        | ResearchRelay, CommodityId.Oxygen -> 1.10
+        | ResearchRelay, CommodityId.Electronics -> 0.70
+        | ResearchRelay, CommodityId.Munitions -> 1.05
+        | FleetDock, CommodityId.Rations -> 1.40
+        | FleetDock, CommodityId.ConsumerGoods -> 1.10
+        | FleetDock, CommodityId.Steel -> 1.15
+        | FleetDock, CommodityId.SpareParts -> 1.45
+        | FleetDock, CommodityId.Oxygen -> 1.10
+        | FleetDock, CommodityId.Electronics -> 1.45
+        | FleetDock, CommodityId.Munitions -> 1.50
         | _ -> 1.0
 
     let private marketFactor sectorId kind id =
@@ -169,13 +230,44 @@ module TradeSystem =
         | "wracksaum", CommodityId.MedSupplies -> 1.49
         | "schleierpass", CommodityId.NavData -> 0.52
         | "schleierpass", CommodityId.MedSupplies -> 1.72
+        | "kaltstrom", CommodityId.Rations -> 0.62
+        | "kaltstrom", CommodityId.ConsumerGoods -> 1.15
+        | "kaltstrom", CommodityId.SpareParts -> 1.15
+        | "kaltstrom", CommodityId.Oxygen -> 0.65
+        | "kaltstrom", CommodityId.Electronics -> 1.05
+        | "wracksaum", CommodityId.Rations -> 1.30
+        | "wracksaum", CommodityId.Steel -> 1.15
+        | "wracksaum", CommodityId.SpareParts -> 1.15
+        | "wracksaum", CommodityId.Electronics -> 1.15
+        | "wracksaum", CommodityId.Munitions -> 1.15
+        | "schleierpass", CommodityId.Rations -> 1.35
+        | "schleierpass", CommodityId.ConsumerGoods -> 1.40
+        | "schleierpass", CommodityId.SpareParts -> 1.05
+        | "schleierpass", CommodityId.Oxygen -> 1.40
+        | "schleierpass", CommodityId.Electronics -> 1.10
+        | "schleierpass", CommodityId.Munitions -> 1.15
+        | "nordermuend", CommodityId.CryoOre -> 0.66
+        | "nordermuend", CommodityId.TitaniumScrap -> 0.72
+        | "nordermuend", CommodityId.Steel -> 0.80
+        | "nordermuend", CommodityId.Electronics -> 1.52
+        | "nordermuend", CommodityId.NavData -> 1.44
+        | "nordermuend", CommodityId.PlasmaCores -> 1.50
+        | "nordermuend", CommodityId.ConsumerGoods -> 1.38
+        | "nordermuend", CommodityId.MedSupplies -> 1.48
+        | "nordermuend", CommodityId.Rations -> 1.35
+        | "nordermuend", CommodityId.Oxygen -> 1.25
+        | "nordermuend", CommodityId.FuelCells -> 1.32
+        | "nordermuend", CommodityId.SpareParts -> 1.36
+        | "nordermuend", CommodityId.Munitions -> 1.40
         | _ -> stationFactor kind id
 
     let private initialStock factor id =
         let maxStock =
             match id with
-            | CommodityId.PlasmaCores -> 14
-            | CommodityId.NavData -> 18
+            | CommodityId.PlasmaCores | CommodityId.Electronics -> 14
+            | CommodityId.NavData | CommodityId.SpareParts | CommodityId.Munitions -> 18
+            | CommodityId.Steel -> 20
+            | CommodityId.ConsumerGoods -> 24
             | _ -> 30
         let stock =
             if factor < 0.85 then int (float maxStock * 0.85)
@@ -185,8 +277,14 @@ module TradeSystem =
 
     let private computePrice (basePrice: int) baseFactor stock maxStock =
         let fill = if maxStock > 0 then float stock / float maxStock else 0.5
-        // Knappheit treibt den Preis leicht hoch, Ueberbestand drueckt ihn leicht.
-        let stockAdjust = 1.15 - 0.30 * fill
+        // Knappheit treibt den Preis leicht hoch, Ueberbestand drueckt ihn leicht. Unter 20 % Fuellung
+        // steigt er zusaetzlich (leer +0,60), ueber 90 % faellt er zusaetzlich (voll −0,25).
+        // Alle Ruhebestaende liegen dazwischen, ihre Kurse bleiben unveraendert (WIRTSCHAFT_2601AE.md).
+        let linear = 1.15 - 0.30 * fill
+        let stockAdjust =
+            if fill < 0.2 then linear + 0.60 * (0.2 - fill) / 0.2
+            elif fill > 0.9 then linear - 0.25 * (fill - 0.9) / 0.1
+            else linear
         let price = max 5 (int (System.Math.Round(float basePrice * baseFactor * stockAdjust)))
         let ratio = float price / float (max 1 basePrice)
         let trend =
@@ -225,9 +323,17 @@ module TradeSystem =
                 Price = price
                 Trend = trend }
 
+    /// Ruhebestand einer Ware: der Startbestand, zu dem die Wirtschaft zurückkehrt.
+    let restStock (market: StationMarket) (i: int) =
+        fst (initialStock (marketFactor market.SectorId market.StationKind commodities.[i].Id) commodities.[i].Id)
+
+    /// Setzt einen ganzen Bestand und leitet Kurs und Trend neu ab.
+    let setStock (market: StationMarket) (i: int) (stock: int) = refreshEntry market i stock
+
     /// Für validierte Spielstände: Referenzkurse aus den gespeicherten Beständen ableiten.
+    /// Ältere Stände kennen weniger Waren; die übrigen bleiben auf dem Startbestand.
     let restoreStocks (market: StationMarket) (stocks: int[]) =
-        for i in 0 .. market.Entries.Length-1 do refreshEntry market i stocks.[i]
+        for i in 0 .. min market.Entries.Length stocks.Length - 1 do refreshEntry market i stocks.[i]
 
     /// Fracht eines Konvois verändert dieselben Bestände und Kurse wie ein Marktgeschäft.
     let adjustStock (market: StationMarket) (id: CommodityId) delta =
@@ -396,44 +502,3 @@ module TradeSystem =
 
     let upgradeCargoFor terms cargo credits = upgradeHullCargo terms 16 cargo credits
     let upgradeCargo cargo credits = upgradeCargoFor TradeTerms.standard cargo credits
-
-    /// Bewegt alle Stationslager pro Sektorwechsel sanft Richtung Grundbestand,
-    /// damit profitable Handelsrouten nicht dauerhaft austrocknen.
-    let driftMarkets (markets: StationMarket[]) (heliosBlockaded: bool) =
-        for market in markets do
-            for i in 0 .. market.Entries.Length - 1 do
-                let blockedMed =
-                    heliosBlockaded && market.SectorId = "slag-refinery" && i = int CommodityId.MedSupplies
-                if not blockedMed then
-                    let commodity = commodities.[i].Id
-                    let target, _ = initialStock (marketFactor market.SectorId market.StationKind commodity) commodity
-                    let current = market.Entries.[i].Stock
-                    if current <> target then
-                        let gap = abs (target - current)
-                        let step = if gap >= 6 then 2 else 1
-                        let delta = if current < target then step else -step
-                        refreshEntry market i (current + delta)
-
-    /// Erzeugt ein spontanes Sektor-Marktereignis (Engpass oder Ueberschuss) und gibt Titel + Meldung zurueck.
-    let triggerMarketEvent (markets: StationMarket[]) (heliosBlockaded: bool) (sectorIndex: int) (goodIndex: int) (shortage: bool) =
-        if sectorIndex < 0 || sectorIndex >= markets.Length || goodIndex < 0 || goodIndex >= commodities.Length then
-            None
-        else
-            let market = markets.[sectorIndex]
-            let blockedMed =
-                heliosBlockaded && market.SectorId = "slag-refinery" && goodIndex = int CommodityId.MedSupplies
-            if blockedMed then None
-            else
-                let good = commodities.[goodIndex]
-                let entry = market.Entries.[goodIndex]
-                let delta = if shortage then -5 else 6
-                let nextStock = max 0 (min entry.MaxStock (entry.Stock + delta))
-                if nextStock = entry.Stock then None
-                else
-                    refreshEntry market goodIndex nextStock
-                    let port = (Universe.sectorByIndex sectorIndex).Outpost.Name
-                    let title = if shortage then "MARKT-ENGPASS" else "MARKT-ÜBERSCHUSS"
-                    let detail =
-                        if shortage then sprintf "%s meldet Knappheit bei %s — hohe Ankaufspreise!" port good.Name
-                        else sprintf "%s meldet Überschuss an %s — günstige Einkaufskurse!" port good.Name
-                    Some (title, detail)

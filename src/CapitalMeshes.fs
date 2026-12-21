@@ -116,7 +116,9 @@ module CapitalMeshes =
 
     /// Schwerer Drillingsturm auf Barbette. `facing` ±1 entlang X; `up` -1 hängt ihn unter den Rumpf.
     let private heavyTurret (b: MeshBuilder) (mount: Vec3) facing up =
-        let place (v: Vec3) = Vec3(mount.X + v.X * facing, mount.Y + v.Y * up, mount.Z + v.Z)
+        let place (v: Vec3) =
+            let p = v * ShipHardpoints.fleetTurretScale
+            Vec3(mount.X + p.X * facing, mount.Y + min v.Y p.Y * up, mount.Z + p.Z)
         let local (sections: Vec3[][]) = sections |> Array.map (Array.map place)
         b.Loft(local [| collar 12 0.0 -1.7 0.0 3.4; collar 12 0.0 0.0 0.0 3.1 |], true, true, plate)
         b.Loft(local [| rib -3.5 2.4 0.0 1.5; rib -2.7 3.2 0.0 2.4; rib 1.8 3.2 0.0 2.6; rib 3.4 2.3 0.3 1.7 |],
@@ -129,7 +131,8 @@ module CapitalMeshes =
 
     /// Doppelläufige Breitseitenbatterie, Läufe nach +Z (side = -1 spiegelt nach -Z).
     let private batteryInto (b: MeshBuilder) (origin: Vec3) side =
-        let p (v: Vec3) = Vec3(origin.X + v.X, origin.Y + v.Y, origin.Z + v.Z * side)
+        let scale = ShipHardpoints.fleetTurretScale
+        let p (v: Vec3) = Vec3(origin.X + v.X * scale, origin.Y + min v.Y (v.Y * scale), origin.Z + v.Z * side * scale)
         let along (sections: Vec3[][]) = sections |> Array.map (Array.map p)
         let section z w bottom top = ProceduralMeshes.hullSection 0.0 z w bottom top
         b.Loft(along [| collar 14 0.0 -2.3 0.0 5.3; collar 14 0.0 -1.0 0.0 5.5; collar 14 0.0 0.0 0.0 4.7 |],
@@ -142,7 +145,7 @@ module CapitalMeshes =
             b.Loft(along [| tube 2.0 1.15; tube 4.6 1.05; tube 12.2 0.86 |], false, false, seam)
             b.Loft(along [| tube 11.8 1.24; tube 13.6 1.24 |], true, true, hull)
             b.PolygonOutward((along [| tube 13.66 0.74 |]).[0], p (Vec3(x, 0.9, 12.0)), signal)
-        b.Box(p (Vec3(0.0, 2.45, 4.35)), Vec3(0.95, 0.42, 0.32), signal)
+        b.Box(p (Vec3(0.0, 2.45, 4.35)), Vec3(0.95, 0.42, 0.32) * scale, signal)
 
     let cruiser () : MeshData =
         let b = MeshBuilder()

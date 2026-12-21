@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   Sound_create as createSound,
   Sound_unlock as unlockSound,
@@ -17,11 +18,15 @@ import {
   Sound_setSceneMode as setSceneMode,
   Sound_setJumpSilence as setJumpSilence,
   Sound_setMusicCombat as setMusicCombat,
+  Sound_flyby as flyby,
+  Sound_laserPass as laserPass,
   Sound_setMusicAether as setMusicAether,
   Sound_updateEngine as updateEngine,
   Sound_laserAt as laserAt,
+  Sound_wingLaserAt as wingLaserAt,
   Sound_explosionAt as explosionAt,
   Sound_turretFireAt as turretFireAt,
+  Sound_chenDefense as chenDefense,
   Sound_collisionImpact as collisionImpact,
   Sound_mineralCrack as mineralCrack,
   Sound_capitalHit as capitalHit,
@@ -53,6 +58,9 @@ function createAudioHarness() {
       this.value = v;
       this.targets.push(v);
     }
+    setValueAtTime(v) { this.setTargetAtTime(v); }
+    linearRampToValueAtTime(v) { this.setTargetAtTime(v); }
+    exponentialRampToValueAtTime(v) { this.setTargetAtTime(v); }
   }
 
   class FakeNode {
@@ -103,7 +111,7 @@ function createAudioHarness() {
       this.startedAt = when;
       this.duration = duration;
     }
-    stop() {}
+    stop(when) { this.stoppedAt = when; }
   }
 
   class FakeAudioContext {
@@ -262,6 +270,148 @@ test('3D spatial panning and rear attenuation follow listener orientation', asyn
   boostEmpty(s);
   refit(s);
   torpedoImpact(s);
+});
+
+test('every weapon kit fires its own recording, heavy ones add the low layer', async () => {
+  const { sources, requests, gains } = createAudioHarness();
+  globalThis.fetch = (url) => {
+    requests.push(url);
+    const data = new ArrayBuffer(8);
+    data.url = url;
+    return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(data) });
+  };
+  AudioContext.prototype.decodeAudioData = (data) => Promise.resolve({ duration: 0.4, url: data.url });
+  const s = createSound();
+  unlockSound(s);
+  for (let i = 0; i < 4; i++) await new Promise(setImmediate);
+  setSceneMode(s, 1);
+  const fired = (isPlayer, kit) => {
+    const n = sources.length;
+    laserAt(s, isPlayer, new Vec3(0, 0, -60), false, 0, kit, isPlayer ? -1 : 1);
+    return sources.slice(n).map(source => source.buffer && source.buffer.url);
+  };
+  assert.deepEqual(fired(true, 0), ['/assets/sfx/laser_player.mp3'], 'the cannon keeps its shot');
+  const shots = { 2: 'weapon_focus', 4: 'weapon_repeater', 5: 'weapon_plasma', 6: 'weapon_scatter', 10: 'weapon_cryo', 11: 'weapon_rail' };
+  for (const [kit, name] of Object.entries(shots)) {
+    const firstGain = gains.length;
+    const played = fired(true, Number(kit));
+    assert.equal(played[0], `/assets/sfx/${name}.mp3`, `kit ${kit} is preloaded and plays its own shot`);
+    assert.equal(played.length, [5, 11].includes(Number(kit)) ? 2 : 1, `kit ${kit}`);
+    if (played.length > 1) assert.match(played[1], /laser_heavy_\d/);
+    if ([5,6,10,11].includes(Number(kit))) {
+      const [attack,body,tail] = gains[firstGain].gain.targets;
+      assert.ok(attack > body && body > tail && tail > 0 && tail < attack*0.01, name);
+    }
+    assert.ok(existsSync(new URL(`../public/assets/sfx/${name}.mp3`, import.meta.url)), name);
+  }
+  assert.deepEqual(fired(false, 11), ['/assets/sfx/laser_enemy.mp3'], 'enemies keep their bolt, whatever the player flies');
+});
+
+test('Chen-Chen cycles short dry shots even in overdrive and spatializes point defense', async () => {
+  const { sources, gains, panners, filters } = createAudioHarness();
+  globalThis.fetch = async url => ({ ok: true, arrayBuffer: async () => ({ url }) });
+  AudioContext.prototype.decodeAudioData = async data => ({ url: data.url });
+  const s = createSound();
+  unlockSound(s);
+  await new Promise(setImmediate);
+  setListener(s, new Vec3(0, 0, 0), identity);
+  const near = new Vec3(30, 0, -30);
+  const start = sources.length;
+  const gainStart = gains.length;
+  for (const overdrive of [false, false, true]) laserAt(s, true, near, overdrive, 3, 12, -1);
+  const shots = sources.slice(start);
+  assert.equal(gains.length - gainStart, 3, 'no echo send');
+  assert.deepEqual(shots.map(x => x.buffer.url), [0, 1, 2].map(i => `/assets/sfx/weapon_chen_${i}.wav`));
+  assert.ok(shots[2].playbackRate.value > shots[0].playbackRate.value);
+  for (const { buffer } of shots) {
+    const wav = readFileSync(new URL('../public' + buffer.url, import.meta.url));
+    const duration = wav.readUInt32LE(40) / wav.readUInt32LE(28);
+    assert.ok(duration > 0.035 && duration < 0.075, 'closure fits between rounds');
+  }
+  chenDefense(s, near);
+  const closeGain = gains.at(-1).gain.value;
+  const closeCutoff = filters.at(-1).frequency.value;
+  assert.equal(sources.at(-1).buffer.url, shots[0].buffer.url);
+  assert.ok(panners.at(-1).pan.value > 0.6 && closeGain < gains[gainStart].gain.value);
+  chenDefense(s, new Vec3(-200, 0, 160));
+  assert.ok(panners.at(-1).pan.value < -0.6 && gains.at(-1).gain.value < closeGain);
+  assert.ok(filters.at(-1).frequency.value < closeCutoff);
+  chenDefense(s, new Vec3(500, 0, 0));
+  toggleMute(s);
+  chenDefense(s, near);
+  assert.equal(sources.length - start, 5);
+});
+
+test('marauder guns have three spatial signatures and the wingman never copies the player kit', async () => {
+  const {sources,panners} = createAudioHarness();
+  globalThis.fetch = async url => ({ok:true, arrayBuffer: async () => ({url})});
+  AudioContext.prototype.decodeAudioData = async data => ({duration:0.4,url:data.url});
+  const s=createSound();
+  unlockSound(s);
+  await new Promise(setImmediate);
+  setListener(s,new Vec3(0,0,0),identity);
+  const pos=new Vec3(80,0,-100);
+  let prevRate=2;
+  for (const [role,layer,delay] of [[6,'weapon_repeater.mp3',0],[7,'weapon_scatter.mp3',0.016],[8,'laser_heavy_2.ogg',0.004]]) {
+    const n=sources.length;
+    laserAt(s,false,pos,true,3,11,role);
+    const shots=sources.slice(n);
+    assert.deepEqual(shots.map(x=>x.buffer.url),['/assets/sfx/laser_enemy.mp3','/assets/sfx/'+layer]);
+    assert.ok(shots[0].playbackRate.value<prevRate);
+    prevRate=shots[0].playbackRate.value;
+    assert.ok(Math.abs(shots[1].startedAt-shots[0].startedAt-delay)<1e-5);
+    assert.ok(panners.slice(-2).every(p=>p.pan.value>0.5));
+  }
+  wingLaserAt(s,new Vec3(-80,0,-100));
+  assert.equal(sources.at(-1).buffer.url,'/assets/sfx/laser_player.mp3');
+  assert.ok(panners.at(-1).pan.value < -0.5);
+  const n=sources.length;
+  laserAt(s,false,new Vec3(0,0,-530),false,0,0,8);
+  wingLaserAt(s,new Vec3(0,0,-530));
+  assert.equal(sources.length,n);
+});
+
+test('a laser passing the canopy is short, directional and silent when paused or muted', async () => {
+  const {sources,panners,filters} = createAudioHarness();
+  const s = createSound();
+  unlockSound(s);
+  await new Promise(setImmediate);
+  setSceneMode(s,1);
+  for (const side of [-1,1]) {
+    laserPass(s,side);
+    const sound = sources.at(-1);
+    assert.ok(panners.at(-1).pan.value * side > 0.8);
+    assert.equal(filters.at(-1).type,'bandpass');
+    assert.ok(sound.playbackRate.targets[0] > sound.playbackRate.value);
+    assert.ok(Math.abs(sound.stoppedAt - sound.startedAt - 0.16) < 1e-6);
+  }
+  const last = sources.at(-1);
+  setSceneMode(s,2);
+  laserPass(s,1);
+  setSceneMode(s,1);
+  toggleMute(s);
+  laserPass(s,1);
+  assert.equal(sources.at(-1),last);
+});
+
+test('training flyby sweeps across the SFX bus, drops in pitch, stops and respects pause and mute', async () => {
+  const { sources, panners } = createAudioHarness();
+  const s = createSound();
+  unlockSound(s);
+  await new Promise(setImmediate);
+  setSceneMode(s,1);
+  const play = () => flyby(s,0.2,0.9,180,0.7);
+  play();
+  const pass = sources.at(-1), pan = panners.at(-1).pan.targets;
+  assert.ok(pass.playbackRate.targets[0] > 1 && pass.playbackRate.value < 1);
+  assert.ok(pan[0] < 0 && pan.at(-1) > 0);
+  assert.ok(Math.abs(pass.stoppedAt - pass.startedAt - 0.74) < 1e-6);
+  setSceneMode(s,2);
+  play();
+  setSceneMode(s,1);
+  toggleMute(s);
+  play();
+  assert.equal(sources.at(-1),pass);
 });
 
 test('ship hull profiles adjust engine pitch and filter curves', async () => {

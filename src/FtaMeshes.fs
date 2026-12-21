@@ -103,6 +103,7 @@ module FtaMeshes =
     let private tube b x y z r length = barrel b (v x y z) r length 0.
 
     let private turret (b: MeshBuilder) x y z k pitch =
+        let k = k * ShipHardpoints.fleetTurretScale
         let level h w = vertical x (y+h*k) z (w*k)
         b.Loft([|level -0.7 3.8;level 0.78 4.;level 1.1 3.3|],true,true,black)
         let cap dz w hi = rib x (z+dz*k) (w*k) (y+0.86*k) (y+hi*k)

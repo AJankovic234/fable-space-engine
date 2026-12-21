@@ -52,6 +52,7 @@ module WreckFields =
             | "aether-relay" -> [| site "baender-horchpod" "Wrack der »Ohr Vier«" PatrolWreck (v 120 -30 -500) 0.55 -0.47 2 1 |]
             | "morgenlicht-bastion" -> [| site "finsternis-stoerer" "Wrack der »Alte Schuld«" PatrolWreck (v -190 -60 -520) -0.70 0.29 3 2 |]
             | "kaltstrom" -> [| site "kaltstrom-zellen" "Wrack der »Erster Winter«" FreighterWreck (v -220 40 -470) 0.25 0.36 6 0 |]
+            | "nordermuend" -> [| site "nordermuend-kormoran" "Wrack der »Kormoran«" FreighterWreck NordermuendLayout.kormoran 0.38 -0.22 8 2 |]
             | _ -> Array.empty)
 
     let forSector index = fields.[index]
@@ -263,11 +264,15 @@ module WreckVoices =
               "schleierpass-wache", call "Wachschiff »Graue Sieben«" "Wachführer Leo Aders" "Wir sind genau auf der vermessenen Spur, Baken stehen. Warte mal, da kommt was ohne Kennung aus dem Nebel, die schießen auf uns!"
               "friedhof-leichter", call "Erzleichter »Schichtende«" "Schiffsführer Karl Wittek" "Schichtende an Kestrel. Der Kreuzer vor uns ist mitten durchgebrochen, wir stecken in seinen Trümmern fest. Zählt uns bei der Ausfahrt nicht mit, wir kommen nach."
               "friedhof-geleit", call "Geleitboot »Letzter Gruß«" "Bootsmann Rike Sand" "Letzter Gruß an alle hinter uns: nicht in die Lücke einfliegen, da treibt das Heck quer. Ich halte das Warnlicht an, solange die Batterie reicht."
-              "schleierpass-depot", call "Versorger »Tante Mila«" "Proviantmeister Ole Rask" "Vierzig Zellen für Raureif sind noch an Bord, aber der Antrieb nimmt kein Gas mehr an. Sagt denen Bescheid, es wird später." ]
+              "schleierpass-depot", call "Versorger »Tante Mila«" "Proviantmeister Ole Rask" "Vierzig Zellen für Raureif sind noch an Bord, aber der Antrieb nimmt kein Gas mehr an. Sagt denen Bescheid, es wird später."
+              "nordermuend-kormoran", call "Frachter »Kormoran«" "Kapitän M. Holst" "Kormoran an Kronwerk. Ruder fest zwischen den Dalben im Schlickfeld. Ladung ist vollständig versiegelt. Wir halten das Licht an, bis der Lotse übernimmt." ]
 
     // Später hinzugekommene Wracks stehen hinten, damit die Bits älterer Spielstände ihren Platz behalten.
     let private order =
-        let late, early = WreckFields.stocks |> Array.map (fun stock -> stock.Id) |> Array.partition (fun id -> id.StartsWith "friedhof-")
+        let late, early =
+            WreckFields.stocks
+            |> Array.map (fun stock -> stock.Id)
+            |> Array.partition (fun id -> id.StartsWith "friedhof-" || id = "nordermuend-kormoran")
         Array.append early late
     let private slot id = Array.findIndex ((=) id) order
 

@@ -6,7 +6,7 @@ import { StoryRadio_act as act, StoryRadio_atPort as first, StoryRadio_calls as 
          RadioChatter_pick as pickChatter, RadioChatter_exchanges as chatterExchanges, RadioContext } from '../build/StoryRadio.js';
 import { Universe_sectors as sectors } from '../build/Universe.js';
 
-const ports = sectors.map(s => s.Outpost.Id);
+const ports = sectors.map(s => s.Outpost.Id).filter(id => id !== 'station-nordermuend');
 const veteran = () => Object.assign(pilot(), { Visited: 0x1ff, Relics: 0x1ff });
 
 test('every station answers, and each call owns one save bit', () => {

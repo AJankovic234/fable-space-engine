@@ -4,7 +4,7 @@ namespace SpaceEngine
 [<RequireQualifiedAccess>]
 module WraithShield =
     let private normal = 30.0
-    let private capacity = 4.0 * normal
+    let capacity = 4.0 * normal
 
     let create () : float[] = Array.create 4 normal
 

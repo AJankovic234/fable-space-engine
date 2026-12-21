@@ -312,7 +312,23 @@ def _render_one(idx: int, total: int, clip: tuple[str, str, str, str], api_key: 
     return stem, dur, f"[{idx:02d}/{total:02d}] OK   {out_path.name:32s} [{voice:8s}] {dur:4.2f}s"
 
 
+def _load_dotenv() -> None:
+    env_path = ROOT / ".env"
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        k = k.strip()
+        v = v.strip().strip('"').strip("'")
+        if k and v:
+            os.environ.setdefault(k, v)
+
+
 def main() -> None:
+    _load_dotenv()
     ap = argparse.ArgumentParser(description="Generate natural German voiceovers via Gemini 3.8 Flash TTS.")
     ap.add_argument("--key", default=os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "",
                     help="Gemini API key (defaults to GEMINI_API_KEY env var).")

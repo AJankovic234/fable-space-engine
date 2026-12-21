@@ -4,7 +4,7 @@ namespace SpaceEngine
 /// sufficient to reconstruct the ships, the boarding collar and the transponder.
 [<RequireQualifiedAccess>]
 module Seizure =
-    type Site = { Entry: Vec3; Bend: Vec3; Exit: Vec3; Offset: float; Name: string }
+    type Site = { Entry: Vec3; Bend: Vec3; Exit: Vec3; Offset: float; Name: string; Period: float }
     type Role = Liner | Frigate | Corvette
     type Phase = Arriving | Intercept | Boarding | Reflagged | Leaving
     type Actor = { Position: Vec3; Rotation: Quat; Thrust: float }
@@ -14,17 +14,18 @@ module Seizure =
     let roles = [| Liner; Frigate; Corvette |]
 
     let sites = Universe.sectors |> Array.map (fun sector ->
-        let crossing entry exit layBy offset name =
+        let crossing entry exit layBy offset name span =
             let gate target = (sector.Gates |> Array.find (fun g -> g.TargetSectorId = target)).Position
             let a,b = gate entry,gate exit
             let stop = sector.Outpost.Position + layBy
-            Some { Entry=a; Exit=b; Bend=stop*2.0 - (a+b)*0.5; Offset=offset; Name=name }
+            Some { Entry=a; Exit=b; Bend=stop*2.0 - (a+b)*0.5; Offset=offset; Name=name; Period=span }
         match sector.Id with
-        | "slag-refinery" -> crossing "outer-belt" "kaltstrom" (Vec3(138.,142.,224.)) 14.0 "Schichtfähre Ofenhausen"
-        | "kepler-yard" -> crossing "slag-refinery" "morgenlicht-bastion" (Vec3(355.,190.,224.)) 71.0 "Schichtfähre »Rheinorange«"
+        | "slag-refinery" -> crossing "outer-belt" "kaltstrom" (Vec3(138.,142.,224.)) 14.0 "Schichtfähre Ofenhausen" period
+        // Option-B-Tore in Docksburg verlängern den Korridor (~4,0 km / ~3,5 km) -> ruhigeres Fährtempo.
+        | "kepler-yard" -> crossing "slag-refinery" "morgenlicht-bastion" (Vec3(355.,190.,224.)) 71.0 "Schichtfähre »Rheinorange«" 240.0
         | _ -> None)
 
-    let clock site worldTime = (worldTime + site.Offset) % period
+    let clock site worldTime = ((worldTime + site.Offset) % site.Period) * (period / site.Period)
 
     let phase t =
         if t < 12.0 then Arriving

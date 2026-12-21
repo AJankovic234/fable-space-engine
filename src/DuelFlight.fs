@@ -7,6 +7,13 @@ module DuelFlight =
     let Optimum = 0.33
 
     [<Literal>]
+    let WraithHull = -1
+
+    /// Die Wraith übernimmt die Grundausrüstung des Sperbers. Ihre Kennung
+    /// gehört nur den Simulatoren und ist kein Index im Schiffskatalog.
+    let catalogHull hull = if hull = WraithHull then 2 else hull
+
+    [<Literal>]
     let WraithCruise = 120.0
     [<Literal>]
     let WraithBoost = 245.0
@@ -24,26 +31,27 @@ module DuelFlight =
         | 2 -> 4.0
         | _ -> 6.0
 
-    let configure (ship: Ship) (hull: int) =
-        // Die Wraith fliegt im Vergleichsprofil wie der serienmäßige Sperber.
+    let configureLoadout (ship: Ship) hull kit pilot =
         let fleet = ShipCatalog.create ()
-        fleet.Active <- if hull = -1 then 2 else hull
-        Mission.applyLoadout ship [| 0; 0; 0 |] (PilotSkills.create ()) fleet
-        ship.MaxHull <- ShipCatalog.hullStrength 0
-        ship.MaxShield <- ShipCatalog.shieldCapacity 0
-        if hull = -1 then
+        fleet.Active <- catalogHull hull
+        fleet.Kit <- kit
+        Mission.applyLoadout ship [| 0; 0; 0 |] pilot fleet
+        if hull = WraithHull then
             ship.CruiseSpeed <- WraithCruise
             ship.BoostSpeed <- WraithBoost - WraithCruise
             ship.MaxHull <- 140.0
-            ship.MaxShield <- 120.0
+            ship.MaxShield <- WraithShield.capacity
+            ship.ShieldRate <- Combat.ShieldRegenRate
             // Waffenpylone und Außenmaße von StealthWingMeshes.wraith, inkl. Leitwerken.
-            ship.GunLeft <- Vec3(-3.15, -0.34, 0.12)
-            ship.GunRight <- Vec3(3.15, -0.34, 0.12)
+            ship.GunLeft <- ShipHardpoints.wraithGunLeft
+            ship.GunRight <- ShipHardpoints.wraithGunRight
             ship.ObbCenter <- Vec3(0.0, 0.91, 0.0)
             ship.ObbHalf <- Vec3(6.90, 1.84, 8.0)
             ship.Radius <- Vec3.length (ship.ObbCenter + ship.ObbHalf)
         ship.Hull <- ship.MaxHull
         ship.Shield <- ship.MaxShield
+
+    let configure ship hull = configureLoadout ship hull 0 (PilotSkills.create ())
 
     // Weicher Übergang von der engen Kurve zum schnellen Anflug. Bei vollem
     // Nachbrenner entfällt der zusätzliche Drehschub auch im optimalen Bereich.
@@ -90,5 +98,7 @@ module DuelFlight =
                 if hull = -1 then wraithSpeed c.Throttle ship.Boost
                 else c.Throttle * ship.CruiseSpeed + ship.BoostSpeed * ship.Boost
             let struct (x, y) = if experimental && not c.Brake then struct (strafeX, strafeY) else struct (0.0, 0.0)
-            ship.Velocity <- maneuver hull ship.Rotation ship.Velocity speed (ship.CruiseSpeed + ship.BoostSpeed) drag coast x y dt
+            let thrust = FlightSystems.thrust ship.Systems
+            let jets = FlightSystems.turn ship.Systems
+            ship.Velocity <- maneuver hull ship.Rotation ship.Velocity (speed * thrust) ((ship.CruiseSpeed + ship.BoostSpeed) * thrust) drag coast (x*jets) (y*jets) dt
             ship.Position <- Vec3.mulAdd ship.Position ship.Velocity dt

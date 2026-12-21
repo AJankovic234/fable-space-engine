@@ -104,7 +104,7 @@ test('enemy fire clips the wide frigate bow but misses just beyond its wing', ()
   assert.deepEqual(ship.ObbHalf, new Vec3(6.26, 2.90, 12.76));
   for (const x of [6.1, 6.6]) bolt(w.Lasers, x, 2.7, -17, 0, 0, 200, 0, 0, 0, 1, 12, 1);
   step(w, dt);
-  assert.equal(ship.Shield, 88);
+  assert.equal(ship.Shield, ship.MaxShield - 12);
   assert.equal(w.Lasers.Count, 1);
   close(w.Lasers.Data[0], 6.6);
 });

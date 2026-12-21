@@ -10,7 +10,7 @@ const offset = (site,x=0,y=0,z=0) => new Vec3(site.Position.X+x,site.Position.Y+
 const distance = (a,b) => Math.hypot(a.X-b.X,a.Y-b.Y,a.Z-b.Z);
 
 test('each sector has two distinct reachable POIs clear of the existing expedition and gates', () => {
-  assert.deepEqual(sites.map(s=>s.Id),Array.from({length:18},(_,i)=>i));
+  assert.deepEqual(sites.map(s=>s.Id),Array.from({length:20},(_,i)=>i));
   assert.equal(new Set(sites.map(s=>s.Name)).size,sites.length);
   for (const [i,sector] of sectors.entries()) {
     const [near,far] = bySector[i];

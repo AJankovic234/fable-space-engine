@@ -36,6 +36,7 @@ module NoxFleetMeshes =
 
     /// Kompaktes Nahbereichs-Verteidigungsgeschütz (CIWS) mit glatter Kuppel & Doppel-Mikroläufen.
     let private pointDefense (smooth: SmoothTracker) (b: MeshBuilder) x y z k =
+        let k = k * ShipHardpoints.fleetTurretScale
         let mk h r = Array.init 10 (fun i -> let t = 2.0 * Math.PI * float i / 10.0 in v (x + cos t * r * k) (y + h * k) (z + sin t * r * k))
         smooth.Add(b, fun () ->
             b.Loft([| mk 0.0 1.45; mk 0.35 1.32 |], true, false, gunmetal)
@@ -193,6 +194,7 @@ module NoxFleetMeshes =
 
     /// Schwerer Zwillingsturm mit 12-eckiger Barbette, Nietring, Messing-Rücklauf & Entfernungsmesser.
     let private noxTurret (smooth: SmoothTracker) (b: MeshBuilder) x y z k =
+        let k = k * ShipHardpoints.fleetTurretScale
         let p dx h dz = v (x + dx * k) (y + h * k) (z + dz * k)
         let level h r = Array.init 12 (fun i -> let t = 2.0 * Math.PI * float i / 12.0 in p (cos t * r) h (sin t * r))
         smooth.Add(b, fun () ->

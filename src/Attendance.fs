@@ -11,7 +11,7 @@ module Attendance =
 
     let sectors =
         Universe.sectors |> Array.indexed |> Array.choose (fun (i,s) ->
-            if s.Id = "schleierpass" then None else Some i)
+            if s.Id = "schleierpass" || s.Id = "nordermuend" then None else Some i)
     let duration = 104.0
     let create seed = { Seed=seed; Heard=0 }
 

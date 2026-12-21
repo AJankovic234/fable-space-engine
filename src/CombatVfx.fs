@@ -49,7 +49,13 @@ module CombatVfx =
           Thickness: float
           Length: float
           Halo: float
-          Muzzle: float }
+          Muzzle: float
+          /// Dauer des Muendungsblitzes in Sekunden.
+          Flash: float }
+
+    /// Dauer des Muendungsblitzes in Sekunden.
+    [<Literal>]
+    let MuzzleTime = 0.055
 
     [<Literal>]
     let StylePlayer = 0
@@ -66,7 +72,7 @@ module CombatVfx =
     [<Literal>]
     let StyleBattery = 4
 
-    /// StyleEnemy + Rolle (0 Drohne .. 5 Sperrjaeger).
+    /// StyleEnemy + Rolle (0 Drohne .. 8 Klammer).
     [<Literal>]
     let StyleEnemy = 5
 
@@ -84,7 +90,8 @@ module CombatVfx =
           Thickness = thickness
           Length = length
           Halo = halo
-          Muzzle = muzzle }
+          Muzzle = muzzle
+          Flash = MuzzleTime }
 
     /// Weißer Kern mit karminroter Korona. Die tatsächliche Länge kommt aus der Sichtlinie.
     let beamStyle = style 1.85 0.055 0.23 0.54 1.0 2.3 3.8
@@ -102,7 +109,18 @@ module CombatVfx =
            style 1.95 0.14 0.08 0.80 15.0 2.2 2.8 // Kanonenboot
            style 1.90 0.16 0.85 1.20 11.0 3.0 3.6 // Bomber
            style 2.00 0.95 0.22 1.00 20.0 2.8 3.6 // Kommandoschiff
-           style 2.10 1.35 0.24 0.78 12.0 2.4 3.3 |] // Sperrjaeger
+           style 2.10 1.35 0.24 0.78 12.0 2.4 3.3 // Sperrjaeger
+           { style 2.00 0.98 0.42 0.39 10.0 1.4 1.7 with Flash = 0.038 } // Splitter
+           { style 1.72 1.27 0.60 0.64 13.0 1.8 2.3 with Flash = 0.065 } // Maultier
+           { style 1.86 0.52 0.61 1.00 16.0 2.6 3.0 with Flash = 0.095 } |] // Klammer
+
+    /// Kurzer heller Kern und weicher Ausklang. Die Feuerpause hängt auch von der
+    /// Reaktorleistung ab und ist daher keine Uhr für den tatsächlichen Abschuss.
+    let muzzleLight (style: BoltStyle) elapsed =
+        if elapsed >= style.Flash then 0.0
+        else
+            let k = 1.0 - max 0.0 elapsed / style.Flash
+            k * (0.4 + 0.6 * k)
 
     /// Stil eines Bolts. `role` ist die Rolle des feuernden Gegners oder -1.
     let boltStyleId (owner: int) (playerTeam: bool) (overdrive: bool) (focus: bool) (role: int) : int =
@@ -114,10 +132,6 @@ module CombatVfx =
             else StylePlayer
         else
             StyleEnemy + Math.Max(0, Math.Min(boltStyles.Length - StyleEnemy - 1, role))
-
-    /// Dauer des Muendungsblitzes in Sekunden.
-    [<Literal>]
-    let MuzzleTime = 0.055
 
     // ---------------------------------------------------------------------------------
     //  Bildsprache: Form und Verhalten eines Bolts ueber die Farbe hinaus
@@ -178,6 +192,103 @@ module CombatVfx =
         if wingman then LookFlicker
         elif enemy && not pirates then LookPackets
         else LookSolid
+
+    // ---------------------------------------------------------------------------------
+    //  Bordwaffen des Spielers
+    // ---------------------------------------------------------------------------------
+
+    /// Impulsfokus: duenne Nadel mit pulsierendem, hellem Kopf.
+    [<Literal>]
+    let LookPulse = 4
+
+    /// Repetierer: kurzer greller Kopf, dahinter eine schwache Leuchtspur.
+    [<Literal>]
+    let LookTracer = 5
+
+    /// Plasmakanone: wabernde Kugel mit nachgluehendem Klumpen.
+    [<Literal>]
+    let LookOrb = 6
+
+    /// Streulaser: Schrotklumpen aus einem Hauptkorn und zwei Begleitern.
+    [<Literal>]
+    let LookPellets = 7
+
+    /// Kryo-Disruptor: weisser Kern, um den drei Frostfaeden kreisen.
+    [<Literal>]
+    let LookFrost = 8
+
+    /// Phasen-Railgun: lange, duenne Nadel in einem breiten, schwachen Ionenkanal.
+    [<Literal>]
+    let LookNeedle = 9
+
+    /// Schwere Schlepperkanone mit zwei abreißenden Glutstücken.
+    [<Literal>]
+    let LookSlug = 10
+
+    // Eigene Geometrie im opaken Durchgang. Die übrigen Einträge sind
+    // Energiewaffen und teilen sich die additive Spindel.
+    [<Literal>]
+    let LookDiamond = 11
+
+    [<Literal>]
+    let ChenEffect = 20
+
+    let chenStyle = { style 1.65 0.88 0.34 0.26 0.92 0.42 1.48 with Flash = 0.034 }
+
+    /// Gemessen von der Spitze bis zum letzten Teilchen. Auch bei langsamen
+    /// Bildraten soll sich die Spur erst auf dem schon geflogenen Weg aufbauen.
+    let trailLength look fullLength travel =
+        let span = if look = LookOrb then 1.55 elif look = LookPellets then 1.5 else 1.0
+        min fullLength (max 0.0 travel / span)
+
+    /// Wirkungen der Zusatzwaffen in ShipBreakup.Cause: Focus 4 bis Rail 9.
+    [<Literal>]
+    let FirstWeapon = 4
+
+    [<Literal>]
+    let LastWeapon = 9
+
+    /// Zusatzwaffen in der Reihenfolge ihrer Wirkung: Impulsfokus, Repetierer,
+    /// Plasmakanone, Streulaser, Kryo-Disruptor, Phasen-Railgun. Alle bleiben kuehl wie
+    /// die Bordkanone und unterscheiden sich in Farbe, Form, Laenge und Muendungsblitz.
+    let weaponStyles: BoltStyle[] =
+        [| { style 0.95 0.45 1.95 0.50 22.0 2.6 3.4 with Flash = 0.06 }
+           { style 0.95 1.85 0.30 0.36 22.0 1.3 1.5 with Flash = 0.03 }
+           { style 0.30 1.25 2.10 1.40 5.5 7.0 6.0 with Flash = 0.10 }
+           { style 0.15 1.85 1.55 0.60 5.0 1.6 4.2 with Flash = 0.07 }
+           { style 0.70 1.55 2.05 0.70 15.0 2.4 3.4 with Flash = 0.08 }
+           { style 0.40 0.55 2.20 0.24 60.0 3.0 7.5 with Flash = 0.12 } |]
+
+    let weaponLooks = [| LookPulse; LookTracer; LookOrb; LookPellets; LookFrost; LookNeedle |]
+
+    /// Index in weaponStyles fuer eine Wirkung, sonst -1 (Bordkanone, Overdrive, Gegner).
+    let weapon (effect: int) : int =
+        if effect >= FirstWeapon && effect <= LastWeapon then effect - FirstWeapon else -1
+
+    /// Nur die eigenen Schuesse des Spielers zeigen seine Waffe. Gegner bleiben warm.
+    let private ownWeapon (owner: int) (playerTeam: bool) (effect: int) : int =
+        if owner = OwnerPlayer && playerTeam then weapon effect else -1
+
+    /// Stil eines Bolts mit seiner Wirkung (LaserPool.ShotEffect).
+    let styleOf (owner: int) (playerTeam: bool) (overdrive: bool) (focus: bool) (role: int) (effect: int) : BoltStyle =
+        let w = ownWeapon owner playerTeam effect
+        if effect = ChenEffect then chenStyle
+        elif w >= 0 then weaponStyles.[w] else boltStyles.[boltStyleId owner playerTeam overdrive focus role]
+
+    /// Bildsprache eines Bolts mit seiner Wirkung.
+    let lookOf (owner: int) (wingman: bool) (enemy: bool) (pirates: bool) (effect: int) : int =
+        let w = ownWeapon owner (not enemy) effect
+        if effect = ChenEffect then LookDiamond
+        elif w >= 0 then weaponLooks.[w] else boltLook wingman enemy pirates
+
+    /// Rueckstoss der Kamera beim eigenen Schuss, in Einheiten von Camera.shakeRotation.
+    let recoil (effect: int) : float =
+        match effect with
+        | ChenEffect -> 0.10
+        | 6 -> 0.35
+        | 7 -> 0.2
+        | 9 -> 0.45
+        | _ -> 0.0
 
     // ---------------------------------------------------------------------------------
     //  Treffer

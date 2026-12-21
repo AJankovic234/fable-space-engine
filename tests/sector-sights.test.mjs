@@ -15,8 +15,8 @@ import { Rng_$ctor_Z524259A4 as Rng } from '../build/ProceduralMeshes.js';
 
 const distance = (a, b) => Math.hypot(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
 const world = (sight, offset) => { const r = rotate(sight.Rotation, offset); return new Vec3(sight.Position.X + r.X, sight.Position.Y + r.Y, sight.Position.Z + r.Z); };
-// Grobe Ausdehnung je Bauteil (Bohrturm, Boje, Schüssel, Rumpfskelett, Plattform, Kometenkern, Kreuzerhälfte, Mast).
-const extent = [50, 12, 18, 80, 30, 45, 60, 15, 220, 190, 110, 17, 32, 40, 60, 12, 10];
+// Grobe Ausdehnung je Bauteil (Bohrturm, Boje, Schüssel, Rumpfskelett, Plattform, Kometenkern, Kreuzerhälfte, Mast, ... Gasometer, Kühlsegel, Filterwand, Wohnblock, Tiegel).
+const extent = [50, 12, 18, 80, 30, 45, 60, 15, 220, 190, 110, 17, 32, 40, 60, 12, 10, 100, 85, 85, 40, 24];
 
 test('every sector has named sights with lit beacons', () => {
   const names = new Set();

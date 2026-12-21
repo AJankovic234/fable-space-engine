@@ -35,7 +35,7 @@ type SkyBackdrop =
 module SkyBackdrop =
     let private atlasSectors =
         [| "outer-belt"; "slag-refinery"; "frontier-drift"; "kepler-yard"; "aether-relay"; "morgenlicht-bastion"
-           "kaltstrom"; "wracksaum"; "schleierpass" |]
+           "kaltstrom"; "wracksaum"; "schleierpass"; "nordermuend" |]
 
     let private vertex = """#version 300 es
 precision highp float;
@@ -115,9 +115,17 @@ void main() {
     let private windowShader = """
 const vec2 SKY_MIN = vec2(-1.24, -0.72);
 const vec2 SKY_SIZE = vec2(2.52, 1.70);
+// Eigenes, nach unten gekipptes Fenster für die Lavawelt. Beim Backen
+// und Anzeigen gilt dieselbe Basis, auch beim Blick senkrecht zur Sohle.
+const vec2 LAVA_SIZE = vec2(2.42,1.76);
+mat3 lavaFrame() {
+    vec3 back=normalize(vec3(0.30,0.80,0.52));
+    vec3 right=normalize(cross(vec3(0,1,0),back));
+    return mat3(right,cross(back,right),back);
+}
 """
     let private bodyFragment = bakeHeader + windowShader + """
-uniform vec3 uSuns[9];
+uniform vec3 uSuns[10];
 uniform int uCell;
 uniform vec2 uJitter;
 const vec3 SUN = vec3(0.8393, 0.4519, 0.3013);
@@ -232,21 +240,28 @@ vec4 world(vec3 d, vec3 center, float radius, vec3 sunDir, int kind) {
 }
 
 vec4 pulsar(vec2 p) {
-    // A thin tilted accretion disk with a compact white core and bipolar jets.
+    // Synchrotron wisps around a tilted disk. Only baked into Theta's sky.
     vec2 q=p-vec2(-0.42,0.23);
     q=mat2(0.900,-0.436,0.436,0.900)*q;
     float r=length(q);
-    float disk=length(vec2(q.x,q.y*5.3));
-    float angle=atan(q.y*5.3,q.x);
-    float ripples=0.5+0.5*sin(114.0*disk-angle*2.0+1.8*noise(vec3(q*38.0,7.0)));
-    float ringOffset=(disk-0.164)/0.054;
+    float folds=fbm(vec3(q*4.7,2.4));
+    float wisp=fbm(vec3(q*12.0+folds*3.1,5.7));
+    float shell=length(q*vec2(0.80,1.23))+0.14*(folds-0.5);
+    float filaments=pow(max(0.0,1.0-abs(2.0*wisp-1.11)),8.0);
+    float cloud=exp(-6.3*shell)*(0.16+1.3*wisp*wisp+0.5*filaments);
+    float shock=exp(-abs(shell-0.39)*23.0)*(0.06+0.32*filaments);
+    float disk=length(vec2(q.x,q.y*4.7));
+    float angle=atan(q.y*4.7,q.x);
+    float ripples=0.5+0.5*sin(175.0*disk-angle*3.0+4.2*noise(vec3(q*51.0,7.0)));
+    float ringOffset=(disk-0.164)/0.063;
     float ribbon=exp(-ringOffset*ringOffset)*(0.42+0.58*ripples);
     float axial=abs(q.y);
-    float jetOffset=q.x/(0.005+axial*0.065);
-    float jet=exp(-jetOffset*jetOffset)*exp(-axial*9.0);
+    float jetOffset=(q.x+0.012*sin(q.y*21.0)*axial)/(0.0035+axial*0.095);
+    float jet=exp(-jetOffset*jetOffset)*exp(-axial*7.0)*(0.55+wisp);
     jet*=1.0-smoothstep(0.33,0.46,axial);
-    vec3 color=vec3(0.32,0.16,0.68)*exp(-r*16.0);
-    color+=vec3(0.65,0.30,1.10)*ribbon+vec3(0.22,0.73,1.65)*jet;
+    vec3 color=mix(vec3(0.15,0.024,0.32),vec3(0.045,0.29,0.62),folds)*(cloud+shock);
+    color+=mix(vec3(0.35,0.38,1.48),vec3(1.26,0.28,0.64),smoothstep(-0.2,0.2,q.x))*ribbon;
+    color+=vec3(0.17,0.74,2.15)*jet+vec3(0.36,0.26,0.69)*exp(-r*18.0);
     color+=vec3(2.55,2.80,3.20)*exp(-r*r/0.00024);
     return vec4(color,clamp(ribbon*0.4+jet*0.43+exp(-r*r/0.00018),0.0,1.0));
 }
@@ -367,20 +382,114 @@ vec4 veil(vec2 p) {
     return vec4(color,clamp(sheet*(0.35+0.5*lane)+exp(-star*star/0.0007),0.0,0.85));
 }
 
+// Nordermünd: verhangene Sturm- und Ozeanwelt unter AETHERs Stammsystem, mit
+// spiraligem Zyklonrelief, Rayleigh-Terminator, goldenen Kontorlichtern und
+// doppeltem orbitalen Anlegerring samt Leucht-Knoten.
+vec4 nordermuend(vec3 d, vec3 sun) {
+    vec3 center=normalize(vec3(0.22,0.04,-1.0))*10.4;
+    float radius=2.95;
+    vec3 color=vec3(0.0);
+    float coverage=0.0;
+    float approach=length(cross(d,center));
+    float halo=exp(-max(approach-radius,0.0)*10.5)*step(radius,approach)*step(0.0,dot(d,center));
+    color+=mix(vec3(0.20,0.34,0.44),vec3(0.68,0.56,0.36),0.22)*halo*0.66;
+    vec3 ringN=normalize(vec3(-0.22,0.88,0.42));
+    float planetT=sphere(d,center,radius);
+    if (planetT<1e4) {
+        coverage=1.0;
+        vec3 n=normalize(d*planetT-center);
+        // Spiralige Wirbel-Koordinaten um einen großen Nord-Zyklon.
+        vec3 vortex=normalize(vec3(0.38,0.54,0.75));
+        float distV=length(n-vortex);
+        float swirlAng=2.2*exp(-distV*distV*6.5);
+        vec3 axisV=cross(vortex,n);
+        vec3 ns=n+axisV*swirlAng;
+        float warp=fbm(ns*3.6+vec3(4.2,1.9,7.1));
+        float cloudBase=fbm(ns*7.4+vec3(warp*2.8,0.0,warp*1.3));
+        float cloudFine=fbm(ns*15.5+vec3(warp*1.2,cloudBase*1.4,3.7));
+        float band=0.5+0.5*sin(n.y*20.0+warp*4.4);
+        float storm=smoothstep(0.38,0.76,cloudBase*0.72+cloudFine*0.28+band*0.22);
+        // Wolken-Eigenschatten in Sonnenrichtung für plastisches Tiefenrelief.
+        float cloudSun=fbm((ns+sun*0.045)*7.4+vec3(warp*2.8,0.0,warp*1.3));
+        float cloudShadow=clamp(1.0-max(0.0,cloudSun-cloudBase)*3.4,0.55,1.0);
+        vec3 sea=mix(vec3(0.028,0.095,0.145),vec3(0.095,0.225,0.275),smoothstep(0.20,0.70,warp));
+        vec3 cloudCol=mix(vec3(0.34,0.41,0.47),vec3(0.84,0.85,0.86),cloudBase*0.65+cloudFine*0.35);
+        vec3 surface=mix(sea,cloudCol*cloudShadow,storm*0.88);
+        float ndots=dot(n,sun);
+        float daylight=max(ndots,0.0);
+        float night=smoothstep(0.14,-0.18,ndots);
+        // Ringschatten auf der Tagseite der Sturmwelt.
+        vec3 at=n*radius;
+        float toSun=dot(sun,ringN);
+        float ringShade=1.0;
+        if (abs(toSun)>0.001) {
+            float reach=-dot(at,ringN)/toSun;
+            float rr=length(at+sun*reach);
+            if (reach>0.0) {
+                float shIn=smoothstep(3.45,3.54,rr)*(1.0-smoothstep(3.88,3.98,rr));
+                float shOut=smoothstep(4.22,4.32,rr)*(1.0-smoothstep(4.68,4.82,rr));
+                ringShade=1.0-0.52*clamp(shIn*0.7+shOut*0.9,0.0,1.0);
+            }
+        }
+        // Rayleigh-Terminator in warmem Champagner-Bernstein entlang der Dämmerungslinie.
+        float termT=(ndots+0.03)/0.16;
+        float termGlow=exp(-termT*termT);
+        // Goldene Handelskontor-Bögen und Meridian-Trassen auf der Nachtseite.
+        float grid=smoothstep(0.75,0.92,fbm(n*26.0))*smoothstep(0.52,0.78,fbm(n*9.0+2.0))*(1.0-storm*0.6);
+        float arcA=smoothstep(0.992,0.998,abs(sin(atan(n.z,n.x)*3.0+n.y*0.8)))*smoothstep(0.2,0.6,fbm(n*12.0));
+        float arcB=smoothstep(0.988,0.997,abs(cos(n.y*6.283)))*smoothstep(0.35,0.72,fbm(n*14.0+5.0));
+        vec3 lights=(vec3(1.0,0.76,0.36)*grid+vec3(1.0,0.64,0.28)*(arcA*0.55+arcB*0.35))*night*0.78;
+        float glint=pow(max(dot(reflect(-sun,n),-d),0.0),48.0)*(1.0-storm)*0.54;
+        float limb=pow(1.0-max(dot(n,-d),0.0),3.0);
+        vec3 sunTint=mix(vec3(1.0,0.78,0.52),vec3(1.06,1.02,0.96),smoothstep(0.0,0.36,daylight));
+        color=surface*(vec3(0.028,0.044,0.068)+sunTint*daylight*ringShade*0.98)+surface*vec3(0.42,0.26,0.10)*termGlow*0.42+lights;
+        color+=vec3(0.48,0.68,0.80)*limb*(0.18+daylight*0.78)+vec3(0.96,0.90,0.78)*glint;
+    }
+    float denom=dot(d,ringN);
+    float t=dot(center,ringN)/(abs(denom)>0.0001 ? denom : 0.0001);
+    vec3 q=d*t-center;
+    float r=length(q);
+    float fine=fwidth(r*56.0);
+    if (abs(denom)>0.0001 && t>0.0 && t<planetT && r>3.45 && r<4.82) {
+        float inner=smoothstep(3.45,3.54,r)*(1.0-smoothstep(3.88,3.98,r));
+        float outer=smoothstep(4.22,4.32,r)*(1.0-smoothstep(4.68,4.82,r));
+        float lanes=0.48+0.52*sin(r*56.0)*(1.0-smoothstep(0.55,1.65,fine));
+        float midGap=smoothstep(4.46,4.50,r)*(1.0-smoothstep(4.53,4.57,r));
+        float az=atan(q.z,q.x);
+        // Feine Anlege-Knoten (Leuchtpunkte) auf beiden orbitalen Ringen.
+        float hubsInner=pow(max(0.0,cos(az*6.0)),32.0)*smoothstep(3.64,3.70,r)*(1.0-smoothstep(3.74,3.80,r));
+        float hubsOuter=pow(max(0.0,sin(az*8.0+0.4)),40.0)*smoothstep(4.48,4.53,r)*(1.0-smoothstep(4.58,4.64,r));
+        float density=clamp((inner*0.66+outer*0.84)*(lanes*(1.0-0.6*midGap)),0.0,1.0);
+        float shadow=sphere(sun,-q,radius)<1e4 ? 0.14 : 1.0;
+        vec3 platRing=vec3(0.66,0.72,0.78)*(0.72+0.28*lanes);
+        vec3 goldRing=mix(vec3(0.68,0.58,0.42),vec3(0.98,0.80,0.42),lanes);
+        vec3 ringCol=mix(platRing,goldRing,outer/(max(0.001,inner+outer)))*shadow;
+        ringCol+=vec3(0.32,0.92,1.0)*hubsInner*(0.5+0.8*shadow)+vec3(1.0,0.84,0.44)*hubsOuter*(0.6+0.9*shadow);
+        color=mix(color,ringCol,max(density,clamp(hubsInner+hubsOuter,0.0,1.0)*0.85));
+        coverage=mix(coverage,1.0,max(density,clamp(hubsInner+hubsOuter,0.0,0.9)));
+    }
+    return vec4(color,coverage);
+}
+
 vec4 view(int sector, vec2 local) {
     vec2 p=SKY_MIN+SKY_SIZE*local;
     vec3 d=normalize(vec3(p,-1.0));
     vec4 body;
     if (sector==0) body=kestrel(d);
+    else if (sector==1) {
+        mat3 frame=lavaFrame();
+        vec3 ray=frame*normalize(vec3((local-0.5)*LAVA_SIZE,-1.0));
+        body=world(ray,-frame[2]*10.0,5.72,uSuns[1],1);
+    }
     else if (sector==4) body=pulsar(p);
     else if (sector==5) body=eclipse(p);
     else if (sector==6) body=iceGiant(d,uSuns[6]);
     else if (sector==7) body=brokenMoon(d,uSuns[7]);
     else if (sector==8) body=veil(p);
+    else if (sector==9) body=nordermuend(d,uSuns[9]);
     else {
-        vec3 dir=sector==1 ? vec3(-0.49,0.16,-1.0) :
-                 sector==2 ? vec3(0.54,0.22,-1.0) : vec3(-0.40,-0.17,-1.0);
-        float radius=sector==1 ? 2.42 : sector==2 ? 1.85 : 2.64;
+        vec3 dir=sector==2 ? vec3(0.54,0.22,-1.0) : vec3(-0.40,-0.17,-1.0);
+        float radius=sector==2 ? 1.85 : 2.64;
         body=world(d,normalize(dir)*10.0,radius,uSuns[sector],sector);
         if (sector==2 || sector==3) {
             vec3 moonDir=sector==2 ? vec3(0.21,0.43,-1) : vec3(-0.07,0.19,-1);
@@ -421,12 +530,12 @@ uniform vec2 uGain;
 out vec4 outColor;
         """ + Shaders.displayTransform + windowShader + """
 // Longitude and colour of the shared galactic band, indexed by sector.
-const vec2 YAW[9]=vec2[9](vec2(1,0),vec2(0.362,0.932),vec2(-0.801,0.598),
+const vec2 YAW[10]=vec2[10](vec2(1,0),vec2(0.362,0.932),vec2(-0.801,0.598),
     vec2(-0.416,-0.909),vec2(0.697,-0.717),vec2(-0.942,-0.335),
-    vec2(0.259,-0.966),vec2(-0.500,0.866),vec2(0.940,0.342));
-const vec3 TINT[9]=vec3[9](vec3(1),vec3(1.38,0.47,0.29),vec3(0.46,1.27,1.12),
+    vec2(0.259,-0.966),vec2(-0.500,0.866),vec2(0.940,0.342),vec2(-0.620,0.785));
+const vec3 TINT[10]=vec3[10](vec3(1),vec3(1.38,0.47,0.29),vec3(0.46,1.27,1.12),
     vec3(0.67,0.85,1.36),vec3(0.94,0.56,1.57),vec3(1.43,0.42,0.49),
-    vec3(0.55,0.95,1.30),vec3(1.25,0.80,0.45),vec3(0.80,0.62,1.35));
+    vec3(0.55,0.95,1.30),vec3(1.25,0.80,0.45),vec3(0.80,0.62,1.35),vec3(0.88,0.94,1.06));
 void main() {
     vec2 xy = (vUv*2.0-1.0)*uLens;
     vec3 ray = normalize(transpose(mat3(uView))*vec3(xy,-1.0));
@@ -440,13 +549,21 @@ void main() {
         float luminance=dot(radiance,vec3(0.24,0.62,0.14));
         float nebula=1.0-smoothstep(0.14,0.65,luminance);
         radiance=mix(radiance,mix(radiance,vec3(luminance),0.62)*TINT[uSector],nebula);
+        if (uSector==4) {
+            // Blue dust behind the listening posts, including the anti-pulsar sky.
+            vec3 dust=texture(uSky,vec2(uv.x+0.22,1.0-uv.y)).rgb;
+            float band=smoothstep(0.053,0.161,dust.b);
+            radiance+=nebula*(vec3(0.001,0.002,0.006)+band*vec3(0.016,0.072,0.155));
+        }
     }
     float sun=max(dot(ray,uSun),0.0);
     float sunPeak=max(uSunColor.r, max(uSunColor.g, uSunColor.b));
     vec3 sunTint=mix(vec3(1.0,0.69,0.38), sunPeak > 0.01 ? uSunColor / sunPeak : vec3(1.0), 0.58);
     radiance+=sunTint*(pow(sun,3400.0)*2.1+pow(sun,120.0)*0.15);
-    if (ray.z < -0.1) {
-        vec2 local=(ray.xy/-ray.z-SKY_MIN)/SKY_SIZE;
+    vec3 bodyRay = uSector==1 ? transpose(lavaFrame())*ray : ray;
+    if (bodyRay.z < -0.1) {
+        vec2 plane=bodyRay.xy/-bodyRay.z;
+        vec2 local=uSector==1 ? plane/LAVA_SIZE+0.5 : (plane-SKY_MIN)/SKY_SIZE;
         if (all(greaterThanEqual(local,vec2(0))) && all(lessThanEqual(local,vec2(1)))) {
             vec4 body=texture(uBodies,local)*uGain.y;
             radiance=radiance*(1.0-body.a)+4.0*body.rgb*body.rgb;

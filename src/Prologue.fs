@@ -66,6 +66,7 @@ type PrologueAudioCue =
     | HullScrape of pos: Vec3
     | NiobLaunch
     | NiobImpact
+    | StackMemory
 
 type PrologueMusicMix =
     { Calm: float
@@ -109,12 +110,13 @@ type WraithCraft =
       Shields: float[]
       mutable ShieldSector: int
       mutable ShieldFlash: float
-      mutable Power: WraithPower.Priority
+      mutable Power: CombatCore.Priority
       MaxShield: float
       mutable Hull: float
       MaxHull: float
       mutable ShieldDelay: float
       mutable FireCooldown: float
+      mutable FireTarget: int
       mutable BarrelToggle: int
       Arc: ArcLanceState
       mutable HitFlash: float
@@ -194,6 +196,19 @@ type HullProfile =
       YHi: float[]
       Reach: float }
 
+/// Die Reihenfolge entspricht den Montagepunkten in capitalSystems.
+[<RequireQualifiedAccess>]
+type CapitalPart = Beam = 0 | Guns = 1 | Sensors = 2 | Drive = 3 | Shield = 4
+
+type CapitalSystem =
+    { Part: CapitalPart
+      Label: string
+      Mount: Vec3
+      Radius: float
+      MaxIntegrity: float
+      mutable Integrity: float
+      mutable Repair: float }
+
 type PrologueEnemy =
     { Kind: AetherKind
       Role: AetherRole
@@ -205,6 +220,7 @@ type PrologueEnemy =
       Damage: float
       MainBattery: BeamState option
       BeamMount: (Vec3 * BeamState) option
+      Systems: CapitalSystem[]
       Name: string
       mutable Position: Vec3
       mutable Velocity: Vec3
@@ -239,7 +255,7 @@ type PrologueBlast =
       mutable Age: float
       Duration: float
       MaxScale: float
-      Kind: int } // 0=fire, 1=cyan shock/implosion, 2=shield flash, 3=Mündungsblitz (rot, ohne Ring), 4=Einschlag (ohne Ring)
+      Kind: int } // 0=fire, 1=cyan shock/implosion, 2=shield flash, 3=Mündungsblitz, 4=Einschlag, 5=Torpedo
 
 /// Schwere Außenlasten der FTA. Die Wraith liefert die Zielbeleuchtung.
 type NiobSupport =
@@ -277,6 +293,10 @@ type PrologueState =
       mutable OfferPursuer: bool
       mutable ClaireCovered: bool
       mutable ClaireVelocity: Vec3
+      mutable ClaireIntent: PilotPersonality.Kind
+      mutable ClaireReviewAt: float
+      mutable ClaireCall: string
+      mutable ClaireCallUntil: float
       mutable WingHeading: Vec3
       mutable CoverTarget: int
       mutable BreakUntil: float
@@ -351,6 +371,7 @@ type PrologueState =
       mutable JumpChargeEmitted: bool
       mutable JumpSnapEmitted: bool
       mutable StackGlitchEmitted: bool
+      mutable StackMemoryEmitted: bool
       mutable EjectEmitted: bool
       mutable ImplodeEmitted: bool
       mutable TugClampEmitted: bool
@@ -367,6 +388,7 @@ type PrologueState =
       Enemies: ResizeArray<PrologueEnemy>
       Bolts: ResizeArray<PrologueBolt>
       Blasts: ResizeArray<PrologueBlast>
+      Breakups: ResizeArray<ShipBreakup.Burst>
       TriggeredRadio: System.Collections.Generic.HashSet<string>
       RadioQueue: ResizeArray<RadioCueDef>
       mutable ActiveRadio: ActiveRadioCue option
@@ -394,10 +416,9 @@ module Prologue =
     let private MaxYawRate = Ship.cutterYaw * sperber.Handling * sperber.Profile.Yaw
     let private MaxRollRate = Ship.cutterRoll * sperber.Handling * sperber.Profile.Roll
 
-    [<Literal>]
-    let private LaserSpeed = 540.0
-    [<Literal>]
-    let private LaserLife = 1.25
+    let private laser = CombatCore.wraithLaser
+    let private silexLaser : CombatCore.LaserProfile =
+        { Speed = 360.0; Life = 2.2; Damage = 8.0; Interval = 0.45 }
     [<Literal>]
     let MaxBolts = 220
 
@@ -457,23 +478,25 @@ module Prologue =
           TargetAttacker = false
           TargetNearest = false }
 
-    /// Alle 31 abgestimmten Dialog- und Funkzeilen aus STORY_INTRO_2601AE.md (Fassung v4 — echte Schiffsnamen & Rufzeichen).
+    /// Dialog- und Funkzeilen aus STORY_INTRO_2601AE.md.
     // Laufzeit der MP3 plus 320–480 ms Funkpause, von prologue.test.mjs gegen die Dateien geprüft.
     let scriptLines : RadioCueDef[] =
-        [| { Id = "prolog_01_wraith_init"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · BORDINTERN"; Faction = 0; Pan = 0.0; Clean = true; Duration = 6.72
+        [| { Id = "prolog_00_banshee_online"; Speaker = "UNBEKANNT"; Channel = "SIGNAL OHNE KENNNUNG"; Faction = 0; Pan = 0.0; Clean = true; Duration = 2.69
+             Text = "Banshee online." }
+           { Id = "prolog_01_wraith_init"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · BORDINTERN"; Faction = 0; Pan = 0.0; Clean = true; Duration = 6.72
              Text = "Gefechtsmodus aktiv. Transponder unterdrückt. Waffensysteme bereit." }
            { Id = "prolog_02_osm_ambush"; Speaker = "FTA MERIAN (Reyes)"; Channel = "FTA ANALOG · ALARM"; Faction = 1; Pan = -0.15; Clean = false; Duration = 8.72
              Text = "Merian an gesamten Verband — AETHER-Kontakte aus dem toten Winkel! Wie zum Teufel haben die uns hier draußen geortet?! Alle Schiffe, sofort Gefechtsformation!" }
            { Id = "prolog_03_wolfram_flank"; Speaker = "FTA BOLLWERK (Brenner)"; Channel = "FTA ANALOG"; Faction = 1; Pan = -0.3; Clean = false; Duration = 5.92
              Text = "Bollwerk hat verstanden! Ich schieb den Brechkopf vor eure Steuerbordflanke — die müssen erst durch zehn Meter Stahl, bevor die an eure Kuppel kommen!" }
-           { Id = "prolog_04_aether_tariff_open"; Speaker = "AETHER TARIFF-04"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = -0.35; Clean = true; Duration = 9.76
-             Text = "Flugkontrolle Tariff Vier. Nicht angemeldete Fracht- und Forschungsschiffe im Sperrkorridor bestätigt. Keine Zollfreigabe, keine Ladepapiere." }
-           { Id = "prolog_05_aether_audit_open"; Speaker = "AETHER AUDIT-09"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.35; Clean = true; Duration = 7.84
-             Text = "Als schweren Schmuggel einstufen. Aufbringung ausgesetzt — sofortige Räumung freigegeben. Keine Fracht, keine Rückläufer." }
+           { Id = "prolog_04_aether_tariff_open"; Speaker = "AETHER TARIFF-04"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = -0.35; Clean = true; Duration = 13.04
+             Text = "Hier spricht AETHER Tariff Vier. Unregistrierte Schiffe — ihr dringt ohne Genehmigung in unseren Sperrkorridor ein. Schaltet sofort eure Triebwerke und Waffen ab. Jede Gegenwehr ist zwecklos und verlängert nur eure Abrechnung." }
+           { Id = "prolog_05_aether_audit_open"; Speaker = "AETHER AUDIT-09"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.35; Clean = true; Duration = 12.00
+             Text = "Erbärmlich — sie versuchen tatsächlich auszuweichen. Tariff Vier, spar dir die Beschlagnahme. Als schweren Schmuggel verbuchen und sofort räumen. Keine Überlebenden, keine Rückläufer." }
            { Id = "prolog_06_rhodium_swarms"; Speaker = "BORA"; Channel = "FTA ANALOG"; Faction = 1; Pan = 0.25; Clean = false; Duration = 6.72
              Text = "Hier Bora! Zwei Schwärme Abfangjäger stürzen von oben rein! Die kleben sich direkt an Silex — deckt ihre Flanke!" }
-           { Id = "prolog_07_beryllium_wing"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · COCKPIT"; Faction = 1; Pan = 0.20; Clean = false; Duration = 9.44
-             Text = "Hier Silex — Abfangjäger auf Achse zwei! Hey, schwarzer Jäger ohne Kennung — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! Allez, bleib an meinem Flügel — allein fressen die uns!" }
+           { Id = "prolog_07_beryllium_wing"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · COCKPIT"; Faction = 1; Pan = 0.20; Clean = false; Duration = 7.86
+             Text = "Hier Silex — Abfangjäger auf Achse zwei! Hey, Banshee — keine Ahnung, von welchem Dock du kommst, aber du fliegst sauber! Allez, bleib an meinem Flügel — allein fressen die uns!" }
            { Id = "prolog_07b_beryllium_banter"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · COCKPIT"; Faction = 1; Pan = 0.20; Clean = false; Duration = 8.40
              Text = "Haha — magnifique! Hast du gesehen, wie der zerplatzt ist?! Wenn wir hier lebend rauskommen, schuldest du mir ’nen echten Kaffee auf der Merian — kein Dock-Zeug!" }
            { Id = "prolog_08_niob_salvo"; Speaker = "HAGEL"; Channel = "FTA ANALOG · COCKPIT"; Faction = 1; Pan = -0.2; Clean = false; Duration = 5.84
@@ -482,26 +505,36 @@ module Prologue =
              Text = "Kranich unter schwerem Beschuss! Backbord-Tank hat ’nen Volltreffer — wir verlieren Schub! Wenn uns keiner diese Bomber vom Hals hält, gehen wir hoch!" }
            { Id = "prolog_10_osm_shields"; Speaker = "FTA MERIAN (Reyes)"; Channel = "FTA ANALOG · STÖRUNG"; Faction = 1; Pan = -0.1; Clean = false; Duration = 7.12
              Text = "Kranich, sofort abdrehen hinter die Bollwerk! Unsere Schilde fallen unter fünfzig — die legen jedes Langstreckenband mit Störträgern zu!" }
-           { Id = "prolog_11_aether_tariff_id"; Speaker = "AETHER TARIFF-04"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = -0.35; Clean = true; Duration = 10.24
-             Text = "Begleitschlepper der Schmugglergruppe kampfunfähig. Hinweis: Ein dunkler Jäger im Verband führt keine gültige Kennung — weder FTA noch Gilde." }
-           { Id = "prolog_12_aether_audit_writeoff"; Speaker = "AETHER AUDIT-09"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.35; Clean = true; Duration = 5.60
-             Text = "Sonderposten. Nicht ins Register aufnehmen — direkt abschreiben. Der verlässt diesen Sektor nicht." }
+           { Id = "prolog_11_aether_tariff_id"; Speaker = "AETHER TARIFF-04"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = -0.35; Clean = true; Duration = 13.60
+             Text = "Der Schlepper ist bereits am Ende — kaum mehr als fliegender Schrott. Aber Audit Neun: Dieser schwarze Jäger trägt überhaupt keine Kennung. Weder FTA noch Gilde. Wer erlaubt sich hier draußen ohne Nummer zu fliegen?" }
+           { Id = "prolog_12_aether_audit_writeoff"; Speaker = "AETHER AUDIT-09"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.35; Clean = true; Duration = 9.44
+             Text = "Unbedeutend. Ein Schiff ohne Kennung wird nicht registriert — es wird sofort entfernt. Vollzug Eins — jage diesen Sonderposten und räume den Korridor. Sofort." }
            { Id = "prolog_12b_beryllium_hit"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · ALARM"; Faction = 1; Pan = 0.20; Clean = false; Duration = 6.40
              Text = "Merde! Steuerbord-Triebwerk brennt! Meine Schilde sind weg, ich krieg die nicht mehr aus dem Nacken — verdammt, das sind zu viele! Ich halt die Linie… bleib bei der Merian, hörst du?!" }
+           { Id = "prolog_12c_bora_malfunction"; Speaker = "BORA"; Channel = "FTA ANALOG · STÖRUNG"; Faction = 1; Pan = 0.25; Clean = false; Duration = 10.00
+             Text = "Warnung — meine Feuerleitung ist tot! Die Sensoren spielen komplett verrückt, ich seh nur noch Störrauschen! Merian, wir halten das nicht durch — wir müssen abbrechen und hier raus!" }
            { Id = "prolog_13_wraith_shields"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · BORDINTERN"; Faction = 0; Pan = 0.0; Clean = true; Duration = 6.24
              Text = "Schildintegrität kritisch. Feindliche Feuerleitung priorisiert diese Einheit." }
            { Id = "prolog_14_wolfram_capitals"; Speaker = "FTA BOLLWERK (Brenner)"; Channel = "FTA ANALOG"; Faction = 1; Pan = -0.25; Clean = false; Duration = 6.32
              Text = "Verdammt nochmal — AETHER-Kreuzer direkt voraus! Das ist ’ne ganze Sperrflotte! Alle Jäger, raus aus der Hauptachse!" }
-           { Id = "prolog_15_aether_smilodon"; Speaker = "AETHER TILGUNG"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.0; Clean = true; Duration = 8.24
-             Text = "Sperrkreuzer Tilgung im Schussfeld. Zollverstoß bestätigt. Hauptbatterien auf Primärziel Merian — Feuer frei." }
+           { Id = "prolog_15_aether_smilodon"; Speaker = "AETHER TILGUNG"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.0; Clean = true; Duration = 14.72
+             Text = "Hier Sperrkreuzer AETHER Tilgung. Eure Zeit ist abgelaufen. Ihr seid umstellt, eure Schilde sind bedeutungslos und eure Existenz wird in diesem Augenblick beendet. Hauptbatterien auf die Merian — Feuer frei." }
            { Id = "prolog_16_niob_wolfram_burning"; Speaker = "HAGEL"; Channel = "FTA ANALOG"; Faction = 1; Pan = 0.2; Clean = false; Duration = 4.40
              Text = "Bollwerk brennt! Der halbe Bug ist weg — oh Gott, die schneiden einfach durch uns durch!" }
-           { Id = "prolog_16b_beryllium_trapped"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · NOTRUF"; Faction = 1; Pan = 0.20; Clean = false; Duration = 8.32
-             Text = "Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! Schwarzer — dreh ab, ich zieh die Staffel auf mich…" }
+           { Id = "prolog_16a_bollwerk_flee"; Speaker = "FTA BOLLWERK (Brenner)"; Channel = "FTA ANALOG · NOTFALL"; Faction = 1; Pan = -0.25; Clean = false; Duration = 9.04
+             Text = "Kühlkreislauf drei geplatzt — Reaktor geht durch! Verdammt, die Ruder reagieren nicht mehr, meine Sprungberechnung hängt fest! Reyes — rettet die Merian, verschwindet verdammt noch mal ohne mich!" }
+           { Id = "prolog_16b_beryllium_trapped"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · NOTRUF"; Faction = 1; Pan = 0.20; Clean = false; Duration = 9.04
+             Text = "Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! Banshee — dreh ab, ich zieh die Staffel auf mich…" }
+           { Id = "prolog_16c_kranich_surrender"; Speaker = "FTA KRANICH"; Channel = "FTA ANALOG · NOTRUF"; Faction = 1; Pan = 0.30; Clean = false; Duration = 11.20
+             Text = "AETHER, hört auf — wir ergeben uns! Unsere Schilde sind unten, wir fahren alle Waffen runter! Nehmt die Fracht, nehmt alles — lasst nur die Leute leben!" }
+           { Id = "prolog_16d_aether_reject"; Speaker = "AETHER TILGUNG"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.0; Clean = true; Duration = 11.92
+             Text = "Kapitulation abgelehnt. Ihr stellt keine Bedingungen. Eure Schiffe gehören dem Schrott, eure Fracht ist wertlos und euer Flehen ist irrelevant. Die Räumung wird ohne Ausnahme vollzogen." }
+           { Id = "prolog_16e_hagel_panic"; Speaker = "HAGEL"; Channel = "FTA ANALOG · ALARM"; Faction = 1; Pan = -0.20; Clean = false; Duration = 5.84
+             Text = "Die lassen niemanden raus! Mein Antrieb überhitzt — Notausstieg klemmt! Alle fliehen, sofort auseinanderbrechen — die vernichten uns alle!" }
            { Id = "prolog_17_osm_breach"; Speaker = "FTA MERIAN (Reyes)"; Channel = "FTA ANALOG · ABRISS"; Faction = 1; Pan = -0.15; Clean = false; Duration = 6.32
              Text = "Hüllenbruch am Laborring! Die Kisten — versiegelt die Datenkerne, das darf nicht in deren Beschlagnahme— [Rauschen]" }
-           { Id = "prolog_18_beryllium_lost"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · ABRISS"; Faction = 1; Pan = 0.20; Clean = false; Duration = 6.08
-             Text = "Merian ist weg! Alles was noch fliegt — raus hier! Schwarzer, bitte — lauf! Hinter dir, die schalten alle auf dich— [Signal abgerissen]" }
+           { Id = "prolog_18_beryllium_lost"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · ABRISS"; Faction = 1; Pan = 0.20; Clean = false; Duration = 6.48
+             Text = "Merian ist weg! Alles was noch fliegt — raus hier! Banshee, bitte — lauf! Hinter dir, die schalten alle auf dich— [Signal abgerissen]" }
            { Id = "prolog_19_wraith_multilock"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · BORDINTERN"; Faction = 0; Pan = 0.0; Clean = true; Duration = 4.48
              Text = "Mehrfach-Aufschaltung. Ausweichwahrscheinlichkeit: null." }
            { Id = "prolog_20_wraith_schleier"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · SCHLEIER-0"; Faction = 0; Pan = 0.0; Clean = true; Duration = 7.04
@@ -522,6 +555,9 @@ module Prologue =
              Text = "Ich hab sie in der Zange. Anzeige sagt, da atmet noch wer drin… aber frag mich nicht, wo die Kiste hergefallen ist." }
            { Id = "prolog_28_voss_dock"; Speaker = "KESTREL DISPO (Voss)"; Channel = "KESTREL ANALOGBAND"; Faction = 3; Pan = 0.2; Clean = false; Duration = 8.16
              Text = "Gut. Zieh sie rein, Dock zwei bleibt für dich offen. Und halt den Kanal klein — AETHER dreht heute wieder Runden am Tor." } |]
+
+    // Alle vier Banshee-Zeilen sind vertont und freigegeben.
+    let awaitingVoice (_id: string) = false
 
     let private findLine id =
         scriptLines |> Array.find (fun l -> l.Id = id)
@@ -787,6 +823,26 @@ module Prologue =
     let private battery =
         { Beam.aether with FullRange = 2300.0; Range = 2900.0; HeatPerSec = 16.0; LockoutTime = 3.5 }
 
+    // Abwehr und Hauptstrahl teilen sich die obere Optik. Der Generator sitzt
+    // unter dem Kiel. Die Punkte liegen auf der Außenhaut der Rumpfscheiben.
+    let private capitalSystems kind optic =
+        let mount part name points panther smilodon =
+            let large = kind = AetherKind.KindSmilodon
+            { Part = part; Label = name; Mount = if large then smilodon else panther
+              Radius = if large then 13.0 else 9.0
+              MaxIntegrity = points; Integrity = points; Repair = 0.0 }
+        [| mount CapitalPart.Beam "STRAHLTURM" 60.0 optic optic
+           mount CapitalPart.Guns "BORDGESCHÜTZ" 48.0 (v 0.0 19.0 -63.0) (v 43.0 33.0 -99.0)
+           mount CapitalPart.Sensors "SENSOREN" 36.0 (v 0.0 41.0 53.0) (v 31.0 113.0 110.0)
+           mount CapitalPart.Drive "ANTRIEB" 48.0 (v 15.0 0.0 153.0) (v 22.0 -3.0 316.0)
+           mount CapitalPart.Shield "SCHILDGENERATOR" 60.0 (v 0.0 -29.0 33.0) (v 0.0 -47.0 173.0) |]
+
+    let private disabled (e: PrologueEnemy) (part: CapitalPart) =
+        e.IsCapital && e.Systems.[int part].Integrity <= 0.0
+
+    let private systemPosition (e: PrologueEnemy) (part: CapitalSystem) =
+        e.Position + Quat.rotateVec3 e.Rotation part.Mount
+
     let private createEnemy (kind: AetherKind) (role: AetherRole) (flight: int) (slot: int) (station: Vec3) (pos: Vec3) : PrologueEnemy =
         let name, hull, radius, speed, damage, isCap =
             match kind with
@@ -815,6 +871,7 @@ module Prologue =
           Damage = damage
           MainBattery = if isCap then Some (Beam.create battery) else None
           BeamMount = mount |> Option.map (fun point -> point, Beam.create Beam.aether)
+          Systems = if isCap then capitalSystems kind (Option.get mount) else Array.empty
           Name = (if role = AetherRole.Hunter then name + " · Sonderposten" else name)
           Position = pos
           Velocity = Vec3.zero
@@ -927,17 +984,58 @@ module Prologue =
             queueRadio s "prolog_14_wolfram_capitals"
             queueRadio s "prolog_15_aether_smilodon"
 
-    let private pickNearestTarget (s: PrologueState) =
-        let mutable best = -1
-        let mutable bestDist = infinity
+    let private laserOrigin (w: WraithCraft) =
+        w.Position + Quat.rotateVec3 w.Rotation (v 0.0 -0.34 0.12)
+
+    let private pickTarget (s: PrologueState) (camera: Camera option) cycle =
+        let w = s.Wraith
+        // Das zuletzt gezeigte Bild gilt auch beim freien Blick und mit Optik.
+        // Vor dem ersten Bild und in der reinen Simulation entlang der Wraith schauen.
+        let cam =
+            match camera with
+            | Some cam when cam.Projection.Data.[11] = -1.0f -> cam
+            | _ ->
+                let cam = Camera.create ()
+                cam.Position <- w.Position
+                cam.Rotation <- w.Rotation
+                Camera.updateMatrices cam (16.0 / 9.0)
+                cam
+        let viewProj = Mat4.create ()
+        Mat4.multiply viewProj cam.Projection cam.View
+        let aspect = float cam.Projection.Data.[5] / float cam.Projection.Data.[0]
+        let project p =
+            if Mat4.clipW viewProj p <= 1e-3 then ValueNone
+            else
+                let q = Mat4.transformPoint viewProj p
+                if abs q.X <= 1.0 && abs q.Y <= 1.0 then ValueSome q else ValueNone
+        let aim =
+            match project (laserOrigin w + Quat.forward w.Rotation * 800.0) with
+            | ValueSome p -> p
+            | ValueNone -> Vec3.zero
+        // T von der Visiermitte nach außen, N und Ersatz nach Entfernung.
+        // Ohne sichtbare Kontakte bleibt die Entfernung für alle maßgeblich.
+        let rank i =
+            let p = s.Enemies.[i].Position
+            let distance = Vec3.distanceSq w.Position p
+            match project p with
+            | ValueSome q ->
+                let dx, dy = (q.X - aim.X) * aspect, q.Y - aim.Y
+                struct (false, (if cycle then dx * dx + dy * dy else 0.0), distance, i)
+            | ValueNone -> struct (true, 0.0, distance, i)
+        let current =
+            if cycle && s.TargetIdx >= 0 && s.TargetIdx < s.Enemies.Count && s.Enemies.[s.TargetIdx].Alive then
+                rank s.TargetIdx
+            else struct (false, -1.0, 0.0, -1)
+        let mutable first = struct (true, infinity, infinity, -1)
+        let mutable next = first
         for i in 0 .. s.Enemies.Count - 1 do
-            let e = s.Enemies.[i]
-            if e.Alive then
-                let d = Vec3.distanceSq s.Wraith.Position e.Position
-                if d < bestDist then
-                    bestDist <- d
-                    best <- i
-        s.TargetIdx <- best
+            if s.Enemies.[i].Alive then
+                let candidate = rank i
+                if candidate < first then first <- candidate
+                if candidate > current && candidate < next then next <- candidate
+        let struct (hidden, _, _, start) = first
+        let struct (nextHidden, _, _, following) = next
+        s.TargetIdx <- if following >= 0 && nextHidden = hidden then following else start
 
     let create () : PrologueState =
         let wraith =
@@ -957,12 +1055,13 @@ module Prologue =
               Shields = WraithShield.create ()
               ShieldSector = -1
               ShieldFlash = 0.0
-              Power = WraithPower.Priority.Balanced
-              MaxShield = 120.0
+              Power = CombatCore.Priority.Balanced
+              MaxShield = WraithShield.capacity
               Hull = 140.0
               MaxHull = 140.0
               ShieldDelay = 0.0
               FireCooldown = 0.0
+              FireTarget = -1
               BarrelToggle = 0
               Arc = ArcLance.create ()
               HitFlash = 0.0
@@ -973,7 +1072,7 @@ module Prologue =
                { Kind = AllyKind.AllyWolfram; Callsign = "FTA Bollwerk"; Position = v 210.0 -18.0 -330.0; Rotation = Quat.fromAxisAngle Vec3.unitY 0.10; Hull = 760.0; MaxHull = 760.0; FireCooldown = 1.3; OrbitPhase = 1.2; HitFlash = 0.0; Alive = true }
                { Kind = AllyKind.AllyIridium; Callsign = "FTA Kranich"; Position = v 300.0 22.0 -60.0; Rotation = Quat.fromAxisAngle Vec3.unitY 0.06; Hull = 540.0; MaxHull = 540.0; FireCooldown = 1.6; OrbitPhase = 2.4; HitFlash = 0.0; Alive = true }
                { Kind = AllyKind.AllyRhodium; Callsign = "Bora"; Position = v -190.0 40.0 -330.0; Rotation = Quat.identity; Hull = 260.0; MaxHull = 260.0; FireCooldown = 0.7; OrbitPhase = 0.6; HitFlash = 0.0; Alive = true }
-               { Kind = AllyKind.AllyBeryllium; Callsign = "Silex (Claire)"; Position = v -42.0 16.0 -65.0; Rotation = Quat.identity; Hull = 140.0; MaxHull = 140.0; FireCooldown = 0.5; OrbitPhase = 1.7; HitFlash = 0.0; Alive = true }
+               { Kind = AllyKind.AllyBeryllium; Callsign = PilotPersonality.Claire.callsign; Position = v -42.0 16.0 -65.0; Rotation = Quat.identity; Hull = 140.0; MaxHull = 140.0; FireCooldown = 0.5; OrbitPhase = 1.7; HitFlash = 0.0; Alive = true }
                { Kind = AllyKind.AllyNiob; Callsign = "Hagel"; Position = v 0.0 170.0 -10.0; Rotation = Quat.identity; Hull = 150.0; MaxHull = 150.0; FireCooldown = 0.8; OrbitPhase = 3.6; HitFlash = 0.0; Alive = true } |]
         let s =
             { Phase = Opening
@@ -1001,6 +1100,10 @@ module Prologue =
               OfferPursuer = false
               ClaireCovered = false
               ClaireVelocity = Vec3.zero
+              ClaireIntent = PilotPersonality.Kind.Standard
+              ClaireReviewAt = 0.0
+              ClaireCall = ""
+              ClaireCallUntil = -10.0
               WingHeading = v 0.0 0.0 -1.0
               CoverTarget = -1
               BreakUntil = 0.0
@@ -1065,6 +1168,7 @@ module Prologue =
               JumpChargeEmitted = false
               JumpSnapEmitted = false
               StackGlitchEmitted = false
+              StackMemoryEmitted = false
               EjectEmitted = false
               ImplodeEmitted = false
               TugClampEmitted = false
@@ -1081,6 +1185,7 @@ module Prologue =
               Enemies = ResizeArray()
               Bolts = ResizeArray()
               Blasts = ResizeArray()
+              Breakups = ResizeArray()
               TriggeredRadio = System.Collections.Generic.HashSet()
               RadioQueue = ResizeArray()
               ActiveRadio = None
@@ -1089,7 +1194,7 @@ module Prologue =
         spawnWave s 1
         s.OpeningHome <- s.Enemies |> Seq.map (fun e -> e.Position) |> Seq.toArray
         s.OpeningHomeRot <- s.Enemies |> Seq.map (fun e -> e.Rotation) |> Seq.toArray
-        pickNearestTarget s
+        pickTarget s None false
         s
 
     let isDone (s: PrologueState) = s.Phase = Done
@@ -1101,6 +1206,8 @@ module Prologue =
         s.ActiveRadio <- None
 
     let private enterBattle (s: PrologueState) =
+        // Auch beim Überspringen mitten im Signal gehört die erste Funklücke der Wraith.
+        s.ActiveRadio <- None
         s.Phase <- Battle
         s.PhaseTime <- 0.0
         s.VeilAlpha <- 0.0
@@ -1117,6 +1224,7 @@ module Prologue =
             s.Enemies.[i].Rotation <- s.OpeningHomeRot.[i]
         s.Bolts.Clear()
         s.Blasts.Clear()
+        s.Breakups.Clear()
         for ally in s.Allies do
             ally.HitFlash <- 0.0
         let claire = s.Allies.[int AllyKind.AllyBeryllium]
@@ -1128,7 +1236,7 @@ module Prologue =
         queueRadio s "prolog_03_wolfram_flank"
         queueRadio s "prolog_04_aether_tariff_open"
         queueRadio s "prolog_05_aether_audit_open"
-        pickNearestTarget s
+        pickTarget s None false
 
     let skipOpening (s: PrologueState) =
         if s.Phase = Opening then
@@ -1205,13 +1313,7 @@ module Prologue =
         struct (soonest, if soonest < infinity then TargetMonitor.bearing w.Rotation source else "")
 
     let private segSphereHit (a: Vec3) (b: Vec3) (center: Vec3) (radius: float) =
-        let ab = b - a
-        let lenSq = Vec3.lengthSq ab
-        let t =
-            if lenSq < 1e-8 then 0.0
-            else clamp 0.0 1.0 (Vec3.dot (center - a) ab / lenSq)
-        let closest = Vec3.lerp a b t
-        Vec3.distanceSq closest center <= radius * radius
+        CombatCore.segmentSphere a.X a.Y a.Z b.X b.Y b.Z center.X center.Y center.Z radius >= 0.0
 
     let private updateRadio (s: PrologueState) (dt: float) =
         match s.ActiveRadio with
@@ -1249,7 +1351,8 @@ module Prologue =
     let private absorb (w: WraithCraft) sector damage =
         w.ShieldSector <- sector
         w.ShieldFlash <- 0.65
-        WraithShield.absorb w.Shields sector damage
+        let struct (_, overflow) = CombatCore.resolveHit w.Shields w.Shield w.MaxShield sector false damage
+        overflow
 
     let private applyDamageToWraith (s: PrologueState) sector (dmg: float) (hitPos: Vec3) =
         let w = s.Wraith
@@ -1295,7 +1398,26 @@ module Prologue =
     /// So lange hält das Notschild von VOLLZUG-01 nach einer Schadensschwelle.
     let private aceGuardTime = 1.5
 
-    let private penetrate (s: PrologueState) (e: PrologueEnemy) player damage point =
+    let private destroyHull (s: PrologueState) (pos: Vec3) (velocity: Vec3) rotation radius hull cause direction =
+        let burst = ShipBreakup.start s.Breakups s.TotalTime pos velocity rotation radius hull cause direction
+        let tier =
+            match hull with
+            | ShipBreakup.Hull.Capital -> CombatVfx.TierCruiser
+            | ShipBreakup.Hull.Heavy -> CombatVfx.TierHeavy
+            | _ -> CombatVfx.TierLight
+        let size = radius * (if cause = ShipBreakup.Cause.Arc then 0.26 elif ShipBreakup.explosive cause then 0.72 else 0.52)
+        let v = burst.Drift
+        GpuParticles.withHeatTint (ShipBreakup.heatTint cause) (fun () ->
+            ParticleRecipes.blast s.TotalTime tier pos.X pos.Y pos.Z v.X v.Y v.Z size 1.0)
+        // Im Prolog gibt es keine Physik-Zünder. Wie bei den Kometenschweifen
+        // liegt der Geburtszeitpunkt dieser Funken in der Zukunft.
+        if hull >= ShipBreakup.Hull.Heavy then
+            for i in 2 .. 3 .. burst.Pieces.Length - 1 do
+                let piece = burst.Pieces.[i]
+                let p = pos + piece.Offset + v * piece.Delay
+                ParticleRecipes.secondary (s.TotalTime + piece.Delay) p.X p.Y p.Z v.X v.Y v.Z (radius * 0.25)
+
+    let private penetrate (s: PrologueState) (e: PrologueEnemy) player damage point cause direction =
         let duel = e.Role = AetherRole.Ace
         // Der Zweikampf gehört der Wraith: Feuer des Verbands kratzt VOLLZUG-01 nur an.
         let damage =
@@ -1339,8 +1461,13 @@ module Prologue =
                         | AetherKind.KindPanther -> 8.0
                         | _ -> 20.0
                     s.Relief <- min 20.0 (s.Relief + bought)
-            addBlast s e.Position (if e.IsCapital then 2.6 elif heavy then 1.2 else 0.75)
-                (if e.IsCapital then 320.0 elif heavy then e.Radius * 3.4 else e.Radius * 2.8) 0
+            let hull =
+                match e.Kind with
+                | AetherKind.KindCaracal -> ShipBreakup.Hull.Drone
+                | AetherKind.KindMargay | AetherKind.KindOcelot -> ShipBreakup.Hull.Fighter
+                | AetherKind.KindServal | AetherKind.KindGepard -> ShipBreakup.Hull.Heavy
+                | _ -> ShipBreakup.Hull.Capital
+            destroyHull s e.Position e.Velocity e.Rotation e.Radius hull cause direction
             s.AudioCues.Add(EnemyExplode(e.Position, heavy || duel))
             if duel && s.Duel = 1 then
                 // Zweikampf gewonnen: Die Jagdrotte bleibt eine Weile aus, die Wraith holt Luft.
@@ -1353,7 +1480,6 @@ module Prologue =
                 s.Wraith.BoostReserve <- 1.0
                 s.Wraith.BoostLocked <- false
                 s.Shake <- max s.Shake 0.45
-                addBlast s e.Position 1.5 64.0 0
                 addBlast s e.Position 1.1 90.0 2
             if s.PursuerIdx >= 0 && obj.ReferenceEquals(e, s.Enemies.[s.PursuerIdx]) then
                 s.PursuerIdx <- -1
@@ -1374,8 +1500,27 @@ module Prologue =
                 e.BreakAt <- s.BattleTime + 0.18
             s.AudioCues.Add(HullHit(point, false))
 
-    let private hitEnemy s e player damage point =
-        if not (armored e) then penetrate s e player damage point
+    let private hitEnemy s e player damage point cause direction =
+        if not (armored e) then penetrate s e player damage point cause direction
+
+    // Der Bolzen trifft den Aufbau im freien Flug. Wechsel des markierten Ziels
+    // nach dem Schuss, Rammen und Treffer auf die Panzerung lösen ihn nicht aus.
+    let private hitSystem (s: PrologueState) (e: PrologueEnemy) (b: PrologueBolt) =
+        for part in e.Systems do
+            if b.Alive && part.Integrity > 0.0 then
+                let center = systemPosition e part
+                if segSphereHit b.PrevPosition b.Position center part.Radius then
+                    b.Alive <- false
+                    part.Integrity <- max 0.0 (part.Integrity - b.Damage)
+                    s.HitMarkerTimer <- 0.16
+                    s.AudioCues.Add(HullHit(center, false))
+                    if part.Integrity <= 0.0 then
+                        addBlast s center 0.75 (part.Radius * 2.4) 0
+                        if part.Part = CapitalPart.Shield then part.Repair <- 24.0
+                        if part.Part = CapitalPart.Beam then
+                            e.MainBattery |> Option.iter Beam.reset
+                            e.BeamMount |> Option.iter (snd >> Beam.reset)
+                    else addBlast s center 0.2 4.0 2
 
     /// Messstrahl und Blitz können keine massiven Rümpfe durchqueren.
     /// Nur nahe am Strahl werden die tatsächlichen Rumpfscheiben abgetastet.
@@ -1421,13 +1566,25 @@ module Prologue =
         if ArcLance.tryFireClear w.Arc w.Position s.TargetIdx enemies.Count
                (fun i -> enemies.[i].Alive && not (armored enemies.[i])) (fun i -> enemies.[i].Position) clear then
             w.FireCooldown <- ArcLance.interval
+            w.FireTarget <- w.Arc.Hits.[0]
             s.ShotsFired <- s.ShotsFired + 1
             s.AudioCues.Add(ArcDischarge w.Arc.Hits.Count)
             for hop in 0 .. w.Arc.Hits.Count - 1 do
                 let e = enemies.[w.Arc.Hits.[hop]]
-                hitEnemy s e true (ArcLance.damage hop) e.Position
+                hitEnemy s e true (ArcLance.damage hop) e.Position ShipBreakup.Cause.Arc Vec3.zero
 
-    let private lockDuration = 1.4
+    let private lockDuration (e: PrologueEnemy) =
+        if disabled e CapitalPart.Sensors then 0.7 else 1.4
+
+    // Intakte Geschütze können den Sprengkopf noch vor dem Rumpf zünden.
+    // Erst ein offener Schild und beide ausgeschalteten Türme erlauben die
+    // volle Wirkung: ein Treffer auf Panther, zwei auf Smilodon.
+    let private torpedoDamage e =
+        if not (disabled e CapitalPart.Shield) then 480.0
+        else
+            let bonus part = if disabled e part then 240.0 else 0.0
+            720.0 + bonus CapitalPart.Beam + bonus CapitalPart.Guns
+
     let private lockRange = 1200.0
     let private lockCone = cos (10.0 * Math.PI / 180.0)
 
@@ -1445,8 +1602,9 @@ module Prologue =
             && Vec3.distanceSq w.Position s.Enemies.[target].Position <= lockRange * lockRange
             && onAxis w s.Enemies.[target] lockCone
             && clearLine s w.Position s.Enemies.[target].Position -1 target
-        pod.LockTime <- if acquiring then min lockDuration (pod.LockTime + dt) else 0.0
-        if launch && pod.LockTime >= lockDuration then
+        let duration = if acquiring then lockDuration s.Enemies.[target] else 1.4
+        pod.LockTime <- if acquiring then min duration (pod.LockTime + dt) else 0.0
+        if launch && pod.LockTime >= duration then
             pod.InFlight <- target
             pod.Remaining <- pod.Remaining - 1
             pod.LockTime <- 0.0
@@ -1479,21 +1637,29 @@ module Prologue =
                         match enemyHull enemy.Kind with
                         | ValueSome hull when contact hull enemy.Position enemy.Rotation ->
                             pod.InFlight <- -1
-                            penetrate s enemy true 480.0 pod.Position
-                            addBlast s pod.Position 0.85 40.0 0
+                            penetrate s enemy true (torpedoDamage enemy) pod.Position ShipBreakup.Cause.Torpedo pod.Velocity
+                            if enemy.Alive then addBlast s pod.Position 0.85 40.0 5
                             s.AudioCues.Add NiobImpact
                         | _ -> ()
 
-    let private laserOrigin (w: WraithCraft) =
-        w.Position + Quat.rotateVec3 w.Rotation (v 0.0 -0.34 0.12)
-
-    let private laserLead (origin: Vec3) (enemy: PrologueEnemy) =
+    let private leadTo weapon (origin: Vec3) (point: Vec3) (vel: Vec3) =
         // Die Bolzen erben keine Geschwindigkeit der Wraith.
-        let p = enemy.Position - origin
-        let vel = enemy.Velocity
-        let t = Ballistics.interceptTime p.X p.Y p.Z vel.X vel.Y vel.Z LaserSpeed
-        if t > 0.0 && t < LaserLife then ValueSome (enemy.Position + vel * t)
+        let p = point - origin
+        let t = CombatCore.leadTime weapon 1.0 p.X p.Y p.Z vel.X vel.Y vel.Z
+        if t > 0.0 then ValueSome (point + vel * t)
         else ValueNone
+
+    let private laserLead origin (enemy: PrologueEnemy) = leadTo laser origin enemy.Position enemy.Velocity
+
+    // Bis zur zugewandten Kante prüfen, einschließlich des eigenen Rumpfs
+    // des Ziels. Von oben ist etwa der Generator unter dem Kiel verdeckt.
+    let private systemLead s origin (e: PrologueEnemy) part =
+        let center = systemPosition e part
+        match leadTo laser origin center e.Velocity with
+        | ValueSome lead ->
+            let near = center + Vec3.normalize (origin - center) * part.Radius
+            if clearLine s origin near -1 -1 then ValueSome lead else ValueNone
+        | ValueNone -> ValueNone
 
     let private assistEdge = cos (5.0 * Math.PI / 180.0)
     let private assistInner = cos (3.0 * Math.PI / 180.0)
@@ -1501,29 +1667,40 @@ module Prologue =
 
     // Beide Läufe teilen sich die Visierachse. Die Zielwahl für T/N und die Lanze
     // bleibt unabhängig davon, welcher Vorhaltepunkt gerade am nächsten liegt.
-    let private laserAssist (s: PrologueState) =
+    let private laserAssist (s: PrologueState) mark =
         let origin = laserOrigin s.Wraith
         let forward = Quat.forward s.Wraith.Rotation
         let mutable best = assistEdge
         let mutable idx = -1
         let mutable point = Vec3.zero
+        let mutable system = ValueNone
+        let consider i part (lead: Vec3) =
+            let alignment = Vec3.dot forward (Vec3.normalize (lead - origin))
+            if alignment > best then
+                best <- alignment
+                idx <- i
+                point <- lead
+                system <- part
         for i in 0 .. s.Enemies.Count - 1 do
             let e = s.Enemies.[i]
             if e.Alive && not (armored e) then
                 match laserLead origin e with
-                | ValueSome lead ->
-                    let alignment = Vec3.dot forward (Vec3.normalize (lead - origin))
-                    if alignment > best then
-                        best <- alignment
-                        idx <- i
-                        point <- lead
+                | ValueSome lead -> consider i ValueNone lead
                 | ValueNone -> ()
+            elif e.Alive && e.IsCapital && i = s.TargetIdx then
+                for part in e.Systems do
+                    match systemLead s origin e part with
+                    | ValueSome lead ->
+                        mark part lead
+                        if part.Integrity > 0.0 then consider i (ValueSome part) lead
+                    | ValueNone -> ()
         let strength = min 1.0 ((best - assistEdge) / (assistInner - assistEdge))
-        struct (idx, point, strength)
+        struct (idx, point, strength, system)
 
     let private laserDirection (s: PrologueState) (muzzle: Vec3) =
         let forward = Quat.forward s.Wraith.Rotation
-        let struct (idx, point, strength) = laserAssist s
+        let struct (idx, point, strength, _) = laserAssist s (fun _ _ -> ())
+        s.Wraith.FireTarget <- idx
         if idx < 0 then forward
         else
             // Am Kegelrand sanft ausblenden und auch auf kurze Distanz den
@@ -1562,7 +1739,7 @@ module Prologue =
             w.BoostReserve <- max 0.0 (w.BoostReserve - dt / DuelFlight.burnSeconds -1)
             if w.BoostReserve <= 0.0 then w.BoostLocked <- true
         else
-            w.BoostReserve <- min 1.0 (w.BoostReserve + dt * 0.32 * WraithPower.rate w.Power WraithPower.Priority.Drive)
+            w.BoostReserve <- min 1.0 (w.BoostReserve + dt * 0.32 * CombatCore.rate w.Power CombatCore.Priority.Drive)
             if w.BoostLocked && w.BoostReserve >= 0.3 then w.BoostLocked <- false
         w.Boost <- if ctrl.Brake || w.BoostLocked then 0.0 else Flight.boostLevel w.Boost boosting dt
 
@@ -1598,9 +1775,58 @@ module Prologue =
     let private limitLength limit (velocity: Vec3) =
         if Vec3.lengthSq velocity > limit * limit then Vec3.normalize velocity * limit else velocity
 
-    /// B-2 hält die hintere Backbordstaffel. Der Kurs folgt dem Flugweg,
-    /// nicht der Rollachse der Wraith. Nur ein kurzer Abfangstoß löst die
-    /// Formation auf, danach sammelt sich Claire wieder hinter dem Spieler.
+    // Kurze Cockpitmeldungen belegen keinen Platz im getakteten Story-Funk.
+    let private claireCall (s: PrologueState) line =
+        if s.BattleTime >= s.ClaireCallUntil + 9.0 && line <> s.ClaireCall
+           && s.PursuerIdx < 0 && not (s.ActiveRadio |> Option.exists (fun r -> r.Cue.Speaker = "SILEX (Claire)")) then
+            s.ClaireCall <- line
+            s.ClaireCallUntil <- s.BattleTime + 2.8
+
+    // Bei gleicher Gefahr teilt Silex die Ziele mit der Wraith auf. Die Markierung
+    // allein verrät ihr noch nicht, welchen Jäger der Spieler gerade beschießt.
+    let private claireTarget (s: PrologueState) (ally: AllyShip) protect =
+        let w = s.Wraith
+        let firingAt = if w.FireTarget >= 0 && s.Enemies.[w.FireTarget].Alive then w.FireTarget else -1
+        let mutable target = -1
+        let mutable best = struct (0, false, false, false, -infinity)
+        for i in 0 .. s.Enemies.Count - 1 do
+            let e = s.Enemies.[i]
+            if e.Alive && (e.Role = AetherRole.Hunter || e.Role = AetherRole.Wing || e.Role = AetherRole.Escort) then
+                let delta = w.Position - e.Position
+                let d = Vec3.lengthSq delta
+                if d < 640.0 * 640.0 && Vec3.distanceSq ally.Position e.Position >= 95.0 * 95.0 then
+                    let sector = WraithShield.sector w.Rotation (e.Position - w.Position)
+                    let volley = e.WraithVolleyUntil > s.BattleTime
+                    let attacking = e.Objective = "WRAITH" && s.BattleTime >= s.VeilUntil
+                    let danger =
+                        if (volley || attacking) && w.Shields.[sector] <= 0.0 then 4
+                        elif volley then 3
+                        elif attacking then 2
+                        // Bei bloßer Annäherung erst in der Nähe ausscheren.
+                        elif d < 510.0 * 510.0 && Vec3.dot delta e.Velocity > 0.5 * sqrt (d * Vec3.lengthSq e.Velocity) then 1
+                        else 0
+                    // Bei Gleichstand im Heck helfen und einen begonnenen Anflug durchziehen.
+                    let rank = struct (danger, i <> firingAt, sector = 2, i = s.CoverTarget, -d)
+                    if danger > 0 && rank > best then
+                        target <- i
+                        best <- rank
+        if target >= 0 && (target <> s.CoverTarget || protect) then
+            let e = s.Enemies.[target]
+            let sector = WraithShield.sector w.Rotation (e.Position - w.Position)
+            if w.Shields.[sector] <= 0.0 then
+                match sector with
+                | 1 -> claireCall s "Rechts offen. Ich deck dich!"
+                | 3 -> claireCall s "Links offen. Ich deck dich!"
+                | 2 -> claireCall s "Schild weg! Ich nehm dein Heck!"
+                | _ -> claireCall s "Vorne offen. Ich geh dazwischen!"
+            elif firingAt >= 0 && target <> firingAt then claireCall s "Bleib dran, ich nehm den Zweiten!"
+            elif sector = 2 then claireCall s "Ich nehm dir den vom Heck!"
+            elif e.WraithVolleyUntil > s.BattleTime then claireCall s "Allez, den Schützen nehm ich!"
+        s.ClaireReviewAt <- s.BattleTime + 0.35
+        target
+
+    /// Nach dem gemeinsamen Start öffnet Silex die Formation. Sie fliegt
+    /// auf der Flanke und lässt der Wraith Platz zum Rollen und Abdrehen.
     let private updateClaire (s: PrologueState) (ally: AllyShip) dt =
         let w = s.Wraith
         let fraction = ally.Hull / ally.MaxHull
@@ -1608,24 +1834,28 @@ module Prologue =
         let distance = Vec3.length trailing
         let threatened = s.PursuerIdx >= 0
         let now = s.BattleTime
+        let intent () =
+            PilotPersonality.Claire.intent (w.Shield / w.MaxShield) (w.Hull / w.MaxHull) (Array.contains 0.0 w.Shields)
         if fraction < 0.5 || threatened then s.CoverTarget <- -1
         elif s.CoverTarget >= 0 then
             let bandit = s.Enemies.[s.CoverTarget]
-            if not bandit.Alive || distance > 380.0 || now >= s.BreakUntil
-               || Vec3.distanceSq ally.Position bandit.Position < 115.0 * 115.0 then
+            if not bandit.Alive || distance > 440.0 || now >= s.BreakUntil
+               || Vec3.distanceSq ally.Position bandit.Position < 95.0 * 95.0 then
                 s.CoverTarget <- -1
-                s.BreakUntil <- now + 4.0
-        elif distance < 240.0 && now > s.BreakUntil then
-            let mutable nearest = 510.0 * 510.0
-            for i in 0 .. s.Enemies.Count - 1 do
-                let e = s.Enemies.[i]
-                if e.Alive && (e.Role = AetherRole.Hunter || e.Role = AetherRole.Wing || e.Role = AetherRole.Escort) then
-                    let delta = w.Position - e.Position
-                    let d = Vec3.lengthSq delta
-                    if d < nearest && Vec3.dot delta e.Velocity > 0.5 * sqrt (d * Vec3.lengthSq e.Velocity) then
-                        nearest <- d
-                        s.CoverTarget <- i
-            if s.CoverTarget >= 0 then s.BreakUntil <- now + 3.2
+                s.BreakUntil <- now + 2.4
+            else
+                // Neue Bedrohungen im Anflug prüfen, bei Schildbruch sofort.
+                let protect = s.ClaireIntent = PilotPersonality.Kind.Aggressive && intent () = PilotPersonality.Kind.Loyal
+                if protect || now >= s.ClaireReviewAt then
+                    let target = claireTarget s ally protect
+                    if target >= 0 then s.CoverTarget <- target
+                    if protect then s.ClaireIntent <- PilotPersonality.Kind.Loyal
+        elif distance < 275.0 && now > s.BreakUntil then
+            s.CoverTarget <- claireTarget s ally false
+            if s.CoverTarget >= 0 then
+                s.ClaireIntent <- intent ()
+                s.BreakUntil <- now + 3.2
+        if s.CoverTarget < 0 then s.ClaireIntent <- PilotPersonality.Kind.Standard
 
         if fraction < 0.2 then
             s.ClaireVelocity <- Quat.forward ally.Rotation * 2.5
@@ -1640,6 +1870,7 @@ module Prologue =
             let up = Vec3.cross right axis
             let mutable pace = 165.0
             let mutable feed = w.Velocity
+            let mutable slack = 0.0
             let desired =
                 if fraction < 0.5 then
                     pace <- 46.0
@@ -1649,25 +1880,53 @@ module Prologue =
                     // Aus der Verfolgerlinie scheren und ihn vor die Wraith ziehen.
                     let phase = (now - 57.0) * 0.95
                     pace <- 235.0
-                    w.Position + axis * 165.0 - right * (94.0 + 62.0 * cos phase) + up * (24.0 + 35.0 * sin phase)
+                    w.Position + axis * 205.0 - right * (165.0 + 42.0 * cos phase) + up * (48.0 + 30.0 * sin phase)
                 elif s.CoverTarget >= 0 then
                     let e = s.Enemies.[s.CoverTarget]
-                    feed <- Vec3.zero
-                    e.Position + e.Velocity * 0.75 - right * 58.0 + up * 26.0
+                    pace <- 205.0
+                    // Von der aktuellen Flanke aus schießen. Auch bei Schildbruch
+                    // bleibt die Bahn zwischen der Wraith und ihrem Ziel frei.
+                    let cover = s.ClaireIntent = PilotPersonality.Kind.Loyal
+                    let flank = if Vec3.dot trailing right > 0.0 then right else -right
+                    let reach = if cover then 155.0 else 340.0
+                    let run = limitLength reach (e.Position + e.Velocity * 0.75 - w.Position)
+                    let width = if cover then 140.0 else 170.0
+                    if not cover then feed <- Vec3.zero
+                    w.Position + run + flank * max 35.0 (width - Vec3.dot run flank) + up * 52.0
                 else
                     if distance > 260.0 || speed > 155.0 then pace <- 245.0
-                    w.Position - right * (90.0 + 0.18 * speed) - axis * (74.0 + 0.34 * speed) + up * 26.0
-            let mutable wanted = feed + (desired - ally.Position) * 1.15
-            // Bei einem kreuzenden Kurs rechtzeitig aus der Schussbahn steigen.
+                    // Kleine Kurskorrekturen der Wraith muss sie nicht mitfliegen.
+                    slack <- 24.0
+                    w.Position - right * (170.0 + 0.1 * speed) - axis * 108.0 + up * 50.0
+            let error = desired - ally.Position
+            let mutable wanted = feed + (error - limitLength slack error) * 1.15
+            // Bei kreuzenden Kursen schon vor der engsten Annäherung ausweichen.
             let relative = s.ClaireVelocity - w.Velocity
-            let closest = clamp 0.0 0.8 (-Vec3.dot trailing relative / max 1.0 (Vec3.lengthSq relative))
+            let closest = clamp 0.0 1.25 (-Vec3.dot trailing relative / max 1.0 (Vec3.lengthSq relative))
             let miss = Vec3.mulAdd trailing relative closest
-            if Vec3.lengthSq miss < 76.0 * 76.0 then
-                let away = Vec3.normalize (miss + up * 18.0)
-                wanted <- wanted + away * (165.0 * (1.0 - Vec3.length miss / 76.0))
+            if Vec3.lengthSq miss < 155.0 * 155.0 then
+                let away = if Vec3.lengthSq miss > 1.0 then Vec3.normalize miss else up
+                wanted <- wanted + away * (280.0 * (1.0 - Vec3.length miss / 155.0))
+            // Im Drift liegt das Visier oft weit neben der Flugrichtung.
+            let sight = Quat.forward w.Rotation
+            let depth = Vec3.dot trailing sight
+            if depth > 0.0 && depth < 440.0 then
+                let lateral = trailing - sight * depth
+                let clearance = 65.0 + depth * 0.16
+                if Vec3.lengthSq lateral < clearance * clearance then
+                    let escape = if Vec3.lengthSq lateral > 1.0 then Vec3.normalize lateral else Quat.up w.Rotation
+                    wanted <- wanted + escape * (210.0 * (1.0 - Vec3.length lateral / clearance))
             let change = limitLength pace wanted - s.ClaireVelocity
             s.ClaireVelocity <- s.ClaireVelocity + limitLength (195.0 * dt) (change * (1.0 - exp (-3.5 * dt)))
-            let direction = if Vec3.lengthSq s.ClaireVelocity > 100.0 then Vec3.normalize s.ClaireVelocity else axis
+            // Seitlich vorbeifliegen und dabei die Nase auf dem Vorhaltepunkt halten.
+            let direction =
+                if s.CoverTarget >= 0 then
+                    let e = s.Enemies.[s.CoverTarget]
+                    match leadTo silexLaser ally.Position e.Position e.Velocity with
+                    | ValueSome aim -> aim - ally.Position
+                    | ValueNone -> e.Position - ally.Position
+                elif Vec3.lengthSq s.ClaireVelocity > 100.0 then s.ClaireVelocity
+                else axis
             ally.Rotation <- Quat.slerp ally.Rotation (Quat.lookRotation direction up) (1.0 - exp (-5.0 * dt))
         ally.Position <- Vec3.mulAdd ally.Position s.ClaireVelocity dt
 
@@ -1699,7 +1958,7 @@ module Prologue =
         if crosses (warningAt - 0.35) then
             flagship.Alive <- false
             flagship.Hull <- 0.0
-            addBlast s flagship.Position 5.5 510.0 0
+            destroyHull s flagship.Position Vec3.zero flagship.Rotation 150.0 ShipBreakup.Hull.Capital ShipBreakup.Cause.Impact Vec3.zero
             addBlast s flagship.Position 3.0 660.0 1
             s.AudioCues.Add(CapitalExplode flagship.Position)
             s.Shake <- 0.95
@@ -1707,7 +1966,7 @@ module Prologue =
         if crosses (lockAt - 0.2) && claire.Alive then
             claire.Alive <- false
             claire.Hull <- 0.0
-            addBlast s claire.Position 1.6 56.0 0
+            destroyHull s claire.Position s.ClaireVelocity claire.Rotation 9.0 ShipBreakup.Hull.Fighter ShipBreakup.Cause.Impact Vec3.zero
             s.AudioCues.Add(EnemyExplode(claire.Position, true))
         if crosses lockAt then
             s.MultiLock <- true
@@ -1765,7 +2024,7 @@ module Prologue =
         | AllyKind.AllyRhodium -> 11.0
         | _ -> 7.5
 
-    let private hitAlly (s: PrologueState) (ally: AllyShip) damage =
+    let private hitAlly (s: PrologueState) (ally: AllyShip) damage heavy direction =
         ally.HitFlash <- 1.0
         // Die Durchbrüche bei Osmium und Claire folgen ihren Funksequenzen.
         match ally.Kind with
@@ -1783,7 +2042,10 @@ module Prologue =
             ally.Hull <- max floor (ally.Hull - damage)
             if ally.Hull <= 0.0 then
                 ally.Alive <- false
-                addBlast s ally.Position 1.4 (allyRadius ally.Kind * 3.0) 0
+                let radius = allyRadius ally.Kind
+                let hull = if radius > 10.0 then ShipBreakup.Hull.Heavy else ShipBreakup.Hull.Fighter
+                let effect = if heavy then ShipBreakup.Cause.Battery else ShipBreakup.Cause.Hostile
+                destroyHull s ally.Position Vec3.zero ally.Rotation radius hull effect direction
                 s.AudioCues.Add(EnemyExplode(ally.Position, false))
 
     /// Eine Funkzeile ist zu hören, sobald sie läuft oder gelaufen ist.
@@ -1815,8 +2077,10 @@ module Prologue =
                 match e.Kind with
                 | AetherKind.KindServal -> rate <- rate + 0.2
                 | AetherKind.KindGepard -> rate <- rate + 0.4
-                | AetherKind.KindPanther -> rate <- rate + 0.35
-                | AetherKind.KindSmilodon -> rate <- rate + 1.1
+                | AetherKind.KindPanther | AetherKind.KindSmilodon ->
+                    let pressure = if e.Kind = AetherKind.KindPanther then 0.35 else 1.1
+                    if not (disabled e CapitalPart.Beam) then rate <- rate + pressure * 0.75
+                    if not (disabled e CapitalPart.Guns) then rate <- rate + pressure * 0.25
                 | _ -> ()
         rate
 
@@ -1847,6 +2111,8 @@ module Prologue =
                     s.CoverImpact <- b.Position
                     s.CoverFlash <- 0.16
                     s.CoverSaves <- s.CoverSaves + 1
+                    if guard = int AllyKind.AllyBeryllium && s.Allies.[guard].Hull >= 0.5 * s.Allies.[guard].MaxHull then
+                        claireCall s "Den hab ich dir abgefangen, Banshee!"
                     s.CoverReady <- now + (if emergency then 6.0 else 2.4)
                     if emergency then s.ReserveReady <- now + 16.0
                     s.AudioCues.Add(FtaIntercept s.CoverOrigin)
@@ -1945,7 +2211,9 @@ module Prologue =
     let private advance (e: PrologueEnemy) (station: Vec3) dt =
         let delta = station - e.Position
         let dist = Vec3.length delta
-        let wanted = if dist > 1.0 then delta * (min e.Speed (dist * 0.8) / dist) else Vec3.zero
+        let wanted =
+            if dist > 1.0 && not (disabled e CapitalPart.Drive) then delta * (min e.Speed (dist * 0.8) / dist)
+            else Vec3.zero
         e.Velocity <- Vec3.lerp e.Velocity wanted (min 1.0 (dt * 1.6))
         e.Position <- e.Position + e.Velocity * dt
 
@@ -2051,9 +2319,19 @@ module Prologue =
     let private noteVolley (s: PrologueState) (e: PrologueEnemy) speed life =
         e.WraithVolleyUntil <- s.BattleTime + min life (Vec3.distance e.Position s.Wraith.Position / speed)
 
+    let private contactGap (e: PrologueEnemy) = e.Radius * 0.55 + 4.5
+
+    let private avoidWraith (w: WraithCraft) (e: PrologueEnemy) =
+        if e.Kind >= AetherKind.KindServal || e.Speed <= 0.0 then ValueNone
+        else
+            let time = CombatThreat.shipTime e.Position e.Velocity w.Position w.Velocity (contactGap e + 8.0) 0.85
+            if time < infinity then
+                ValueSome (CombatThreat.passDirection (w.Position - e.Position) (w.Velocity - e.Velocity) time)
+            else ValueNone
+
     /// Anlauf von vorn, abdrehen, ins Heck setzen, Feuerstöße aus dem Heck. Hat die
     /// Wraith ihn im Visier oder trifft sie ihn, bricht er in wechselnde Richtungen aus.
-    let private updateAce (s: PrologueState) (e: PrologueEnemy) (veiled: bool) dt =
+    let private updateAce (s: PrologueState) (e: PrologueEnemy) (veiled: bool) escape dt =
         let w = s.Wraith
         let wf = Quat.forward w.Rotation
         let delta = w.Position - e.Position
@@ -2135,6 +2413,9 @@ module Prologue =
         if s.AceSighted < 0.0 && s.AceMode <> 3 then
             rate <- rate * 0.5
             speed <- min speed 160.0
+        match escape with
+        | ValueSome axis -> aim <- axis
+        | ValueNone -> ()
         let next = turnToward heading aim (rate * dt)
         let pace = speed0 + clamp (-70.0 * dt) (90.0 * dt) (speed - speed0)
         e.Velocity <- next * pace
@@ -2144,7 +2425,7 @@ module Prologue =
         let roof = Vec3.unitY + lateral * 1.6
         if abs next.Y < 0.97 then
             e.Rotation <- Quat.slerp e.Rotation (Quat.lookRotation next (Vec3.normalize roof)) (1.0 - exp (-9.0 * dt))
-        if veiled then s.AceBurst <- 0
+        if veiled || ValueOption.isSome escape then s.AceBurst <- 0
         elif s.AceBurst > 0 then
             if e.FireCooldown <= 0.0 then
                 s.AceBurst <- s.AceBurst - 1
@@ -2165,6 +2446,11 @@ module Prologue =
             | 4 -> " · DUELL OFFEN"
             | _ -> ""
         sprintf "%d ABSCHÜSSE · %d SCHWERE%s · VERBAND %d:%02d GEHALTEN" s.Kills s.HeavyKills duel (held / 60) (held % 60)
+
+    /// Das Wrack bestätigt den Verlust von B-2. Claires Schicksal bleibt offen.
+    let flightLog (s: PrologueState) =
+        if s.Allies.[int AllyKind.AllyBeryllium].Alive then tally s
+        else tally s + " · SILEX VERMISST"
 
     /// Das Ziel aus dem letzten KI-Schritt. Ein aktiver Abwehrstrahl hat Vorrang.
     let enemyObjective (s: PrologueState) (e: PrologueEnemy) : string =
@@ -2193,7 +2479,7 @@ module Prologue =
                     nearest <- distance
         best
 
-    let private stepBattle (s: PrologueState) (ctrl: PrologueInput) (dt: float) =
+    let private stepBattle (s: PrologueState) (ctrl: PrologueInput) camera (dt: float) =
         let previousTime = s.BattleTime
         s.BattleTime <- s.BattleTime + dt
         let w = s.Wraith
@@ -2208,9 +2494,11 @@ module Prologue =
 
         // Schild-Erholung
         w.ShieldFlash <- max 0.0 (w.ShieldFlash - dt)
-        if w.ShieldDelay > 0.0 then w.ShieldDelay <- max 0.0 (w.ShieldDelay - dt)
-        elif w.Shield < w.MaxShield then
-            WraithShield.recharge w.Shields (24.0 * dt * WraithPower.rate w.Power WraithPower.Priority.Shields)
+        // Der Gesamtwert der Wraith ist ein Getter über die vier Felder.
+        // Eine Zuweisung an w.Shield würde die Verteilung zurücksetzen.
+        let regen = 24.0 * CombatCore.rate w.Power CombatCore.Priority.Shields
+        CombatCore.recharge w.Shields true w.Shield w.MaxShield w.ShieldDelay regen dt |> ignore
+        w.ShieldDelay <- max 0.0 (w.ShieldDelay - dt)
 
         // Welle-1-Funk nach kurzem Gefechtseinstieg + Claires Story-Bogen
         if s.BattleTime >= 6.0 then queueRadio s "prolog_06_rhodium_swarms"
@@ -2235,13 +2523,22 @@ module Prologue =
             spawnWave s 2
         if s.Wave2Spawned && (s.BattleTime >= 119.0 || (s.BattleTime >= 108.0 && s.Kills >= 6)) then
             queueRadio s "prolog_12b_beryllium_hit"
+        if s.Wave2Spawned && not s.Wave3Spawned && spoken s "prolog_12b_beryllium_hit" then
+            queueRadio s "prolog_12c_bora_malfunction"
         if not s.Wave3Spawned && (s.BattleTime >= 145.0 || (s.BattleTime >= 130.0 && s.Kills >= 10)) then
             spawnWave s 3
-        // Claires Notruf wartet, bis die Niob den Schnitt durch die Wolfram gemeldet hat.
-        if s.Wave3Spawned && staged s BeatBowCut && (s.BattleTime >= 185.0 || (s.BattleTime >= 166.0 && s.Kills >= 12)) then
+        if s.Wave3Spawned && not s.EscalationStarted && spoken s "prolog_16_niob_wolfram_burning" then
+            queueRadio s "prolog_16a_bollwerk_flee"
+        // Silex' Notruf wartet auf Hagel und Brenner, bleibt aber rechtzeitig vor dem Kapitulations-Block.
+        if s.Wave3Spawned && staged s BeatBowCut && spoken s "prolog_16a_bollwerk_flee"
+           && (s.BattleTime >= 185.0 || (s.BattleTime >= 166.0 && s.Kills >= 12) || not s.EscalationStarted) then
             queueRadio s "prolog_16b_beryllium_trapped"
+        if s.Wave3Spawned && not s.EscalationStarted && spoken s "prolog_16b_beryllium_trapped" then
+            queueRadio s "prolog_16c_kranich_surrender"
+            queueRadio s "prolog_16d_aether_reject"
+            queueRadio s "prolog_16e_hagel_panic"
 
-        // AUDIT-09 schreibt den schwarzen Jäger ab: Ab jetzt hält die Feuerleitung
+        // AUDIT-09 schreibt die Wraith ab. Ab jetzt hält die Feuerleitung
         // vor, und eine eigene Rotte bleibt an der Wraith.
         if not s.Marked && spoken s "prolog_12_aether_audit_writeoff" then
             s.Marked <- true
@@ -2434,35 +2731,32 @@ module Prologue =
         let attacker = if ctrl.TargetAttacker then pickAttacker s else -1
         if attacker >= 0 then s.TargetIdx <- attacker
         elif ctrl.TargetNearest then
-            pickNearestTarget s
+            pickTarget s camera false
             if s.TargetIdx = s.PursuerIdx then s.OfferPursuer <- false
         elif ctrl.CycleTarget && s.OfferPursuer && s.PursuerIdx >= 0 then
             s.TargetIdx <- s.PursuerIdx
             s.OfferPursuer <- false
-        elif ctrl.CycleTarget && s.Enemies.Count > 0 then
-            let mutable found = -1
-            for stepI in 1 .. s.Enemies.Count do
-                let idx = (max 0 s.TargetIdx + stepI) % s.Enemies.Count
-                if found < 0 && s.Enemies.[idx].Alive then found <- idx
-            s.TargetIdx <- found
+        elif ctrl.CycleTarget then
+            pickTarget s camera true
         elif s.TargetIdx < 0 || s.TargetIdx >= s.Enemies.Count || not s.Enemies.[s.TargetIdx].Alive then
-            pickNearestTarget s
+            pickTarget s camera false
 
         flyWraith s ctrl dt
         updateSupport s ctrl.LaunchTorpedo dt
 
         // Ein gemeinsamer Abzug in Slot 1. Wechseln umgeht die Schusspause nicht.
-        let weaponPower = WraithPower.rate w.Power WraithPower.Priority.Weapons
+        let weaponPower = CombatCore.rate w.Power CombatCore.Priority.Weapons
         ArcLance.tickPowered w.Arc weaponPower dt
         w.FireCooldown <- max 0.0 (w.FireCooldown - dt)
+        if w.FireCooldown <= 1e-9 then w.FireTarget <- -1
         if ctrl.Fire && w.FireCooldown <= 1e-9 && w.Arc.Selected then
             fireArc s
         elif ctrl.Fire && w.FireCooldown <= 1e-9 then
-            w.FireCooldown <- 0.14 / weaponPower
+            w.FireCooldown <- CombatCore.shotInterval laser.Interval weaponPower false
             w.BarrelToggle <- 1 - w.BarrelToggle
             let side = if w.BarrelToggle = 0 then -3.15 else 3.15
             let muzzle = laserOrigin w + Quat.right w.Rotation * side
-            fireBolt s 0 muzzle (laserDirection s muzzle) LaserSpeed 12.0 LaserLife
+            fireBolt s 0 muzzle (laserDirection s muzzle) laser.Speed laser.Damage laser.Life
             s.ShotsFired <- s.ShotsFired + 1
             s.AudioCues.Add(WraithLaser muzzle)
 
@@ -2530,13 +2824,21 @@ module Prologue =
                     let tgt = s.Enemies.[target]
                     // Nur auf Ziele in Reichweite, immer mit Vorhalt.
                     let range = Vec3.distance ally.Position tgt.Position
-                    if tgt.Alive && not (armored tgt) && range < 760.0
-                       && (not claireFlying || Vec3.dot (Quat.forward ally.Rotation) (tgt.Position - ally.Position) > range * 0.8) then
-                        ally.FireCooldown <- if ally.Kind = AllyKind.AllyOsmium then 1.4 else 1.8
-                        let dir = Vec3.normalize (tgt.Position + tgt.Velocity * (range / 360.0) - ally.Position)
-                        fireBolt s 1 ally.Position dir 360.0 8.0 2.2
-                        if ally.Kind = AllyKind.AllyBeryllium || ally.Kind = AllyKind.AllyOsmium then
-                            s.AudioCues.Add(AllyLaser ally.Position)
+                    if tgt.Alive && not (armored tgt) && range < 760.0 then
+                        if claireFlying then
+                            match leadTo silexLaser ally.Position tgt.Position tgt.Velocity with
+                            | ValueSome aim ->
+                                let dir = Vec3.normalize (aim - ally.Position)
+                                if Vec3.dot (Quat.forward ally.Rotation) dir > 0.8 then
+                                    ally.FireCooldown <- silexLaser.Interval
+                                    fireBolt s 1 ally.Position dir silexLaser.Speed silexLaser.Damage silexLaser.Life
+                                    s.AudioCues.Add(AllyLaser ally.Position)
+                            | ValueNone -> ()
+                        else
+                            ally.FireCooldown <- if ally.Kind = AllyKind.AllyOsmium then 1.4 else 1.8
+                            let dir = Vec3.normalize (tgt.Position + tgt.Velocity * (range / 360.0) - ally.Position)
+                            fireBolt s 1 ally.Position dir 360.0 8.0 2.2
+                            if ally.Kind = AllyKind.AllyOsmium then s.AudioCues.Add(AllyLaser ally.Position)
 
         // AETHER: Die Feuerlinie hält Abstand und schießt im gemeinsamen Takt.
         // Rotten laufen in Formation an, die Kreuzer rücken von weit hinten vor.
@@ -2563,11 +2865,15 @@ module Prologue =
                 e.Objective <- "—"
                 let mutable engaged = false
                 let elapsed = s.BattleTime - e.BreakAt
-                let breaking = elapsed >= 0.0 && elapsed < 1.7 && e.Speed > 0.0
+                let escape = avoidWraith w e
+                let breaking =
+                    e.Role <> AetherRole.Ace &&
+                    (ValueOption.isSome escape || (elapsed >= 0.0 && elapsed < 1.7 && e.Speed > 0.0))
                 if breaking then
                     // Ausweichgeschwindigkeit stetig aufbauen, danach wieder
                     // eindrehen. Die übrigen Maschinen halten ihre Plätze.
-                    let desired = e.BreakAxis * e.Speed + Quat.forward e.Rotation * (0.45 * e.Speed)
+                    let axis = ValueOption.defaultValue e.BreakAxis escape
+                    let desired = axis * e.Speed + Quat.forward e.Rotation * (0.45 * e.Speed)
                     e.Velocity <- e.Velocity + limitLength (220.0 * dt) (desired - e.Velocity)
                     e.Position <- Vec3.mulAdd e.Position e.Velocity dt
                     e.Rotation <- Quat.slerp e.Rotation (Quat.lookRotation e.Velocity Vec3.unitY) (1.0 - exp (-6.0 * dt))
@@ -2623,17 +2929,22 @@ module Prologue =
                         if rank % 2 = 0 then s.AudioCues.Add(EnemyLaser e.Position)
                     e.Objective <- if e.WraithVolleyUntil > s.BattleTime && not veiled then "WRAITH" else primaryName
                 | AetherRole.Capital ->
+                    let shield = e.Systems.[int CapitalPart.Shield]
+                    if shield.Repair > 0.0 then
+                        shield.Repair <- max 0.0 (shield.Repair - dt)
+                        if shield.Repair <= 0.0 then shield.Integrity <- shield.MaxIntegrity
                     e.Objective <- primaryName
                     advance e e.Station dt
                     let facing = flagship.Position - e.Position
-                    e.Rotation <- Quat.slerp e.Rotation (Quat.lookRotation (Vec3.normalize facing) Vec3.unitY) (1.0 - exp (-0.8 * dt))
-                    if fireOrder && e.FireCooldown <= 0.0 && Vec3.distanceSq e.Position primary < 2700.0 * 2700.0 then
+                    if not (disabled e CapitalPart.Drive) then
+                        e.Rotation <- Quat.slerp e.Rotation (Quat.lookRotation (Vec3.normalize facing) Vec3.unitY) (1.0 - exp (-0.8 * dt))
+                    if fireOrder && not (disabled e CapitalPart.Guns) && e.FireCooldown <= 0.0 && Vec3.distanceSq e.Position primary < 2700.0 * 2700.0 then
                         e.FireCooldown <- 2.2
                         launchBolt true s 2 e.Position (primary - e.Position) 600.0 e.Damage 4.6
                         s.AudioCues.Add(EnemyLaser e.Position)
                     match e.MainBattery with
                     | Some beam ->
-                        if s.FireFree && flagship.Alive then
+                        if s.FireFree && flagship.Alive && not (disabled e CapitalPart.Beam) then
                             engaged <- true
                             let wolfram = s.Allies.[int AllyKind.AllyWolfram]
                             if e.Kind = AetherKind.KindPanther && wolfram.Alive && not (staged s BeatBowCut) then
@@ -2651,7 +2962,7 @@ module Prologue =
                     | None -> ()
                 | AetherRole.Ace ->
                     e.Objective <- "WRAITH"
-                    updateAce s e veiled dt
+                    updateAce s e veiled escape dt
                 | _ when breaking -> ()
                 | AetherRole.Escort ->
                     let lead = s.Enemies.[e.Flight]
@@ -2702,8 +3013,17 @@ module Prologue =
                     let offset = w.Position - beam.Emitter
                     let distance = Vec3.length offset
                     if beam.Charge <= 0.0 then beam.Axis <- Vec3.normalize offset
+                    // Die Optik sitzt oben. Unter dem Kiel oder hinter dem
+                    // Kommandoturm decken die Aufbauten auch die Wraith.
+                    let clearArc () =
+                        if not e.IsCapital then true
+                        else
+                            let start = beam.Emitter + offset * (e.Systems.[int CapitalPart.Beam].Radius / distance)
+                            clearLine s start w.Position -1 -1
                     let power =
-                        if not engaged && not veiled && distance > WraithHitRadius && Beam.inCone beam offset distance then
+                        if not engaged && not veiled && not (disabled e CapitalPart.Beam)
+                           && distance > WraithHitRadius && distance <= beam.Profile.Range
+                           && Beam.inCone beam offset distance && clearArc () then
                             beam.Impact <- w.Position - offset * (WraithHitRadius / distance)
                             Beam.power beam.Profile distance
                         else 0.0
@@ -2756,7 +3076,7 @@ module Prologue =
                     if depth > 0.0 then bounce s depth normal
                 | ValueNone ->
                     // Rammen: Eine Drohne überlebt das nicht, ein Jäger selten.
-                    let gap = e.Radius * 0.55 + 4.5
+                    let gap = contactGap e
                     let apart = w.Position - e.Position
                     let d2 = Vec3.lengthSq apart
                     if d2 < gap * gap then
@@ -2766,7 +3086,7 @@ module Prologue =
                         if s.BattleTime >= s.BumpAt then
                             s.BumpAt <- s.BattleTime + 0.45
                             scrape s 14.0 e.Position
-                            hitEnemy s e true 40.0 e.Position
+                            hitEnemy s e true 40.0 e.Position ShipBreakup.Cause.Impact normal
 
         // Projektile bewegen & Kollisionen prüfen
         for i = s.Bolts.Count - 1 downto 0 do
@@ -2782,15 +3102,18 @@ module Prologue =
                 elif b.Team = 0 || b.Team = 1 then
                     for e in s.Enemies do
                         if b.Alive && e.Alive then
+                            if b.Team = 0 && e.IsCapital && Vec3.distanceSq b.Position e.Position < 400.0 * 400.0 then
+                                hitSystem s e b
                             let hit =
                                 match enemyHull e.Kind with
                                 | ValueSome hull ->
                                     insideHull hull e.Position e.Rotation b.Position 1.5 || insideHull hull e.Position e.Rotation mid 1.5
                                 | ValueNone ->
                                     segSphereHit b.PrevPosition b.Position e.Position (e.Radius + (if b.Team = 0 then 1.5 else 2.5))
-                            if hit then
+                            if b.Alive && hit then
                                 b.Alive <- false
-                                hitEnemy s e (b.Team = 0) b.Damage b.Position
+                                let cause = if b.Team = 0 then ShipBreakup.Cause.Wraith else ShipBreakup.Cause.Allied
+                                hitEnemy s e (b.Team = 0) b.Damage b.Position cause b.Velocity
                     // Eigene Rümpfe schlucken Fehlschüsse der Wraith.
                     if b.Alive && b.Team = 0 then
                         for a in 0 .. 3 do
@@ -2817,7 +3140,7 @@ module Prologue =
                                     b.Alive <- false
                                     // Jägerfeuer blitzt an den drei großen FTA-Rümpfen ab.
                                     // Hauptbatterien und die geskripteten Systemtreffer bleiben wirksam.
-                                    if a >= 3 || b.Heavy then hitAlly s ally b.Damage
+                                    if a >= 3 || b.Heavy then hitAlly s ally b.Damage b.Heavy b.Velocity
                                     else ally.HitFlash <- 1.0
                                     if a = int AllyKind.AllyIridium && s.Wave2Spawned && not (staged s BeatTankHit)
                                        && s.BattleTime >= s.WaveAt + 7.0 then tankHit ()
@@ -2931,6 +3254,8 @@ module Prologue =
         // Die Wraith hält mit Claire hinter dem Verband und startet mit dem letzten Schnitt.
         let w = s.Wraith
         // Das Tarnfeld bricht mit einem Cyan-Ring und Funken zusammen.
+        if t >= decloakAt && t - dt < decloakAt && t < OpeningDuration then
+            queueRadio s "prolog_00_banshee_online"
         let drop = decloakAt + decloakTime * 0.3
         if t >= drop && t - dt < drop then
             addBlast s w.Position 0.45 20.0 1
@@ -2945,11 +3270,12 @@ module Prologue =
         claire.Position <- w.Position + claireWing
         claire.Rotation <- w.Rotation
 
-    let step (s: PrologueState) (ctrl: PrologueInput) (dt: float) =
+    let private stepWithCamera (s: PrologueState) (ctrl: PrologueInput) camera (dt: float) =
         if s.Phase = Done then ()
         else
             let dt = clamp 0.0 0.1 dt
             s.TotalTime <- s.TotalTime + dt
+            ShipBreakup.expire s.Breakups s.TotalTime
             s.PhaseTime <- s.PhaseTime + dt
             if s.SigPingTimer > 0.0 then s.SigPingTimer <- max 0.0 (s.SigPingTimer - dt)
             if s.GlitchTimer > 0.0 then s.GlitchTimer <- max 0.0 (s.GlitchTimer - dt)
@@ -2977,7 +3303,7 @@ module Prologue =
                     openingSalvo s 0.0
 
             | Battle ->
-                stepBattle s ctrl dt
+                stepBattle s ctrl camera dt
 
             | EmergencyJump ->
                 let t = s.PhaseTime
@@ -3034,6 +3360,7 @@ module Prologue =
                     s.CapsulePos <- w.Position
                     s.CapsuleRot <- Quat.identity
                     s.Blasts.Clear()
+                    s.Breakups.Clear()
                     s.Bolts.Clear()
                     // Der Riss zerfällt hinter der Maschine.
                     addBlast s (v 0.0 0.0 58.0) 2.6 96.0 1
@@ -3053,10 +3380,17 @@ module Prologue =
                 if t < 0.6 then
                     s.VeilColor <- 1
                     s.VeilAlpha <- max 0.0 (1.0 - t / 0.6)
+                elif t >= 10.12 && t < ejectReelAt + 0.08 then
+                    // Saubere schwarze Brücke zwischen Film B (Ende 10,2 s) und Auswurf-Reel 02b ohne WebGL-Blitzer.
+                    s.VeilColor <- 0
+                    s.VeilAlpha <- clamp 0.0 1.0 (min ((t - 10.12) / 0.08) ((ejectReelAt + 0.08 - t) / 0.08))
                 else
                     s.VeilColor <- 0
                     s.VeilAlpha <- clamp 0.0 1.0 (t - ejectAt - 4.3)
 
+                if t >= 5.0 && not s.StackMemoryEmitted then
+                    s.StackMemoryEmitted <- true
+                    s.AudioCues.Add(StackMemory)
                 if t >= ejectAt && not s.EjectEmitted then
                     s.EjectEmitted <- true
                     s.Shake <- max s.Shake 0.3
@@ -3137,6 +3471,9 @@ module Prologue =
 
             updateRadio s dt
 
+    let step (s: PrologueState) (ctrl: PrologueInput) (dt: float) =
+        stepWithCamera s ctrl None dt
+
     // Kompakte, dunkel-obsidiane Piloten-Kapsel mit matter Cyan-Naht & rotem Notlicht (~4,2 m).
     // Passt sauber zwischen die hydraulischen Greifarme von CivilTrafficMeshes.tug.
     let obsidianCapsuleMesh () : MeshData =
@@ -3214,7 +3551,7 @@ module Prologue =
         if s.Phase = Battle then
             let w = s.Wraith
             let wheel = Input.takeWheelThrottle input
-            let turn = Input.wasPressed input GameAction.UpgradeWeapon
+            let turn = Input.wasPressed input GameAction.TurnThrottle
             if turn || wheel <> 0.0 || DuelFlight.throttleAxis input <> 0.0 ||
                Input.isDown input GameAction.Brake || Input.isDown input GameAction.Boost then
                 s.MatchTarget <- -1
@@ -3222,14 +3559,10 @@ module Prologue =
                 s.MatchTarget <- if s.MatchTarget >= 0 then -1 else s.TargetIdx
             if turn then w.Throttle <- DuelFlight.Optimum
             elif wheel <> 0.0 then w.Throttle <- clamp 0.0 1.0 (w.Throttle + wheel)
-            if Input.wasPressed input GameAction.BuyTurret then w.Arc.Selected <- not w.Arc.Selected
-            if Input.wasPressed input GameAction.UpgradeShield then w.Power <- WraithPower.Priority.Drive
-            elif Input.wasPressed input GameAction.UpgradeHull then w.Power <- WraithPower.Priority.Weapons
-            elif Input.wasPressed input GameAction.PowerShields then w.Power <- WraithPower.Priority.Shields
-            elif Input.wasPressed input GameAction.PowerBalanced then w.Power <- WraithPower.Priority.Balanced
+            if Input.wasPressed input GameAction.Decoy then w.Arc.Selected <- not w.Arc.Selected
+            w.Power <- FlightSystems.selectedPower w.Power input
             for direction in input.ShieldOrders do
-                if direction < 0 then WraithShield.balance w.Shields
-                else WraithShield.reinforce w.Shields direction
+                CombatCore.redirect w.Shields direction
             if Input.wasPressed input GameAction.ToggleHelp then s.ShowHelp <- not s.ShowHelp
             let cycle = Input.wasPressed input GameAction.CycleTarget
             let nearest = Input.wasPressed input GameAction.TargetNearest
@@ -3261,7 +3594,7 @@ module Prologue =
                     Boost = Input.isDown input GameAction.Boost
                     Fire = Input.fire input }
             s.PendingInput <- emptyInput
-            step s controls dt
+            stepWithCamera s controls (Some cam) dt
         else
             step s emptyInput dt
 
@@ -3436,7 +3769,9 @@ module Prologue =
                 // Claires Verfolger trägt einen Ring um den Punkt.
                 if armored e then contact e.Position HudContacts.HostileTint HudContacts.Square 3.2 0.0
                 elif i = s.PursuerIdx then contact e.Position HudContacts.HostileTint HudContacts.Circle 4.4 2.0
-                else contact e.Position HudContacts.HostileTint HudContacts.Circle 2.3 2.3
+                else
+                    if i = s.CoverTarget then contact e.Position HudContacts.FriendTint HudContacts.Circle 4.8 0.0
+                    contact e.Position HudContacts.HostileTint HudContacts.Circle 2.3 2.3
         if claire.Alive then contact claire.Position HudContacts.FriendTint HudContacts.Delta 4.4 1.3
         if s.TargetIdx >= 0 && s.TargetIdx < s.Enemies.Count && s.Enemies.[s.TargetIdx].Alive then
             contact s.Enemies.[s.TargetIdx].Position HudContacts.TargetTint HudContacts.Circle 5.2 1.6
@@ -3448,7 +3783,8 @@ module Prologue =
                 if claire.Hull < 0.2 * claire.MaxHull then "OHNE SCHUB"
                 elif claire.Hull < 0.5 * claire.MaxHull then "RÜCKZUG"
                 elif s.PursuerIdx >= 0 then "VERFOLGT"
-                elif s.CoverTarget >= 0 then "ABFANGKURS"
+                elif s.ClaireIntent = PilotPersonality.Kind.Loyal then "DECKT DICH"
+                elif s.ClaireIntent = PilotPersonality.Kind.Aggressive then "ANGRIFF"
                 else "FLÜGEL"
             hud.Ctx.fillStyle <- U3.Case1 HudContacts.FriendTint
             hud.Ctx.textAlign <- "center"
@@ -3457,6 +3793,7 @@ module Prologue =
 
     let private battleObjective (s: PrologueState) (hud: Hud) =
         let flagship = s.Allies.[int AllyKind.AllyOsmium]
+        let claire = s.Allies.[int AllyKind.AllyBeryllium]
         let hp = clamp 0.0 1.0 (flagship.Hull / flagship.MaxHull)
         let title = sprintf "NULL-SIGNATUR  /  FTA MERIAN  %.0f %%" (100.0 * hp)
         let hint =
@@ -3472,6 +3809,8 @@ module Prologue =
             elif s.MarkTimer > 0.0 then "AETHER hat die Wraith als Sonderziel markiert"
             elif s.ReliefTimer > 0.0 then "Merian entlastet · Schweres Schiff ausgeschaltet"
             elif s.ClaireCovered && s.BattleTime < 74.0 then "Silex · Heck frei"
+            elif s.BattleTime < s.ClaireCallUntil && claire.Alive && claire.Hull >= 0.5 * claire.MaxHull then
+                "SILEX  »" + s.ClaireCall + "«"
             else "Schütze die Merian vor AETHER."
         let struct (time, direction) = incomingFire s
         let status =
@@ -3643,10 +3982,31 @@ module Prologue =
             ctx.strokeStyle <- U3.Case1 "#ffcc7c"
             ctx.lineWidth <- 2.5
             ctx.beginPath ()
-            ctx.arc (x,y,27.0,start,start + Math.PI * 2.0 * s.Support.LockTime / lockDuration)
+            ctx.arc (x,y,27.0,start,start + Math.PI * 2.0 * s.Support.LockTime / lockDuration s.Enemies.[s.Support.LockTarget])
             ctx.stroke ()
+        let mutable aimedSystem = ValueNone
         if not w.Arc.Selected then
-            let struct (idx, point, strength) = laserAssist s
+            let mark (part: CapitalSystem) lead =
+                project lead
+                if Hud.onScreen hud then
+                    let px, py = hud.ScreenX, hud.ScreenY
+                    let tint =
+                        if part.Integrity <= 0.0 then "#78909f"
+                        elif part.Part = CapitalPart.Shield then "#77cfff"
+                        else "#ffb366"
+                    ctx.strokeStyle <- U3.Case1 tint
+                    ctx.lineWidth <- 1.5
+                    ctx.strokeRect (px-5.0, py-5.0, 10.0, 10.0)
+                    if part.Integrity > 0.0 then
+                        ctx.fillStyle <- U3.Case1 tint
+                        ctx.fillRect (px-5.0,py+7.0,10.0 * part.Integrity / part.MaxIntegrity,2.0)
+                    else
+                        ctx.beginPath ()
+                        ctx.moveTo (px-5.0,py+5.0)
+                        ctx.lineTo (px+5.0,py-5.0)
+                        ctx.stroke ()
+            let struct (idx, point, strength, system) = laserAssist s mark
+            aimedSystem <- system
             if idx >= 0 then
                 project point
                 if Hud.onScreen hud then
@@ -3680,7 +4040,13 @@ module Prologue =
             let charge = batteryCharge e
             let objective = enemyObjective s e
             let state =
-                if charge > 0.0 then "STRAHLKANONE LÄDT"
+                if ValueOption.isSome aimedSystem then
+                    let part = ValueOption.get aimedSystem
+                    sprintf "%s %.0f %%" part.Label (100.0 * part.Integrity / part.MaxIntegrity)
+                elif charge > 0.0 then "STRAHLKANONE LÄDT"
+                elif e.IsCapital then
+                    let count = e.Systems |> Array.sumBy (fun part -> if part.Integrity <= 0.0 then 1 else 0)
+                    sprintf "SYSTEME AUS %d/%d" count e.Systems.Length
                 elif armored e then "NUR TORPEDOS"
                 elif target = s.PursuerIdx then "VERFOLGT SILEX"
                 elif e.Role = AetherRole.Ace then
@@ -3735,6 +4101,8 @@ module Prologue =
         (beams: InstanceBatch)
         (rings: InstanceBatch)
         (glow: InstanceBatch)
+        (plates: InstanceBatch)
+        (streaks: InstanceBatch)
         (dust: InstanceBatch)
         (gpuParticles: GpuParticleSystem)
         (s: PrologueState)
@@ -3774,6 +4142,7 @@ module Prologue =
         InstanceBatch.clear laser
         InstanceBatch.clear beams
         InstanceBatch.clear rings
+        InstanceBatch.clear streaks
         InstanceBatch.clear glow
         InstanceBatch.clear dust
 
@@ -3917,6 +4286,13 @@ module Prologue =
                     let idx = int e.Kind
                     let t = 1.0 + e.HitFlash * 0.8
                     InstanceBatch.push batches.Enemies.[idx] e.Position e.Rotation Vec3.one t t t (e.HitFlash * 0.4)
+                    for part in e.Systems do
+                        if part.Integrity <= 0.0 then
+                            let pos = systemPosition e part
+                            InstanceBatch.push halo pos camera.Rotation (Vec3.one * (part.Radius * 1.5 * flicker)) 1.2 0.28 0.04 1.0
+                            if smokeDue then
+                                let drift = e.Velocity + Vec3.unitY * 4.0
+                                GpuParticles.emit gpuParticles ParticleRecipes.smoke s.TotalTime pos.X pos.Y pos.Z drift.X drift.Y drift.Z 2.2 part.Radius 0.85 1.05 1.6
                     match e.BeamMount with
                     | Some (_, beam) when s.Phase = Battle && beam.Charge > 0.0 ->
                         BeamVisuals.push beams glow renderer.Lights camera.Rotation s.TotalTime beam beam.Emitter beam.Impact (if e.IsCapital then 2.5 else 1.4)
@@ -3948,8 +4324,9 @@ module Prologue =
                         | AetherKind.KindGepard -> AetherFleetMeshes.gepardDrives
                         | AetherKind.KindPanther -> AetherFleetMeshes.pantherDrives
                         | _ -> AetherFleetMeshes.smilodonDrives
-                    for nz, rad in drives do
-                        pushDrivePlume exhaust halo camera.Rotation e.Position e.Rotation nz (rad * 3.6 * flicker) (rad * 0.9) 1.0 0.24 0.30
+                    if not (disabled e CapitalPart.Drive) then
+                        for nz, rad in drives do
+                            pushDrivePlume exhaust halo camera.Rotation e.Position e.Rotation nz (rad * 3.6 * flicker) (rad * 0.9) 1.0 0.24 0.30
 
             if s.Phase = Battle && w.Arc.SinceShot < 0.22 then
                 let muzzle = w.Position + Quat.rotateVec3 w.Rotation (v 0.0 0.0 -8.0)
@@ -3957,7 +4334,18 @@ module Prologue =
 
             if s.Phase = Battle && s.Support.InFlight >= 0 then
                 let torp = s.Support
-                pushBoltMesh laser glow camera.Rotation torp.Position torp.Velocity 19.0 1.1 1.0 0.60 0.12
+                let direction = Vec3.normalize torp.Velocity
+                let burn = clamp 0.0 1.0 ((16.0 - torp.Life - 0.06)*11.0)
+                let range = Vec3.distance torp.Position s.Enemies.[torp.InFlight].Position
+                let close = clamp 0.0 1.0 (1.0-range/220.0)
+                pushBoltMesh laser glow camera.Rotation torp.Position torp.Velocity 3.8 1.2 1.0 0.65 0.28
+                if burn > 0.0 then
+                    let length = burn*(18.0+1.6*sin(s.TotalTime*37.0))
+                    pushBoltMesh laser glow camera.Rotation (torp.Position-direction*(1.7+length*0.5))
+                        torp.Velocity length 0.86 1.7 0.48 0.08
+                if close > 0.0 then
+                    InstanceBatch.push glow (torp.Position+direction*1.9) camera.Rotation
+                        (Vec3.one*(1.2+3.0*close)) (2.2*close) (0.54*close) 0.1 1.0
                 Lights.addPoint renderer.Lights torp.Position.X torp.Position.Y torp.Position.Z 24.0 1.0 0.50 0.12 2.5
 
             // FTA-Punktabwehr: kurzer Bernsteinstrahl von der Besatzung zum abgefangenen Bolzen.
@@ -4054,6 +4442,8 @@ module Prologue =
                 let c = 0.10 * twinkle
                 InstanceBatch.push halo p camera.Rotation (Vec3.one * size) c (c * 1.1) (c * 1.3) 1.0
 
+        ShipBreakup.push s.Breakups s.TotalTime camera.Rotation plates streaks glow rings renderer.Lights
+
         // Explosionen & Cyan-Phasenringe
         for bl in s.Blasts do
             let u = clamp 0.0 1.0 (bl.Age / bl.Duration)
@@ -4064,7 +4454,10 @@ module Prologue =
                 elif bl.Kind = 2 then 0.35, 0.78, 1.0
                 elif bl.Kind = 3 then 1.0, 0.25, 0.32
                 else 1.0, 0.58, 0.20
-            if bl.Kind < 3 && rings.Count < rings.Capacity then
+            if bl.Kind = 5 && u > 0.15 then
+                InstanceBatch.push rings bl.Position camera.Rotation (Vec3.one * ((u-0.15)*bl.MaxScale*1.7))
+                    (1.8*fade) (0.58*fade) (0.18*fade) 1.0
+            if (bl.Kind < 3 || bl.Kind = 5) && rings.Count < rings.Capacity then
                 InstanceBatch.push rings bl.Position camera.Rotation (Vec3.one * size) (r * fade) (g * fade) (b * fade) 1.0
             if glow.Count < glow.Capacity then
                 InstanceBatch.push glow bl.Position camera.Rotation (Vec3.one * (size * 0.65)) (r * fade) (g * fade) (b * fade) 1.0
@@ -4096,12 +4489,14 @@ module Prologue =
         Renderer.draw renderer batches.Tug
         for b in batches.Allies do Renderer.draw renderer b
         for b in batches.Enemies do Renderer.draw renderer b
+        Renderer.draw renderer plates
 
         Renderer.draw renderer exhaust
         Renderer.draw renderer halo
         Renderer.draw renderer laser
         if beams.Count > 0 then Renderer.draw renderer beams
         Renderer.draw renderer rings
+        Renderer.draw renderer streaks
         Renderer.draw renderer glow
         GpuParticles.draw renderer gpuParticles camera.View camera.Fov 0.0 0.0 0.0
         Renderer.setEffects renderer s.Wraith.Boost s.Wraith.DamageFlash
@@ -4125,6 +4520,33 @@ module Prologue =
         let musicBus = null;
         let musicFilter = null;
         let musicActive = false;
+        let wakeAmbGain = null;
+        let wakeAmbSrc = null;
+        let wakeAmbActive = false;
+        let wakeScanIdx = 0;
+        let dockReverb = null;
+        const getDockReverb = (c) => {
+            if (dockReverb) return dockReverb;
+            const sr = c.sampleRate;
+            const len = Math.max(1, Math.floor(sr * 0.55));
+            const pre = Math.floor(sr * 0.014);
+            const buf = c.createBuffer(2, len, sr);
+            let seed = 260126;
+            const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed / 0x7fffffff) * 2 - 1; };
+            for (let ch = 0; ch < 2; ch++) {
+                const d = buf.getChannelData(ch);
+                let lp = 0;
+                for (let i = pre; i < len; i++) {
+                    const t = (i - pre) / (len - pre);
+                    const raw = rnd() * Math.pow(1 - t, 2.7);
+                    lp = lp * 0.72 + raw * 0.28;
+                    d[i] = lp;
+                }
+            }
+            dockReverb = c.createConvolver();
+            dockReverb.buffer = buf;
+            return dockReverb;
+        };
         const musicTracks = {
             calm: ["/assets/sfx/music_calm_lyria.mp3", "/assets/sfx/music_calm.wav"],
             combat: ["/assets/sfx/music_combat_lyria.mp3", "/assets/sfx/music_combat.wav"],
@@ -4222,10 +4644,18 @@ module Prologue =
             phaseCharge: "/assets/sfx/prolog_sfx_phase_charge.mp3",
             phaseSnap: "/assets/sfx/prolog_sfx_phase_snap.mp3",
             stackGlitch: "/assets/sfx/prolog_sfx_stack_glitch.mp3",
+            stackMemory: "/assets/sfx/prolog_sfx_stack_memory.mp3",
             capsuleEject: "/assets/sfx/prolog_sfx_capsule_eject.mp3",
             wraithImplode: "/assets/sfx/prolog_sfx_wraith_implode.mp3",
             beaconPulse: "/assets/sfx/prolog_sfx_beacon_pulse.mp3",
             tugClamp: "/assets/sfx/prolog_sfx_tug_clamp.mp3",
+            arcLance: "/assets/sfx/prolog_sfx_arc_lance.mp3",
+            wakeHatch: "/assets/sfx/kestrel_sfx_hatch.mp3",
+            wakeScan: "/assets/sfx/kestrel_sfx_scan_line.mp3",
+            wakeStamp: "/assets/sfx/kestrel_sfx_stamp.mp3",
+            wakeLocker: "/assets/sfx/kestrel_sfx_locker.mp3",
+            wakeYard: "/assets/sfx/kestrel_sfx_yard.mp3",
+            wakeDockAmb: "/assets/sfx/kestrel_amb_dock2.mp3",
             radioSquelch: "/assets/sfx/radio_squelch.ogg"
         };
         const sfxBuffers = Object.create(null);
@@ -4338,12 +4768,31 @@ module Prologue =
                 if (output) output.gain.setTargetAtTime(silent ? 0 : 1, ctx.currentTime, 0.004);
             },
             arcDischarge(targets) {
-                const v = getVol("sfx") * 0.13;
+                const v = getVol("sfx");
                 if (v <= 0.001) return;
-                tone(1900, 0.10, "sawtooth", v * 0.48, 0, 95);
-                tone(210, 0.22, "triangle", v, 0, 45);
+                const c = ensure();
+                preloadAllSfx();
+                const buf = sfxBuffers.arcLance;
+                if (c && buf) {
+                    const hit = (when, rate, gainVal) => {
+                        const src = c.createBufferSource();
+                        src.buffer = buf;
+                        src.playbackRate.value = rate;
+                        const g = c.createGain();
+                        g.gain.value = gainVal;
+                        src.connect(g); g.connect(output);
+                        src.start(when);
+                    };
+                    hit(c.currentTime, 1.0, v * 0.48);
+                    for (let i = 1; i < targets; i++)
+                        hit(c.currentTime + i * 0.055, 1.18 + 0.14 * i, v * (0.24 / i));
+                    return;
+                }
+                const fv = v * 0.13;
+                tone(1900, 0.10, "sawtooth", fv * 0.48, 0, 95);
+                tone(210, 0.22, "triangle", fv, 0, 45);
                 for (let i = 1; i < targets; i++)
-                    tone(2150 + 300 * i, 0.06, "square", v * 0.18, i * 0.035, 320);
+                    tone(2150 + 300 * i, 0.06, "square", fv * 0.18, i * 0.035, 320);
             },
             burstPing() {
                 const v = getVol("sfx") * 0.55;
@@ -4372,6 +4821,97 @@ module Prologue =
                 if (playBuf("stackGlitch", v)) return;
                 for (let i = 0; i < 4; i++) tone(380 + i * 210, 0.06, "square", v * 0.16, i * 0.08, 180);
             },
+            stackMemory() {
+                const v = getVol("sfx") * 0.45;
+                if (v <= 0.001) return;
+                if (playBuf("stackMemory", v)) return;
+                tone(95, 1.4, "sine", v * 0.12, 0.1, 48);
+                tone(1120, 0.05, "triangle", v * 0.12, 4.8, 620);
+            },
+            wakeHatch() {
+                wakeScanIdx = 0;
+                const v = getVol("sfx") * 0.70;
+                if (v <= 0.001) return;
+                if (playBuf("wakeHatch", v)) return;
+                if (playBuf("tugClamp", v)) return;
+                tone(110, 0.22, "square", v * 0.24, 0, 42);
+            },
+            wakeScan() {
+                const v = getVol("sfx") * 0.45;
+                if (v <= 0.001) return;
+                const c = ensure();
+                preloadAllSfx();
+                const buf = sfxBuffers.wakeScan;
+                if (c && buf) {
+                    const rates = [0.96, 1.0, 1.04];
+                    const src = c.createBufferSource();
+                    src.buffer = buf;
+                    src.playbackRate.value = rates[wakeScanIdx++ % rates.length];
+                    const g = c.createGain();
+                    g.gain.value = v;
+                    src.connect(g); g.connect(output);
+                    src.start();
+                    return;
+                }
+                tone(780, 0.06, "square", v * 0.08, 0, 620);
+                tone(920, 0.09, "sine", v * 0.10, 0.08, 880);
+            },
+            wakeStamp() {
+                const v = getVol("sfx") * 0.65;
+                if (v <= 0.001) return;
+                if (playBuf("wakeStamp", v)) return;
+                tone(160, 0.08, "square", v * 0.20, 0, 48);
+                tone(90, 0.14, "triangle", v * 0.26, 0.04, 34);
+            },
+            wakeLocker() {
+                const v = getVol("sfx") * 0.42;
+                if (v <= 0.001) return;
+                playBuf("wakeLocker", v);
+            },
+            wakeYard() {
+                const v = getVol("sfx") * 0.42;
+                if (v <= 0.001) return;
+                playBuf("wakeYard", v);
+            },
+            updateWakeAmb(level, muted) {
+                const want = !muted && level > 0.001;
+                if (!ctx && !want) return;
+                const c = want ? ensure() : ctx;
+                if (!c) return;
+                wakeAmbActive = want || level > 0.001;
+                if (!wakeAmbGain) {
+                    wakeAmbGain = c.createGain();
+                    wakeAmbGain.gain.value = 0.0;
+                    wakeAmbGain.connect(output);
+                }
+                const target = muted ? 0.0 : getVol("ambience") * 0.65 * Math.max(0, Math.min(1, level));
+                wakeAmbGain.gain.setTargetAtTime(target, c.currentTime, 0.25);
+                if (target > 0.001) {
+                    const buf = sfxBuffers.wakeDockAmb;
+                    if (buf && !wakeAmbSrc) {
+                        const src = c.createBufferSource();
+                        src.buffer = buf;
+                        src.loop = true;
+                        src.connect(wakeAmbGain);
+                        src.start();
+                        wakeAmbSrc = src;
+                    } else if (buf === undefined) {
+                        loadSfx("wakeDockAmb");
+                    }
+                }
+            },
+            stopWakeAmb() {
+                wakeAmbActive = false;
+                wakeScanIdx = 0;
+                if (wakeAmbGain && ctx) {
+                    try { wakeAmbGain.gain.setTargetAtTime(0.0, ctx.currentTime, 0.08); } catch {}
+                }
+                if (wakeAmbSrc) {
+                    try { wakeAmbSrc.stop(); } catch {}
+                    try { wakeAmbSrc.disconnect(); } catch {}
+                    wakeAmbSrc = null;
+                }
+            },
             capsuleEject() {
                 const v = getVol("sfx") * 0.65;
                 if (v <= 0.001) return;
@@ -4399,7 +4939,7 @@ module Prologue =
                 tone(110, 0.22, "square", v * 0.24, 0, 42);
                 tone(68, 0.36, "triangle", v * 0.32, 0.02, 30);
             },
-            tryVoice(clipId, pan, clean, faction) {
+            tryVoice(clipId, pan, clean, faction, wakeMuffle = false) {
                 const request = ++voiceRequest;
                 const v = getVol("radio");
                 const c = ensure();
@@ -4418,8 +4958,29 @@ module Prologue =
                     const limit = c.createWaveShaper(); limit.curve = peakCurve; limit.oversample = "2x";
                     src.connect(level); level.connect(limit);
                     if (clean) {
-                        const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = faction === 0 ? 120 : 165;
-                        limit.connect(hp); hp.connect(g); g.connect(p); p.connect(output);
+                        const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = faction === 4 ? 90 : (faction === 0 ? 120 : 165);
+                        limit.connect(hp);
+                        if (faction === 4) {
+                            // Dock-2 vor Ort: optionales "Ohren gehen auf"-Tiefpass-Aufziehen + dezente Hallen-Reflexion.
+                            let voiceOut = hp;
+                            if (wakeMuffle) {
+                                const wakeLp = c.createBiquadFilter();
+                                wakeLp.type = "lowpass";
+                                wakeLp.Q.value = 0.7;
+                                wakeLp.frequency.setValueAtTime(1350, c.currentTime);
+                                wakeLp.frequency.exponentialRampToValueAtTime(18000, c.currentTime + 2.4);
+                                hp.connect(wakeLp);
+                                voiceOut = wakeLp;
+                            }
+                            voiceOut.connect(g); g.connect(p); p.connect(output);
+                            const wet = c.createGain();
+                            wet.gain.value = 0.16;
+                            voiceOut.connect(wet);
+                            wet.connect(getDockReverb(c));
+                            getDockReverb(c).connect(output);
+                        } else {
+                            hp.connect(g); g.connect(p); p.connect(output);
+                        }
                         if (faction === 2) {
                             // Subtle sterile digital carrier blip for AETHER channels
                             const blip = c.createOscillator();
@@ -4528,7 +5089,10 @@ module Prologue =
         if not (isNull api) then
             api?silence(sound.Muted || jumpSilence s)
             api?preload()
-            if s.Phase = Opening && not sound.Muted then api?warm(scriptLines.[0].Id)
+            let warm id = if not (awaitingVoice id) then api?warm(id)
+            if s.Phase = Opening && not sound.Muted then
+                warm "prolog_00_banshee_online"
+                warm "prolog_01_wraith_init"
             for cue in s.AudioCues do
                 match cue with
                 | BurstPing -> if not sound.Muted then api?burstPing()
@@ -4548,17 +5112,18 @@ module Prologue =
                 | PhaseJumpCharge -> if not sound.Muted then api?phaseCharge()
                 | PhaseJumpSnap -> if not sound.Muted then api?phaseSnap()
                 | StackGlitch -> if not sound.Muted then api?stackGlitch()
+                | StackMemory -> if not sound.Muted then api?stackMemory()
                 | CapsuleEject -> if not sound.Muted then api?capsuleEject()
                 | WraithImplode -> if not sound.Muted then api?wraithImplode()
                 | BeaconDoublePulse -> if not sound.Muted then api?beaconPulse()
                 | TugClamp -> if not sound.Muted then api?tugClamp()
                 | RadioCue line ->
                     if not sound.Muted then
-                        api?tryVoice(line.Id, line.Pan, line.Clean, line.Faction)
+                        if not (awaitingVoice line.Id) then api?tryVoice(line.Id, line.Pan, line.Clean, line.Faction)
                         let i = Array.findIndex (fun (def: RadioCueDef) -> def.Id = line.Id) scriptLines
-                        if i + 1 < scriptLines.Length then api?warm(scriptLines.[i+1].Id)
-                        if s.RadioQueue.Count > 0 then api?warm(s.RadioQueue.[0].Id)
-                        if s.Phase = Battle then api?warm("prolog_20_wraith_schleier")
+                        if i + 1 < scriptLines.Length then warm scriptLines.[i+1].Id
+                        if s.RadioQueue.Count > 0 then warm s.RadioQueue.[0].Id
+                        if s.Phase = Battle then warm "prolog_20_wraith_schleier"
             let mix = musicMix s
             api?updateMusic(mix.Calm, mix.Combat, mix.Aether, mix.CombatRate, mix.FilterHz, sound.Muted)
         s.AudioCues.Clear()
@@ -4628,6 +5193,8 @@ module Prologue =
         | GuetselEject ->
             let t = s.PhaseTime
             if t < arrivalEnd then struct ("02b-spurenvernichtung", 8.0 + t, clamp 0.0 1.0 ((arrivalEnd - t) / 0.3))
+            elif t < 5.0 then struct ("02c-stack-innen", 0.0, 0.0)
+            elif t < 10.2 then struct ("02c-stack-innen", t - 5.0, clamp 0.0 1.0 (min ((t - 5.0) / 0.25) ((10.2 - t) / 0.25)))
             elif t < ejectReelAt then struct ("02b-spurenvernichtung", 11.0, 0.0)
             else struct ("02b-spurenvernichtung", 11.0 + t - ejectReelAt, clamp 0.0 1.0 ((t - ejectReelAt) / 0.25))
         | SalvagePickup ->
@@ -4666,9 +5233,9 @@ module Prologue =
                 let order =
                     if Vec3.distance s.Wraith.Position e.Position > lockRange then "Bis auf 1.200 m annähern"
                     elif not (onAxis s.Wraith e lockCone) then "Ziel ins Visier nehmen"
-                    elif pod.LockTime >= lockDuration then "J · Torpedo anfordern"
+                    elif pod.LockTime >= lockDuration e then "J · Torpedo anfordern"
                     elif pod.LockTime <= 0.0 then "Sichtlinie blockiert"
-                    else sprintf "Ziel halten · %.0f %%" (100.0 * pod.LockTime / lockDuration)
+                    else sprintf "Ziel halten · %.0f %%" (100.0 * pod.LockTime / lockDuration e)
                 sprintf "HAGEL · Torpedos %d\n%s" pod.Remaining order
 
     let syncUi (s: PrologueState) (input: InputState) =
@@ -4744,7 +5311,13 @@ module Prologue =
                         let active = target >= 0 && target < s.Enemies.Count && s.Enemies.[target].Alive
                         let plating = active && armored s.Enemies.[target]
                         let status =
-                            if plating then "Gepanzert · Nur Torpedos"
+                            if active && s.Enemies.[target].IsCapital then
+                                let e = s.Enemies.[target]
+                                let shield = e.Systems.[int CapitalPart.Shield]
+                                if shield.Repair > 0.0 then sprintf "Offen %.0f s · Torpedo %.0f" (ceil shield.Repair) (torpedoDamage e)
+                                elif arc.Selected then "1 · Laser auf Systeme"
+                                else "Oben Türme · unten Schild"
+                            elif plating then "Gepanzert · Nur Torpedos"
                             elif not arc.Selected then
                                 if active && ValueOption.isNone (laserLead (laserOrigin w) s.Enemies.[target]) then "Außer Reichweite · 675 m"
                                 else "Reichweite · 675 m"
@@ -4791,7 +5364,7 @@ module Prologue =
                                 + "<p>PILOTEN-STEUERUNG GESPERRT · AUTONOME EVAKUIERUNG</p>"
                                 + sprintf "<p>EIGEN-SPRUNGFELD OHNE TOR-ANKER · LADUNG %.0f %%</p>" (100.0 * min 1.0 (s.PhaseTime / silentAt))
                                 + "<p>ZIEL: RANDSEKTOR [NIEDRIGE REGISTERDICHTE]</p>"
-                                + "<p class='tally'>GEFECHTSBILANZ · " + tally s + "</p>"
+                                + "<p class='tally'>GEFECHTSBILANZ · " + flightLog s + "</p>"
                             else
                                 "<p>SPRUNG ABGESCHLOSSEN · AUSWURF-SEKTOR ERREICHT</p>"
                                 + "<p class='accent'>KORTIKAL-STACK VERSIEGELT</p>"

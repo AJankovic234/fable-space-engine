@@ -6,7 +6,7 @@ import { AsteroidFieldModule_add as asteroid, ShipModule_configureHull as config
   WorldModule_create as createWorld, WorldModule_reset as resetWorld } from '../build/PhysicsAndPool.js';
 import { ShipHardpoints_daaTurrets as mounts, ShipHardpoints_turretGunLeft as left,
   ShipHardpoints_turretGunRight as right } from '../build/ProceduralMeshes.js';
-import { Turret_create as create, Turret_updateBattery as update, Turret_update as optional } from '../build/Turret.js';
+import { Turret_create as create, Turret_updateBattery as update, Turret_update as optional, Turret_headScale as headScale } from '../build/Turret.js';
 
 function encounter(...positions) {
   const w = createWorld(positions.length);
@@ -37,7 +37,9 @@ test('four stock DAA turrets split targets, alternate real barrels and leave the
       const offset = (j * 4 + i) * 12;
       const [x, y, z] = w.Lasers.Data.subarray(offset, offset + 3);
       const m = mounts[i];
-      assert.ok(Math.hypot(x - m.X - muzzle.X, y - m.Y - muzzle.Y, z - m.Z - muzzle.Z) < 1e-5);
+      const k = headScale(w.Player);
+      assert.equal(k, 0.88);
+      assert.ok(Math.hypot(x - m.X - k*muzzle.X, y - m.Y - k*muzzle.Y, z - m.Z - k*muzzle.Z) < 1e-5);
       assert.equal(w.Lasers.Data[offset + 11], 10);
     }
   }
@@ -55,6 +57,7 @@ test('all four can lead a shared forward target and use the pilot piercing and c
   assert.ok(Math.abs(w.Lasers.Data[3] - 110) < 1e-4);
   for (const [i, head] of heads.entries()) {
     assert.equal(w.Lasers.Piercing[i], 1);
+    assert.equal(w.Lasers.ShotEffect[i], 10, 'piercing turret fire keeps the turret breakup');
     assert.ok(Math.abs(head.Cooldown - 0.36 / 1.4) < 1e-9);
   }
 });

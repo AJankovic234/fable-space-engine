@@ -23,7 +23,7 @@ test('nine exterior expeditions lead away from every gate, offer bearings in sta
     assert.equal(survey(i,scanPoint(i),next)[1],0);
     log = depart(next);
   }
-  assert.equal(log.Finds,511);
+  assert.equal(log.Finds, (1 << sectors.length) - 1);
 });
 
 test('the broken upper arc provides a cross-bearing to the lens, the lens to the prism', () => {

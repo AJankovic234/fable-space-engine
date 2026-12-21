@@ -7,19 +7,18 @@ open Fable.Core.JsInterop
 
 [<RequireQualifiedAccess>]
 module StarMap =
-    // Fixed positions keep the network recognizable after every jump. Each node carries the
-    // station's call sign; the rim sectors sit on the outside, the old core in the middle.
-    // The network has one unavoidable crossing (Drift-9 to Theta over Helios to Kepler).
+    // Koordinaten in Prozent der nutzbaren Fläche, unabhängig von Zoom und Fenstergröße.
     let private layout =
-        [| "outer-belt", ("Kestrel", 26, 50)
-           "slag-refinery", ("Helios-IV", 40, 33)
-           "frontier-drift", ("Drift-9", 42, 67)
-           "kepler-yard", ("Kepler-07", 61, 47)
-           "aether-relay", ("Theta", 72, 13)
-           "morgenlicht-bastion", ("Morgenlicht", 86, 53)
-           "kaltstrom", ("Raureif", 12, 14)
-           "wracksaum", ("Letzte Leine", 66, 87)
-           "schleierpass", ("Graue Wacht", 11, 85) |]
+        [| "outer-belt", ("Kestrel", 22, 46)
+           "slag-refinery", ("Helios-IV", 40, 20)
+           "frontier-drift", ("Drift-9", 39, 67)
+           "kepler-yard", ("Kepler-07", 65, 44)
+           "aether-relay", ("Theta", 74, 5)
+           "morgenlicht-bastion", ("Morgenlicht", 80, 56)
+           "kaltstrom", ("Raureif", 12, 8)
+           "wracksaum", ("Letzte Leine", 64, 94)
+           "schleierpass", ("Graue Wacht", 11, 92)
+           "nordermuend", ("Kronwerk", 94, 42) |]
         |> Map.ofArray
 
     /// Symbol und Kurzwort der Stationsart für Knoten und Legende.
@@ -80,27 +79,21 @@ module StarMap =
     let private dialog () = get "star-map"
     let visible () = (dialog ()).hasAttribute "open"
 
-    let private draw (canvas: HTMLCanvasElement) legs =
-        let ctx = canvas.getContext_2d ()
-        ctx.clearRect(0.,0.,1000.,1000.)
-        for origin,target in edges do
-            let onPath = Array.contains (origin,target) legs || Array.contains (target,origin) legs
-            let _,x0,y0 = nodes.[origin]
-            let _,x1,y1 = nodes.[target]
-            ctx.beginPath ()
-            ctx.lineWidth <- if onPath then 5.0 else 2.4
-            ctx.strokeStyle <- U3.Case1 (if onPath then "#64e6e1" else "#476a7a")
-            ctx.moveTo(float x0*10., float y0*10.)
-            ctx.lineTo(float x1*10., float y1*10.)
-            ctx.stroke ()
+    [<Import("drawLinks", "../src/chart.js")>]
+    let private drawLinks (buttons: HTMLButtonElement[]) (edges: (int * int)[]) (path: int[]) (cuts: (int * int)[]) : unit = jsNative
 
-    let show origin (cargo: CargoHold) (markets: StationMarket[]) terms (blockade: BlockadeState) (watch: Attendance.Watch) target via onCourse (poiLog: SectorPoi.Log) onPin onClose =
+    [<Import("mountChart", "../src/chart.js")>]
+    let private mountChart (root: HTMLElement) (skills: bool) (trading: bool)
+                           (refresh: unit -> unit) (sectors: SectorDef[]) (hull: HullSpec) : unit = jsNative
+
+    /// economy: Lagen, Gerüchte und stehende Linien aus Situations.chart (WIRTSCHAFT_2601AE.md, Stufe 4).
+    let show skills trading hull origin (cargo: CargoHold) (markets: StationMarket[]) terms (blockade: BlockadeState) (economy: ChartView) (watch: Attendance.Watch) target via onCourse (poiLog: SectorPoi.Log) onPin onClose =
         let root = dialog ()
-        let canvas = get "star-map-links" :?> HTMLCanvasElement
         let graph = get "star-map-nodes"
         let here,_,_ = nodes.[watch.Sector]
         let next,_,_ = nodes.[watch.Next]
-        (get "star-map-watch").textContent <- sprintf "Dienstfunk Doppel-A · Über %s · Nächster Halt %s" here next
+        (get "chart-origin").textContent <- sectors.[origin].Name
+        (get "star-map-watch").textContent <- sprintf "Doppel-A · %s → %s" here next
         graph.innerHTML <- ""
         let mutable course = target
         let mutable courseVia = via
@@ -138,10 +131,24 @@ module StarMap =
                     node.className <- cls
                     node.textContent <- text
                     button.appendChild node |> ignore
-                part "span" "star-map-kind" (fst (kindMark sector.Outpost.Kind))
-                part "b" "star-map-call" label
-                part "small" "star-map-sector" sector.Name
+                let world = document.createElement "img" :?> HTMLImageElement
+                world.src <- "/assets/chart/" + sector.Id + ".webp"
+                world.alt <- ""
+                world.draggable <- false
+                button.appendChild world |> ignore
+                part "span" "chart-marker" ""
+                part "span" "chart-cargo" "▣"
+                part "span" "chart-situation" "⚠"
+                match economy.Marks.[i] with
+                | 2 -> button.setAttribute("data-situation", "running")
+                | 1 -> button.setAttribute("data-situation", "rumour")
+                | _ -> ()
+                part "b" "star-map-sector" sector.Name
+                part "small" "star-map-call" (fst (kindMark sector.Outpost.Kind) + " " + label)
                 part "span" "star-map-danger" (dangerPips sector.DangerLevel)
+                button.title <- sprintf "%s · %s · Gefahr %d/4%s%s" sector.Name sector.Outpost.Name sector.DangerLevel
+                                    (if i = watch.Sector then " · Doppel-A" else "")
+                                    (match economy.Marks.[i] with 2 -> " · Lage" | 1 -> " · Gerücht" | _ -> "")
                 button.setAttribute("style", sprintf "left:%d%%;top:%d%%" x y)
                 graph.appendChild button |> ignore
                 button)
@@ -159,8 +166,8 @@ module StarMap =
             for i in 0 .. sectors.Length-1 do
                 if (routeThrough origin selected i).IsSome then
                     let label,_,_ = nodes.[i]
-                    add sectors.[i].Id label
-            stops.disabled <- stops.options.length = 1
+                    add sectors.[i].Id ("Über " + label)
+            stops.hidden <- stops.options.length = 1
             stops.value <- defaultArg selectedVia ""
             if stops.value = "" then
                 selectedVia <- None
@@ -169,7 +176,8 @@ module StarMap =
             let path =
                 selectedVia |> Option.bind tryPort |> Option.bind (routeThrough origin selected)
                 |> Option.defaultWith (fun () -> route origin selected)
-            draw canvas (Array.pairwise path)
+            let prices = terms ()
+            drawLinks buttons edges path economy.Cuts
             for i in 0 .. buttons.Length-1 do
                 let button = buttons.[i]
                 let mark = Array.tryFindIndex ((=) i) path
@@ -178,47 +186,83 @@ module StarMap =
                 button?toggleAttribute("data-current", i = origin)
                 button?toggleAttribute("data-freight", isFreight)
                 let isStop = selectedVia = Some sectors.[i].Id
-                button.setAttribute("aria-label", sectors.[i].Name + (if i = origin then " · eigener Sektor" else "") + (if isFreight then " · Lieferziel" else "") + (if isStop then " · Zwischenstopp" else ""))
-                button.setAttribute("data-leg", if i = origin then "●" elif isFreight then "▣" else mark |> Option.map string |> Option.defaultValue "")
+                button.setAttribute("aria-label", button.title + (if i = origin then " · eigener Sektor" else "") + (if isFreight then " · Lieferziel" else "") + (if isStop then " · Zwischenstopp" else ""))
+                button.setAttribute("data-leg", mark |> Option.map string |> Option.defaultValue "")
                 button?toggleAttribute("data-waypoint", isStop)
             let sector = sectors.[selected]
+            (get "chart-kind").textContent <- snd (kindMark sector.Outpost.Kind)
             (get "star-map-title").textContent <- sector.Name
             (get "star-map-station").textContent <- sector.Outpost.Name
             let pois = SectorPoi.bySector.[selected]
             let count = pois |> Array.filter (SectorPoi.doneAt poiLog) |> Array.length
             (get "star-map-poi-title").textContent <- sprintf "Erkundungsziele · %d/%d" count pois.Length
+            let found,total = Discovery.progress selected
+            let survey = get "chart-survey"
+            survey.hidden <- (total = 0)
+            survey.textContent <- sprintf "%d von %d Orten vermessen" found total
+            survey.setAttribute("style", sprintf "--survey:%d%%" (100 * found / max 1 total))
             for j in 0 .. pois.Length-1 do
                 let poi = pois.[j]
                 let button,name,info,action = poiButtons.[j]
                 let marked = pinned = Some poi.Id
                 let km = (Vec3.distance sector.Outpost.Position poi.Position / 1000.).ToString("0.0").Replace(".",",")
-                name.textContent <- poi.Name
+                // Lebenszyklus: Ein Ort, den noch keiner gefunden hat, steht nur als Gerücht im Verzeichnis.
+                let rumour = Discovery.forIndex poi.Id |> Option.filter (fun p -> not (Discovery.isNamed p))
+                button.disabled <- rumour.IsSome
+                name.textContent <- if rumour.IsSome then "Unbekannter Ort" else poi.Name
                 info.textContent <-
-                    if SectorPoi.doneAt poiLog poi then "Abgeschlossen · " + poi.Report
-                    else sprintf "%s · %s km ab Hafen · %d CR" (SectorPoi.category poi.Kind) km poi.Fee
-                action.textContent <- if marked then "Peilung aufheben" elif selected = origin then "Im Cockpit peilen" else "Kurs setzen und peilen"
+                    match rumour with
+                    | Some place -> sprintf "Gerücht · Es soll %s geben. Erst finden, dann peilen." place.Hint
+                    | None when SectorPoi.doneAt poiLog poi -> "Abgeschlossen · " + poi.Report
+                    | None -> sprintf "%s · %s km ab Hafen · %d CR" (SectorPoi.category poi.Kind) km poi.Fee
+                action.textContent <-
+                    if rumour.IsSome then "Noch nicht gefunden"
+                    elif marked then "Peilung aufheben" elif selected = origin then "Im Cockpit peilen" else "Kurs setzen und peilen"
                 button.setAttribute("aria-pressed",if marked then "true" else "false")
-            let lore = get "star-map-lore"
-            if not (isNull lore) then lore.textContent <- sector.Subtitle
-            (get "star-map-portrait").setAttribute("data-port", sector.Id)
+            (get "star-map-lore").textContent <- sector.Subtitle
+            let situation = get "chart-situation"
+            let notes = economy.Notes.[selected]
+            situation.hidden <- notes.Length = 0
+            let list = get "chart-situation-notes"
+            list.textContent <- ""
+            for note in notes do
+                let item = document.createElement "li"
+                item.textContent <- note
+                item.setAttribute("data-kind",
+                    if note.StartsWith "Gerücht" then "rumour"
+                    elif note.StartsWith "Hilfsziel" then "help"
+                    elif note.StartsWith "Tor nach" then "cut"
+                    else "running")
+                list.appendChild item |> ignore
+            (get "star-map-portrait").setAttribute("data-port", sector.Outpost.Id)
+            let risk = get "chart-risk"
+            risk.setAttribute("data-danger", string sector.DangerLevel)
+            risk.textContent <- "Gefahr " + dangerPips sector.DangerLevel
+            risk.setAttribute("aria-label", sprintf "Gefahr %d von 4" sector.DangerLevel)
             (get "star-map-summary").textContent <-
-                let services = if sector.Outpost.HasUpgrades then "Handel und Ausrüstung" else "Handelsmarkt"
-                let hazards = if (WreckFields.forSector selected).Length > 0 then " · Trümmerfeld" else ""
-                sprintf "%s · Gefahrenstufe %d von 4 · %s%s" (snd (kindMark sector.Outpost.Kind)) sector.DangerLevel services hazards
+                let services = if sector.Outpost.HasUpgrades then "Handel · Ausrüstung" else "Handel"
+                if (WreckFields.forSector selected).Length > 0 then services + " · Trümmerfeld" else services
+            (get "chart-jumps").textContent <-
+                match path.Length with
+                | 0 | 1 -> "Kursplanung"
+                | 2 -> "Route · 1 Sprung"
+                | n -> sprintf "Route · %d Sprünge" (n - 1)
             (get "star-map-course").textContent <-
-                if selected = origin then "Eigener Sektor"
+                if selected = origin then "Ziel auf der Karte wählen"
                 elif path.Length = 0 then "Kein Kurs verfügbar"
-                else path |> Array.map (fun i -> let label,_,_ = nodes.[i] in label) |> String.concat " → "
+                else path |> Array.map (fun i -> let label,_,_ = nodes.[i] in label) |> String.concat "  →  "
             let forecast = get "star-map-forecast"
             forecast.hidden <- path.Length <= 1
             if path.Length > 1 then
                 let next = path.[1]
                 let market = Blockade.forecastMarket blockade next markets.[next]
-                let sale, _ = TradeRoutes.quoteSaleFor terms market cargo
-                let fee = TradeRoutes.convoyFee terms blockade.EscortPort next
+                let sale, _ = TradeRoutes.quoteSaleFor prices market cargo
+                let fee = TradeRoutes.convoyFee prices blockade.EscortPort next
                 forecast.textContent <-
-                    sprintf "Nächste Etappe · %s. Verkaufserlös %d CR · Geleitschutz %d CR."
-                        sectors.[next].Outpost.Name sale.CreditsDelta fee
+                    let port,_,_ = nodes.[next]
+                    // markets ist im Handelsflug das Marktwissen (MarketKnowledge.view), nicht der echte Stand.
+                    let known = if trading && next < economy.Prices.Length then " · " + economy.Prices.[next] else ""
+                    sprintf "%s · Verkauf %d CR · Geleit %d CR%s" port sale.CreditsDelta fee known
             (get "star-map-freight").textContent <-
                 match cargo.Freight with
                 | Some job -> sprintf "%d t Auftragsfracht nach %s · %d CR bei Ablieferung" job.Tonnes (Freight.portName job.Destination) job.Fee
@@ -232,15 +276,27 @@ module StarMap =
                         "Aktiver Kurs · " + destination + " über " + label
                     | None -> "Aktiver Kurs · " + destination)
                 |> Option.defaultValue ""
-            set.disabled <- path.Length <= 1 || (course = Some sector.Id && courseVia = selectedVia)
-            clear.disabled <- course.IsNone
-        for i in 0 .. buttons.Length-1 do
-            buttons.[i].addEventListener ("click", fun _ ->
-                if selected <> i then
-                    selected <- i
-                    selectedVia <- if course = Some sectors.[i].Id then courseVia else None
-                    updateStops ()
-                    update ())
+            set.hidden <- path.Length <= 1 || (course = Some sector.Id && courseVia = selectedVia)
+            clear.hidden <- course.IsNone
+        let neighbors = get "chart-neighbors"
+        let rec select i =
+            if selected <> i then
+                selected <- i
+                selectedVia <- if course = Some sectors.[i].Id then courseVia else None
+                updateStops ()
+                update ()
+                showNeighbors ()
+                (root.querySelector ".chart-detail").scrollTop <- 0.
+        and showNeighbors () =
+            neighbors.textContent <- ""
+            for i in TradeRoutes.neighbors selected do
+                let link = document.createElement "button" :?> HTMLButtonElement
+                link.textContent <- sectors.[i].Name
+                link.onclick <- fun _ ->
+                    select i
+                    buttons.[i].focus ()
+                neighbors.appendChild link |> ignore
+        buttons |> Array.iteri (fun i button -> button.onclick <- fun _ -> select i)
         stops?onchange <- fun () ->
             selectedVia <- if stops.value = "" then None else Some stops.value
             update ()
@@ -256,17 +312,14 @@ module StarMap =
         poiButtons |> Array.iteri (fun j (button,_,_,_) ->
             button.onclick <- fun _ ->
                 let poi = SectorPoi.bySector.[selected].[j]
-                pinned <- if pinned = Some poi.Id then None else Some poi.Id
-                onPin pinned
-                if pinned.IsSome && selected <> origin then change (Some sectors.[selected].Id) selectedVia
-                else update ())
-        root?onkeydown <- fun (event: Event) ->
-            event.stopPropagation()
-            if (unbox<KeyboardEvent> event).code = "F7" then
-                event.preventDefault ()
-                root?close()
+                let rumour = Discovery.forIndex poi.Id |> Option.exists (fun p -> not (Discovery.isNamed p))
+                if not rumour then
+                    pinned <- if pinned = Some poi.Id then None else Some poi.Id
+                    onPin pinned
+                    if pinned.IsSome && selected <> origin then change (Some sectors.[selected].Id) selectedVia
+                    else update ())
         root?onclose <- fun () -> onClose ()
         updateStops ()
         update ()
-        root?showModal()
-        buttons.[selected].focus()
+        showNeighbors ()
+        mountChart root skills trading update sectors hull

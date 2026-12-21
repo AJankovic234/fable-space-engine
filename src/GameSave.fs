@@ -11,6 +11,8 @@ type SavedRun =
       Profit: float; Trips: int; Docked: bool; Completed: bool; Combo: int; ComboTimer: float
       HeardContacts: int option; Recovery: SavedRecovery option; School: FlightSchoolState option
       Blockade: BlockadeState option; Sortie: CapitalFlightState option; Fleet: HangarFleet option
+      /// Lieferketten (WIRTSCHAFT_2601AE.md); ältere Stände beginnen ohne Nachkommastellen.
+      Economy: EconomyState option
       CourseTarget: string option; CourseVia: string option
       WreckSalvage: WreckStock[] option; SalvagedMissiles: int option
       /// Zwei Bit je Wrack (WreckVoices): gesicherte und gekappte Notrufe.
@@ -19,8 +21,14 @@ type SavedRun =
       Operation: SavedOp option
       Watch: Attendance.Log option
       OuterFlight: OuterRoutes.FlightLog option
+      Marauders: Marauders.Log option
       Defense: FleetDefense.Timers option
-      Poi: SectorPoi.Log option }
+      Poi: SectorPoi.Log option
+      /// Gefechtsbilanz des Prologs, wenn der Flug auf Kestrel nach „NULL-SIGNATUR“ begann
+      /// (leer, wenn der Prolog vor dem Gefecht übersprungen wurde).
+      Origin: string option
+      /// Erkundungsstufen der Orte als "Kennung:Stufe" (Discovery); leer, solange alles unbekannt ist.
+      Discovery: string[] option }
 
 type SavedShip =
     { Position: float[]; Rotation: float[]; Velocity: float[]
@@ -29,24 +37,30 @@ type SavedShip =
       /// Hülle, Schild, Schildverzögerung, Waffencooldown, Overdrive.
       Status: float[]
       /// Pitch, Yaw, Roll, Schub, Boosttaste, Bremse, Feuer.
-      Controls: float[] }
+      Controls: float[]
+      Systems: float[] option }
 
 type SavedBrain =
     { State: int; Timing: float[]; Firing: bool
       Home: float[]; Waypoint: float[]; Evade: float[]; Aim: float[] }
 
-type SavedEnemy = { Index: int; Role: int; Ship: SavedShip; Brain: SavedBrain }
+type SavedEnemy =
+    { Index: int; Role: int; Ship: SavedShip; Brain: SavedBrain
+      Jettisoned: bool option; Breakaway: string option }
 type SavedMarket = { SectorId: string; Stocks: int[] }
 type SavedField = { Data: float[]; Variants: int[]; Ore: int[] }
-type SavedLasers = { Data: float[]; Teams: int[]; Piercing: int[] option }
+type SavedLasers = { Data: float[]; Teams: int[]; Piercing: int[] option; ShotEffects: int[] option }
 type SavedPickup = { Position: float[]; Velocity: float[]; Kind: int; Quantity: int; Life: float }
 type SavedTurret = { Rotation: float[]; Cooldown: float; Target: int; LastBarrel: int }
 type SavedSettings = { Camera: int; Muted: bool; InvertPitch: bool; Sensitivity: float }
 type SaveData =
     { Version: int; SavedAt: float; Run: SavedRun; Wallet: Wallet; Cargo: CargoHold
+      HullProfiles: bool option
       Markets: SavedMarket[]; Upgrades: int[]; Player: SavedShip; Enemies: SavedEnemy[]
       Asteroids: SavedField; Lasers: SavedLasers; Pickups: SavedPickup[]; Turret: SavedTurret
       DaaTurrets: SavedTurret[] option
+      Wing: SavedShip option
+      WingLost: bool option
       WorldTime: float; RandomState: float; Settings: SavedSettings; Pilot: PilotProgress option; Addons: int option; Research: ResearchState option }
 
 [<RequireQualifiedAccess>]
@@ -84,6 +98,12 @@ module GameSave =
         && range 0.0 shield s.Status.[1]
         && numbers 7 -1.0 1.0 s.Controls && range 0.0 1.0 s.Controls.[3]
         && (s.Controls.[4..6] |> Array.forall (fun v -> v = 0.0 || v = 1.0))
+        && Option.forall (fun a ->
+            numbers 15 0.0 60.0 a && numbers 7 0.0 9.0 a.[0..6]
+            && range 0.0 1.0 a.[7] && (a.[8] = 0.0 || a.[8] = 1.0)
+            && intRange 0 3 (int a.[9]) && floor a.[9] = a.[9]
+            && (a.[10] = 0.0 || a.[10] = 1.0)
+            && Array.sum a.[11..14] <= WraithShield.capacity + 1e-6 && (a.[2] = 0.0 || a.[3] = 0.0)) s.Systems
     let private brain (b: SavedBrain) =
         intRange 0 3 b.State && numbers 6 -10.0 1e9 b.Timing && range 0.0 1.0 b.Timing.[5]
         && bool b.Firing && vec b.Home && vec b.Waypoint && vec b.Evade && vec b.Aim
@@ -100,6 +120,17 @@ module GameSave =
         && (p.Levels.[0] = 3 || p.PulseCooldown = 0.0)
         && range 0.0 25.0 p.BypassCooldown && (p.Levels.[2] >= 2 || p.BypassCooldown = 0.0)
 
+    /// Spielstände vor den Lieferketten speichern sechs Waren, neuere alle.
+    let private validGoodsCount count =
+        count = TradeSystem.commodities.Length || count = TradeSystem.legacyCommodityCount
+
+    /// Belegtes Volumen über die gespeicherten Waren; ältere Stände haben weniger Einträge.
+    let private savedVolume (cargo: CargoHold) =
+        let mutable total = match cargo.Freight with Some job -> job.Tonnes | None -> 0
+        for i in 0 .. cargo.Quantities.Length - 1 do
+            total <- total + cargo.Quantities.[i] * TradeSystem.commodities.[i].UnitVolume
+        total
+
     let private validMarkets sectorId (markets: SavedMarket[]) =
         let validMarket market =
             text (box market.SectorId) &&
@@ -107,13 +138,14 @@ module GameSave =
             | None -> false
             | Some sector ->
                 let entries = (TradeSystem.createMarket sector).Entries
-                items entries.Length (intRange 0 30) market.Stocks && market.Stocks.Length = entries.Length &&
+                items entries.Length (intRange 0 30) market.Stocks &&
+                (market.Stocks.Length = entries.Length || market.Stocks.Length = TradeSystem.legacyCommodityCount) &&
                 (market.Stocks |> Array.mapi (fun i stock -> stock <= entries.[i].MaxStock) |> Array.forall id)
         if not (items Universe.sectors.Length validMarket markets) then false
         else
             let known = markets |> Array.map (fun m -> m.SectorId) |> Set.ofArray
             let requiredCount =
-                if markets.Length = Universe.legacySectorCount || markets.Length = 8 then markets.Length
+                if markets.Length = Universe.legacySectorCount || markets.Length = 8 || markets.Length = 9 then markets.Length
                 else Universe.sectors.Length
             markets.Length = requiredCount && Set.count known = requiredCount && Set.contains sectorId known &&
             (Universe.sectors |> Array.take requiredCount |> Array.forall (fun s -> Set.contains s.Id known))
@@ -127,6 +159,38 @@ module GameSave =
         items WreckFields.stocks.Length validStock stocks &&
         (stocks |> Array.map (fun stock -> stock.Id) |> Array.distinct |> Array.length) = stocks.Length
 
+    let private inBomber (s: SaveData) =
+        s.Run.Sortie |> Option.exists (fun f -> f.Role = CapitalFlight.Bomber)
+
+    let private limits (s: SaveData) legacy =
+        let research = defaultArg s.Research (Research.create ())
+        let hull = ShipCatalog.hulls.[s.Run.Fleet |> Option.map (fun fleet -> fleet.Active) |> Option.defaultValue 0]
+        // Vor den Rumpfprofilen hatten alle Schiffe die Basis 100/100.
+        let spec = if legacy then { hull with BaseHull = 100.0; BaseShield = 100.0 } else hull
+        Research.hullPoints research spec s.Upgrades.[2], Research.shieldPoints research spec s.Upgrades.[1]
+
+    let private validProtection (s: SaveData) =
+        let hull, shield = limits s s.HullProfiles.IsNone
+        (s.Run.Sortie |> Option.forall (fun f ->
+            range 0.0 hull f.ParkedHull && range 0.0 shield f.ParkedShield)) &&
+        (if inBomber s then ship Mission.bomberHull Mission.bomberShield s.Player
+         else ship hull shield s.Player)
+
+    let private migrateProtection (s: SaveData) =
+        if s.HullProfiles.IsSome then s
+        else
+            let oldHull, oldShield = limits s true
+            let hull, shield = limits s false
+            let moveHull value = ShipCatalog.transfer value oldHull hull
+            let moveShield value = ShipCatalog.transfer value oldShield shield
+            if not (inBomber s) then
+                s.Player.Status.[0] <- moveHull s.Player.Status.[0]
+                s.Player.Status.[1] <- moveShield s.Player.Status.[1]
+            s.Run.Sortie |> Option.iter (fun f ->
+                f.ParkedHull <- moveHull f.ParkedHull
+                f.ParkedShield <- moveShield f.ParkedShield)
+            { s with HullProfiles = Some true }
+
     /// Alle untrusted JSON-Felder prüfen, bevor irgendein Live-Zustand geändert wird.
     let private valid (s: SaveData) =
         let r = s.Run
@@ -134,7 +198,7 @@ module GameSave =
         && bool r.Trading && text (box r.SectorId) && (Universe.tryFindSector r.SectorId |> Option.isSome)
         && intRange 0 6 r.Wave && intRange 0 2 r.Phase && range -1.0 120.0 r.PhaseTimer
         && intRange 0 14 r.Spawned && range -1.0 60.0 r.SpawnTimer
-        && items 4 (intRange 0 (int EnemyRole.Blocker)) r.Patrol && intRange 0 1000000000 r.Score && intRange 0 10000000 r.Kills
+        && items 4 (intRange 0 (int EnemyRole.Clamp)) r.Patrol && intRange 0 1000000000 r.Score && intRange 0 10000000 r.Kills
         && range -1e9 1e9 r.Profit && intRange 0 10000000 r.Trips && bool r.Docked && bool r.Completed
         && intRange 1 4 r.Combo && range 0.0 8.01 r.ComboTimer
         && Option.forall (intRange 0 StoryRadio.heardMask) r.HeardContacts
@@ -145,6 +209,8 @@ module GameSave =
         && Option.forall (fun stocks -> r.Trading && validWreckSalvage stocks) r.WreckSalvage
         && Option.forall (fun reserve -> r.Trading && intRange 0 Missiles.ReserveCapacity reserve) r.SalvagedMissiles
         && Option.forall (fun voices -> r.Trading && intRange 0 WreckVoices.maxMask voices && WreckVoices.valid voices) r.WreckVoices
+        && Option.forall (fun entries -> r.Trading && array (box entries) && Discovery.valid entries) r.Discovery
+        && Option.forall (fun origin -> r.Trading && text (box origin) && KestrelWake.validOrigin origin) r.Origin
         && Option.forall (fun mask -> r.Trading && integer (box mask) && PortWork.valid mask) r.PortPackets
         && Option.forall (fun (t: FleetDefense.Timers) ->
             r.Trading && range 0.0 1.01e9 t.CoverReady && range 0.0 1.01e9 t.ReserveReady
@@ -178,13 +244,13 @@ module GameSave =
                else r.Phase = 2 && r.Spawned = 0 && r.Patrol.Length = 0 && s.Enemies.Length = 0)))))
         && (r.Blockade.IsSome = r.Sortie.IsSome)
         && (r.Blockade |> Option.forall (fun state -> r.Trading && Blockade.valid state && state.Started))
+        && (r.Economy |> Option.forall (fun state -> r.Trading && Situations.valid (Situations.upgrade state)))
         && (r.Sortie |> Option.forall (fun f ->
             r.Trading && r.Blockade.IsSome && intRange 0 2 f.Role && intRange 0 2 f.Hits && intRange 0 3 f.Defeated
             && numbers 2 0.0 32.0 f.Guns && intRange 0 2 f.Ammo && range 0.0 CapitalFlight.lockTime f.Lock
             && range 0.0 1.0 f.Flight && range -1e8 1e8 f.Launch.X && range -1e8 1e8 f.Launch.Y && range -1e8 1e8 f.Launch.Z
             && (f.Flight = 0.0 || (f.Role <> 0 && f.Ammo < 2 && Vec3.distance f.Launch CapitalFlight.position <= CapitalFlight.range + 1.0))
             && range 0.0 1.0 f.Approach && range 0.0 100.0 f.WingHull && range 0.0 5.0 f.Volley && intRange 0 1 f.NextGun
-            && range 0.0 (100.0+25.0*float s.Upgrades.[2]) f.ParkedHull && range 0.0 (100.0+30.0*float s.Upgrades.[1]) f.ParkedShield
             && range 0.0 CapitalFlight.landingTime f.Landing && (r.Blockade.Value.Lifted = (f.Hits = 2))
             && (if f.Role = 0 then f.Lock = 0.0 && f.Flight = 0.0
                 else r.SectorId = Universe.sectors.[1].Id && not r.Docked && r.Blockade.Value.BomberReady && f.ParkedHull > 0.0)))
@@ -209,23 +275,31 @@ module GameSave =
             let baseHold = ShipCatalog.hulls.[r.Fleet |> Option.map (fun fleet -> fleet.Active) |> Option.defaultValue 0].Hold
             let expansion = s.Cargo.Capacity - baseHold - extra
             integer (box s.Cargo.Capacity) && expansion >= 0 && expansion <= 24 && expansion % 8 = 0)
-        && items 6 (intRange 0 s.Cargo.Capacity) s.Cargo.Quantities && s.Cargo.Quantities.Length = 6
+        && items TradeSystem.commodities.Length (intRange 0 s.Cargo.Capacity) s.Cargo.Quantities
+        && validGoodsCount s.Cargo.Quantities.Length
         && (s.Cargo.Freight |> Option.forall (fun job -> r.Trading && Freight.valid job))
-        && numbers 6 0.0 1e9 s.Cargo.AvgCost && TradeSystem.usedVolume s.Cargo <= s.Cargo.Capacity
+        && numbers s.Cargo.Quantities.Length 0.0 1e9 s.Cargo.AvgCost && savedVolume s.Cargo <= s.Cargo.Capacity
         && items 3 (intRange 0 3) s.Upgrades && s.Upgrades.Length = 3
-        && (let extraHull = s.Research |> Option.map Research.bonusHull |> Option.defaultValue 0.0
-            let extraShield = s.Research |> Option.map Research.bonusShield |> Option.defaultValue 0.0
-            ship (100.0 + 25.0 * float s.Upgrades.[2] + extraHull) (100.0 + 30.0 * float s.Upgrades.[1] + extraShield) s.Player)
+        && Option.forall (fun value -> bool value && value) s.HullProfiles && validProtection s
         && validMarkets r.SectorId s.Markets
-        && items 16 (fun e -> intRange 0 15 e.Index && intRange 0 (int EnemyRole.Blocker) e.Role && brain e.Brain && ship 10000.0 10000.0 e.Ship) s.Enemies
+        && Option.forall (fun mate -> not r.Trading && r.Phase = 1 && ship 100.0 50.0 mate && s.WingLost <> Some true) s.Wing
+        && Option.forall bool s.WingLost && (s.WingLost <> Some true || (not r.Trading && r.Phase = 1))
+        && items 16 (fun e ->
+            intRange 0 15 e.Index && intRange 0 (int EnemyRole.Clamp) e.Role &&
+            Option.forall bool e.Jettisoned && brain e.Brain && ship 10000.0 10000.0 e.Ship &&
+            Option.forall (fun status ->
+                AI.nimble (enum<EnemyRole> e.Role) &&
+                (status = "spent" || (status = "active" && e.Brain.State = 3))) e.Breakaway) s.Enemies
         && (s.Enemies |> Array.map (fun e -> e.Index) |> Array.distinct |> Array.length) = s.Enemies.Length
         && items 1024 (intRange 0 (AsteroidField.Variants-1)) s.Asteroids.Variants
         && items 1024 (intRange 0 2) s.Asteroids.Ore && s.Asteroids.Ore.Length = s.Asteroids.Variants.Length
         && numbers (s.Asteroids.Variants.Length*16) -1e9 1e9 s.Asteroids.Data
         && (s.Asteroids.Variants |> Array.mapi (fun i _ -> range 0.01 1000.0 s.Asteroids.Data.[i*16+6] && s.Asteroids.Data.[i*16+15] > 0.0) |> Array.forall id)
-        && items 512 (intRange 0 1) s.Lasers.Teams && numbers (s.Lasers.Teams.Length*12) -1e9 1e9 s.Lasers.Data
+        && items 512 (intRange 0 (int Team.Wingman)) s.Lasers.Teams && numbers (s.Lasers.Teams.Length*12) -1e9 1e9 s.Lasers.Data
         && (s.Lasers.Teams |> Array.mapi (fun i _ -> range 0.0 5.0 s.Lasers.Data.[i*12+10] && range 0.0 10000.0 s.Lasers.Data.[i*12+11]) |> Array.forall id)
         && Option.forall (items 512 (fun i -> intRange 0 (s.Lasers.Teams.Length - 1) i && s.Lasers.Teams.[i] = 0)) s.Lasers.Piercing
+        && Option.forall (fun effects -> items 512 (intRange 1 (int ShipBreakup.Cause.Chen)) effects
+                                         && effects.Length = s.Lasers.Teams.Length) s.Lasers.ShotEffects
         && items 96 (fun p -> vec p.Position && numbers 3 -1000.0 1000.0 p.Velocity && intRange 1 6 p.Kind && intRange 1 (if p.Kind = 2 then 2 else 1) p.Quantity && range 0.0 90.0 p.Life) s.Pickups
         && validTurret s.Turret
         && (s.DaaTurrets |> Option.forall (fun heads ->
@@ -236,7 +310,18 @@ module GameSave =
         && intRange 0 1 s.Settings.Camera && bool s.Settings.Muted && bool s.Settings.InvertPitch && range 0.0001 0.02 s.Settings.Sensitivity
         && (let sector = Universe.tryFindSector r.SectorId |> Option.get
             let roles = if r.Trading then r.Patrol else (Mission.stage r.Wave).Enemies |> Array.map int
+            let log = defaultArg r.Marauders Marauders.empty
+            let sites = Marauders.sites (Universe.sectors |> Array.findIndex (fun s -> s.Id = sector.Id))
             (r.Trading || sector.Id = (Universe.sectorByIndex (max 0 (r.Wave-1))).Id)
+            && (r.Trading || r.Marauders.IsNone)
+            && intRange 0 ((1 <<< sites.Length) - 1) log.Spent && intRange -1 (sites.Length - 1) log.Active
+            && (if Marauders.engaged log then
+                    (log.Spent &&& (1 <<< log.Active)) <> 0 && r.Phase = 1 && not r.Docked
+                    && r.Spawned = r.Patrol.Length && r.Patrol = (sites.[log.Active].Roster |> Array.map int)
+                    && Option.forall (fun (f: CapitalFlightState) -> f.Role = 0) r.Sortie
+                    && Option.forall (fun (op: SavedOp) -> not op.Active) r.Operation
+                    && Option.forall (fun (school: FlightSchoolState) -> school.Step = FlightSchool.Off) r.School
+                else r.Patrol |> Array.forall (fun role -> role <= int EnemyRole.Blocker))
             && (not r.Trading || r.Wave = 0)
             && r.Spawned <= roles.Length
             && (r.Phase <> 1 || (r.Spawned > 0 && roles.Length > 0 && (r.Trading || r.Wave > 0)))
@@ -255,7 +340,7 @@ module GameSave =
             else
                 let data = parse json
                 if data.Version <> 1 then Error "Diese Spielstand-Version wird noch nicht unterstützt. Die Datei bleibt unverändert."
-                elif valid data then Ok data
+                elif valid data then Ok (migrateProtection data)
                 else Error "Der Spielstand enthält ungültige oder unvollständige Daten."
         with _ -> Error "Die Datei ist kein gültiger Fable-Space-Spielstand."
 
@@ -281,7 +366,9 @@ module GameSave =
 
     let private flag b = if b then 1.0 else 0.0
     let private captureShip (s: Ship) =
+        let sys = s.Systems
         { Position=v s.Position; Rotation=q s.Rotation; Velocity=v s.Velocity
+          Systems=if sys.Enabled then Some (Array.concat [| sys.Faults; [|sys.Heat; flag sys.Hot; float (int sys.Power); flag sys.Directed|]; sys.Fields |]) else None
           Motion=[|s.PitchRate;s.YawRate;s.RollRate;s.Boost|]
           Status=[|s.Hull;s.Shield;max 0.0 s.ShieldDelay;max 0.0 s.FireCooldown;s.Overdrive|]
           Controls=[|s.Controls.Pitch;s.Controls.Yaw;s.Controls.Roll;s.Controls.Throttle;flag s.Controls.Boost;flag s.Controls.Brake;flag s.Controls.Fire|] }
@@ -291,19 +378,40 @@ module GameSave =
           Firing=b.FiringBurst; Home=v b.Home; Waypoint=v b.Waypoint; Evade=v b.EvadeDirection; Aim=v b.AimPoint }
 
     let capture run settings now (world: World) (brains: AiBrain[]) (wallet: Wallet) (cargo: CargoHold) (markets: StationMarket[]) levels (turret: AutoTurret) (pickups: ResizeArray<MineralPickup>) =
-        { Version=1; SavedAt=now; Run=run; Settings=settings; Wallet=wallet; Cargo=cargo; Upgrades=levels
+        { Version=1; HullProfiles=Some true; SavedAt=now; Run=run; Settings=settings; Wallet=wallet; Cargo=cargo; Upgrades=levels
           Markets=markets |> Array.map (fun m -> {SectorId=m.SectorId;Stocks=m.Entries |> Array.map (fun e -> e.Stock)})
           Player=captureShip world.Player
-          Enemies=world.Enemies |> Array.mapi (fun i e -> if e.Alive then Some {Index=i;Role=int brains.[i].Role;Ship=captureShip e;Brain=captureBrain brains.[i]} else None) |> Array.choose id
+          Wing=world.Wingman |> Option.filter (fun wing -> wing.Alive) |> Option.map captureShip
+          WingLost=world.Wingman |> Option.map (fun wing -> not wing.Alive)
+          Enemies=world.Enemies |> Array.mapi (fun i e ->
+              if e.Alive then
+                  let b = brains.[i]
+                  Some { Index=i; Role=int b.Role; Ship=captureShip e; Brain=captureBrain b
+                         Breakaway =
+                             if b.State = AiState.Evade && b.Maneuver = AiManeuver.Breakaway then Some "active"
+                             elif b.ThreatWatch.Salvo = CombatThreat.Answered then Some "spent"
+                             else None
+                         Jettisoned=if b.Jettisoned then Some true else None }
+              else None) |> Array.choose id
           Asteroids={Data=Array.init (world.Asteroids.Count*16) (fun i -> float world.Asteroids.Data.[i]);Variants=Array.init world.Asteroids.Count (fun i -> int world.Asteroids.Variant.[i]);Ore=Array.init world.Asteroids.Count (fun i -> int world.Asteroids.Ore.[i])}
           Lasers={Data=Array.init (world.Lasers.Count*12) (fun i -> float world.Lasers.Data.[i]);Teams=Array.init world.Lasers.Count (fun i -> int world.Lasers.Team.[i])
-                  Piercing=Some [| for i in 0 .. world.Lasers.Count-1 do if world.Lasers.Piercing.[i] <> 0uy then yield i |]}
+                  Piercing=Some [| for i in 0 .. world.Lasers.Count-1 do if world.Lasers.Piercing.[i] <> 0uy then yield i |]
+                  ShotEffects=Some (Array.init world.Lasers.Count (fun i -> int world.Lasers.ShotEffect.[i]))}
           Pickups=pickups |> Seq.map (fun p -> {Position=v p.Position;Velocity=v p.Velocity;Kind=p.Kind;Quantity=p.Quantity;Life=p.Life}) |> Seq.toArray
           Turret=captureTurret turret; DaaTurrets=None
           WorldTime=world.Time;RandomState=float world.Rng.State;Pilot=Some world.Pilot;Addons=Some wallet.Addons;Research=None }
 
     let private restoreShip (data: SavedShip) (s: Ship) =
         Ship.reset s (vector data.Position) (rotation data.Rotation)
+        data.Systems |> Option.iter (fun a ->
+            let sys = s.Systems
+            sys.Enabled <- true
+            Array.blit a 0 sys.Faults 0 7
+            sys.Heat <- a.[7]
+            sys.Hot <- a.[8] = 1.0
+            sys.Power <- enum<CombatCore.Priority> (int a.[9])
+            sys.Directed <- a.[10] = 1.0
+            Array.blit a 11 sys.Fields 0 4)
         s.Velocity <- vector data.Velocity
         s.PitchRate <- data.Motion.[0]; s.YawRate <- data.Motion.[1]; s.RollRate <- data.Motion.[2]; s.Boost <- data.Motion.[3]
         s.Hull <- data.Status.[0]; s.Shield <- data.Status.[1]; s.ShieldDelay <- data.Status.[2]; s.FireCooldown <- data.Status.[3]; s.Overdrive <- data.Status.[4]
@@ -316,16 +424,12 @@ module GameSave =
     let restore (data: SaveData) (world: World) (brains: AiBrain[]) (wallet: Wallet) (cargo: CargoHold) (markets: StationMarket[]) (levels: int[]) (turret: AutoTurret) (pickups: ResizeArray<MineralPickup>) =
         Array.blit data.Upgrades 0 levels 0 3
         Mission.resetPlayer world.Player
-        world.Player.MaxHull <- ShipCatalog.hullStrength levels.[2]
-        world.Player.MaxShield <- ShipCatalog.shieldCapacity levels.[1]
-        world.Player.LaserDamage <- 12.0*(1.0+0.2*float levels.[0])
         World.reset world 0
-        restoreShip data.Player world.Player
         wallet.Credits <- data.Wallet.Credits; wallet.Earned <- data.Wallet.Earned; wallet.SalvageEarned <- data.Wallet.SalvageEarned; wallet.TurretOwned <- data.Wallet.TurretOwned; wallet.Addons <- data.Addons |> Option.defaultValue 0
         TradeSystem.resetCargo cargo data.Cargo.Capacity
         cargo.Freight <- data.Cargo.Freight
-        Array.blit data.Cargo.Quantities 0 cargo.Quantities 0 6
-        Array.blit data.Cargo.AvgCost 0 cargo.AvgCost 0 6
+        Array.blit data.Cargo.Quantities 0 cargo.Quantities 0 data.Cargo.Quantities.Length
+        Array.blit data.Cargo.AvgCost 0 cargo.AvgCost 0 data.Cargo.AvgCost.Length
         for i in 0 .. markets.Length-1 do
             let market = TradeSystem.createMarket Universe.sectors.[i]
             data.Markets |> Array.tryFind (fun saved -> saved.SectorId = market.SectorId)
@@ -341,7 +445,16 @@ module GameSave =
                 if data.Run.Trading then PilotSkills.visit p world.SectorIndex
                 else for i in 0 .. world.SectorIndex do PilotSkills.visit p i
                 p
-        Mission.applyLoadout world.Player levels world.Pilot (defaultArg data.Run.Fleet (ShipCatalog.create ()))
+        Research.applyLoadout (defaultArg data.Research (Research.create ())) world.Player levels world.Pilot
+            (defaultArg data.Run.Fleet (ShipCatalog.create ()))
+        if inBomber data then Mission.configureBomber world.Player
+        restoreShip data.Player world.Player
+        if data.Wing.IsSome || data.WingLost = Some true then
+            let wing = Wingman.createEscort world.Player
+            match data.Wing with
+            | Some saved -> restoreShip saved wing
+            | None -> wing.Alive <- false
+            world.Wingman <- Some wing
         let level = if data.Run.Trading then sector.DangerLevel-1 else data.Run.Wave-1
         let aether = not data.Run.Trading || (data.Run.Sortie |> Option.exists (fun f -> f.Role <> 0))
         for enemy in data.Enemies do
@@ -349,6 +462,9 @@ module GameSave =
             EnemyProfiles.configureForFaction s (enum<EnemyRole> enemy.Role) level aether
             restoreShip enemy.Ship s
             b.Role <- enum<EnemyRole> enemy.Role
+            b.Jettisoned <- defaultArg enemy.Jettisoned false
+            b.ThreatWatch.Salvo <- if enemy.Breakaway.IsSome then CombatThreat.Answered else CombatThreat.Watching
+            b.Maneuver <- if enemy.Breakaway = Some "active" then AiManeuver.Breakaway else AiManeuver.Standard
             b.State <- [|AiState.Patrol;AiState.Chase;AiState.Attack;AiState.Evade|].[enemy.Brain.State]
             let timing = enemy.Brain.Timing
             b.StateTime <- timing.[0]; b.ThinkTimer <- timing.[1]; b.HealthAtEntry <- timing.[2]; b.AttackDuration <- timing.[3]; b.EvadeDuration <- timing.[4]; b.WeaponCharge <- timing.[5]
@@ -362,6 +478,12 @@ module GameSave =
         for i in 0 .. data.Lasers.Data.Length-1 do world.Lasers.Data.[i] <- float32 data.Lasers.Data.[i]
         for i in 0 .. world.Lasers.Count-1 do
             world.Lasers.Team.[i] <- byte data.Lasers.Teams.[i]
+            world.Lasers.Owner.[i] <- byte CombatVfx.OwnerUnknown
+            world.Lasers.ShotEffect.[i] <-
+                match data.Lasers.ShotEffects with
+                | Some effects -> byte effects.[i]
+                | None when data.Lasers.Teams.[i] = int Team.Enemy -> byte ShipBreakup.Cause.Hostile
+                | _ -> byte ShipBreakup.Cause.Laser
             world.Lasers.Piercing.[i] <- 0uy
         data.Lasers.Piercing |> Option.iter (Array.iter (fun i -> world.Lasers.Piercing.[i] <- 1uy))
         pickups.Clear()

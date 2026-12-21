@@ -214,16 +214,60 @@ let targetPanelWithId (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (ene
         elif charging then "LÄDT AUF"
         elif brain.Maneuver = AiManeuver.Reserve then "RESERVE"
         elif brain.Maneuver = AiManeuver.Line then "FEUERLINIE"
-        elif brain.Maneuver = AiManeuver.Pincer then "ZANGE"
         elif brain.Maneuver = AiManeuver.Withdrawal then "RÜCKZUG"
-        elif brain.Maneuver = AiManeuver.Tail then (if followsPilot then "IM HECK" else "JAGT FALKE 2")
+        elif brain.Maneuver = AiManeuver.Regroup then "SAMMELT SICH"
+        elif brain.Maneuver = AiManeuver.Shelter then "SUCHT DECKUNG"
+        elif brain.Maneuver = AiManeuver.Guard then "SCHÜTZT SYSTEM"
+        elif brain.Maneuver = AiManeuver.Breakaway || brain.Maneuver = AiManeuver.Extend then "BRICHT AUS"
         elif brain.Maneuver = AiManeuver.Jink then "WEICHT AUS"
+        elif brain.EscortPost.IsSome then "BEGLEITSCHUTZ"
+        elif brain.Personality.Move <> PilotPersonality.Kind.Standard then PilotPersonality.label brain.Personality.Move
+        elif brain.Pair.Move = TeamTactics.Support then "GIBT DECKUNG"
+        elif brain.Pair.Move = TeamTactics.Wait then "WARTET AUF PARTNER"
+        elif brain.Pair.Move = TeamTactics.Strike then "PAARANGRIFF"
+        elif brain.Tactics.Move = PilotTactics.Cross then "WEICHT FRÜH AUS"
+        elif brain.Tactics.Move = PilotTactics.Intercept then "FÄNGT DICH AB"
+        elif brain.Tactics.Move = PilotTactics.CloseGap then "SCHLIESST AUF"
+        elif brain.Pair.Move = TeamTactics.Flank || brain.Maneuver = AiManeuver.Pincer then "ZANGE"
+        elif brain.Tactics.Move = PilotTactics.Cut then "SCHNEIDET AB"
+        elif brain.Tactics.Move = PilotTactics.OpenRange then "SCHAFFT ABSTAND"
+        elif brain.Tactics.Move = PilotTactics.Pursue then "SETZT NACH"
+        elif brain.Maneuver = AiManeuver.Tail then (if followsPilot then "IM HECK" else "JAGT FALKE 2")
+        elif brain.Maneuver = AiManeuver.Advance then "DRÄNGT VOR"
+        elif enemy.Systems.Power = CombatCore.Priority.Shields && enemy.ShieldDelay <= 0.0 && enemy.Shield < enemy.MaxShield then "SCHILD LÄDT"
         else
             match brain.State with
             | AiState.Attack -> "ANGRIFF" | AiState.Evade -> "MANÖVER"
             | AiState.Patrol -> "PATROUILLE" | AiState.Chase -> "ANFLUG"
     drawTargetPanel ctx box (name + suffix) distance closing enemy.Shield enemy.MaxShield enemy.Hull enemy.MaxHull
         state (charging || ((brain.FiringBurst || brain.Maneuver = AiManeuver.Tail) && followsPilot && not training)) (if charging then brain.WeaponCharge else 0.0)
+
+/// Eigene Zeile über dem Manöver, damit die Salvenwarnung sichtbar bleibt.
+let subsystemRow (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Ship) piercing (part, view) =
+    let remaining = enemy.Systems.Faults.[int part]
+    let status, color =
+        match view with
+        | SubsystemTarget.Distant -> "ZU WEIT", "#ffcb79"
+        | SubsystemTarget.Blocked -> "VERDECKT", "#ffcb79"
+        | _ when remaining > 0.0 -> sprintf "AUS %.0f s" (ceil remaining), "#ff967e"
+        | _ when FlightSystems.protectedCannon enemy.Systems part -> "GESICHERT", "#ffcb79"
+        | SubsystemTarget.NoAngle -> SubsystemTarget.hint part, "#ffcb79"
+        | SubsystemTarget.Exposed _ when enemy.Shield > 0.0 && not piercing -> "SCHILD", "#89caff"
+        | SubsystemTarget.Exposed _ -> "ANGREIFBAR", "#8cebc8"
+    let x,y,w = box.X,box.Y+90.0,box.W
+    ctx.save ()
+    fill ctx "#102735"
+    ctx.fillRect (x+3.0,y-11.0,w-3.0,22.0)
+    ctx.textBaseline <- "middle"
+    ctx.textAlign <- "left"
+    ctx.font <- labelFont
+    fill ctx "#a8f3ec"
+    ctx.fillText ("[Z] " + FlightSystems.names.[int part],x+12.0,y,w*0.49)
+    ctx.font <- smallFont
+    ctx.textAlign <- "right"
+    fill ctx color
+    ctx.fillText (status,x+w-10.0,y,w*0.41)
+    ctx.restore ()
 
 let targetPanel ctx box enemy brain distance closing training =
     targetPanelWithId ctx box enemy brain distance closing training "" true

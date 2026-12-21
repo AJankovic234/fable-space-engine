@@ -105,6 +105,7 @@ module AetherFleetMeshes =
         b.PolygonOutward(tube 1.004 0.54,v x y z,seam)
 
     let private turret (b: MeshBuilder) x y z k triple =
+        let k = k * ShipHardpoints.fleetTurretScale
         let p dx h dz = v (x+dx*k) (y+h*k) (z+dz*k)
         let level h r = ProceduralMeshes.ring(10,0.,0.,h,r,r) |> Array.map (fun a -> p a.X h a.Y)
         b.Loft([|level -0.75 4.1; level 0.8 3.8;level 1.2 3.1|],true,true,seam)

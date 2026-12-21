@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><title>Space 2601AE · Voice-Staging-Vergleich</title>
+<style>
+  body { font: 14px/1.5 system-ui, "Segoe UI", sans-serif; background: #0f1115; color: #ece5da; margin: 0; padding: 24px; }
+  h1, h3 { color: #ffd08a; margin-top: 0; }
+  .card { background: #171a22; border: 1px solid #2b3040; border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  .script { font-style: italic; color: #f6eedf; margin: 4px 0 8px; }
+  .meta { font-size: 12px; color: #a7b0c2; }
+  .row { border-top: 1px solid #252a36; padding: 8px 0; }
+  .row.sel { background: rgba(224, 162, 76, 0.08); padding: 8px; border-radius: 4px; }
+  .cmd { font: 11.5px Consolas, monospace; color: #8ad6ff; margin-top: 2px; }
+  audio { width: 100%; max-width: 520px; margin-top: 4px; display: block; }
+  .badge { padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700; }
+  .badge.pass { background: #1d4d2f; color: #9df2b7; }
+  .badge.warn { background: #594114; color: #ffd88a; }
+  .badge.fail { background: #5c1f24; color: #ffa6ab; }
+  .badge.new { background: #2c3342; color: #cbd5e1; }
+</style></head><body>
+<h1>Space 2601AE · Voice-Staging-Vergleich</h1>
+
+        <section class="card">
+          <h3>kestrel_wake_01_voss <span class="meta">(voss)</span></h3>
+          <p class="script">„Langsam. Nicht gleich aufsetzen. Die Kalte Ader hat dich einen ganzen Tag lang von draußen reingeschleppt.“</p>
+          <p class="meta">Hinweis: Prüfpunkt: saubere Aussprache von &#x27;Langsam&#x27; (nicht &#x27;Langsom&#x27;).</p>
+          <div class="row"><b>LIVE</b> <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_01_voss.mp3"></audio></div>
+          
+            <div class="row">
+              <div><code>voxtral_take_01</code> <span class="badge warn">WARN</span></div>
+              <audio controls preload="none" src="takes/kestrel_wake_01_voss/voxtral_take_01.wav"></audio>
+              <div class="meta">Dauer 8.4 s · -26.1 LUFS · TP -5.6 dBTP</div>
+              <div class="cmd">py tools/stage-voices.py --select kestrel_wake_01_voss:voxtral_take_01</div>
+            </div>
+            <div class="row">
+              <div><code>voxtral_take_02</code> <span class="badge warn">WARN</span></div>
+              <audio controls preload="none" src="takes/kestrel_wake_01_voss/voxtral_take_02.wav"></audio>
+              <div class="meta">Dauer 8.08 s · -25.3 LUFS · TP -5.1 dBTP</div>
+              <div class="cmd">py tools/stage-voices.py --select kestrel_wake_01_voss:voxtral_take_02</div>
+            </div>
+        </section>
+        <section class="card">
+          <h3>kestrel_wake_02_voss <span class="meta">(voss)</span></h3>
+          <p class="script">„Kein Name, keine Kennung, nichts im Register. Und in deinem Stack ist ’ne Ecke, die mir der Scanner nicht aufmacht.“</p>
+          <p class="meta">Hinweis: Trocken und aufmerksam, ohne zu überziehen.</p>
+          <div class="row"><b>LIVE</b> <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_02_voss.mp3"></audio></div>
+          <p class="meta">Noch keine gestagten Takes vorhanden.</p>
+        </section>
+        <section class="card">
+          <h3>kestrel_wake_03_voss <span class="meta">(voss)</span></h3>
+          <p class="script">„Geht mich nichts an. Aber weißt du, wie wir so was hier draußen nennen? Lizenzleiche.“</p>
+          <p class="meta">Hinweis: Kurze natürliche Pause vor &#x27;Lizenzleiche&#x27;.</p>
+          <div class="row"><b>LIVE</b> <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_03_voss.mp3"></audio></div>
+          <p class="meta">Noch keine gestagten Takes vorhanden.</p>
+        </section>
+        <section class="card">
+          <h3>kestrel_wake_04_voss <span class="meta">(voss)</span></h3>
+          <p class="script">„Ohne SIN gibt dir Kestrel keine Luft. Ich hab noch eine im Schrank: Kestrel-vier. Der Mann braucht sie nicht mehr.“</p>
+          <p class="meta">Hinweis: Prüfpunkt: exakt &#x27;Der Mann&#x27; (nicht &#x27;denn man&#x27;).</p>
+          <div class="row"><b>LIVE</b> <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_04_voss.mp3"></audio></div>
+          <p class="meta">Noch keine gestagten Takes vorhanden.</p>
+        </section>
+        <section class="card">
+          <h3>kestrel_wake_05_voss <span class="meta">(voss)</span></h3>
+          <p class="script">„Da hinten sind Wracks und Ersatzteile. Bei uns gibt’s nichts geschenkt. Wenn du wieder fliegen willst, musst du dafür arbeiten.“</p>
+          <p class="meta">Hinweis: Trocken, nicht unfreundlich, ohne Seufzer.</p>
+          <div class="row"><b>LIVE</b> <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_05_voss.mp3"></audio></div>
+          <p class="meta">Noch keine gestagten Takes vorhanden.</p>
+        </section>
+        <section class="card">
+          <h3>kestrel_wake_06_voss <span class="meta">(voss)</span></h3>
+          <p class="script">„Jeder Rumpf da hinten hat mal jemandem gehört, der mit AETHER noch ’ne Rechnung offen hatte. Siehst ja, wer kassiert hat. Meine ist übrigens auch noch offen.“</p>
+          <p class="meta">Hinweis: Prüfpunkt: keine künstlichen Atem-Seufzer (daher nicht emotion=tired); &#x27;Äther&#x27; statt &#x27;AETHER&#x27;.</p>
+          <div class="row"><b>LIVE</b> <audio controls preload="none" src="../../public/assets/sfx/kestrel_wake_06_voss.mp3"></audio></div>
+          
+            <div class="row">
+              <div><code>voxtral_take_01</code> <span class="badge warn">WARN</span></div>
+              <audio controls preload="none" src="takes/kestrel_wake_06_voss/voxtral_take_01.wav"></audio>
+              <div class="meta">Dauer 11.76 s · -23.3 LUFS · TP -3.6 dBTP</div>
+              <div class="cmd">py tools/stage-voices.py --select kestrel_wake_06_voss:voxtral_take_01</div>
+            </div>
+            <div class="row">
+              <div><code>voxtral_take_02</code> <span class="badge warn">WARN</span></div>
+              <audio controls preload="none" src="takes/kestrel_wake_06_voss/voxtral_take_02.wav"></audio>
+              <div class="meta">Dauer 10.24 s · -25.0 LUFS · TP -5.3 dBTP</div>
+              <div class="cmd">py tools/stage-voices.py --select kestrel_wake_06_voss:voxtral_take_02</div>
+            </div>
+        </section>
+</body></html>

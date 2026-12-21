@@ -109,15 +109,15 @@ module Universe =
              Gates =
                  [| { TargetSectorId = "outer-belt"
                       Label = "Sprungtor → Kestrel"
-                      Position = v 320.0 0.0 420.0
+                      Position = v 1840.0 260.0 2380.0
                       TriggerRadius = 85.0 }
                     { TargetSectorId = "kepler-yard"
                       Label = "Sprungtor → Kepler-07"
-                      Position = v 120.0 60.0 -980.0
+                      Position = v 1160.0 1410.0 -3890.0
                       TriggerRadius = 85.0 }
                     { TargetSectorId = "kaltstrom"
                       Label = "Sprungtor → Raureif"
-                      Position = v 660.0 -80.0 -650.0
+                      Position = v 2160.0 -140.0 -1760.0
                       TriggerRadius = 85.0 } |]
              Atmosphere =
                  { SunDir = Vec3.normalize (v -0.5 0.6 -0.6)
@@ -143,19 +143,19 @@ module Universe =
              Gates =
                  [| { TargetSectorId = "outer-belt"
                       Label = "Sprungtor → Kestrel"
-                      Position = v -360.0 -20.0 380.0
+                      Position = v 650.0 355.0 2940.0
                       TriggerRadius = 85.0 }
                     { TargetSectorId = "aether-relay"
                       Label = "Sprungtor → Theta"
-                      Position = v 460.0 20.0 -960.0
+                      Position = v 4330.0 380.0 -660.0
                       TriggerRadius = 85.0 }
                     { TargetSectorId = "kepler-yard"
                       Label = "Sprungtor → Kepler-07"
-                      Position = v -190.0 45.0 -920.0
+                      Position = v -2070.0 -850.0 -5150.0
                       TriggerRadius = 85.0 }
                     { TargetSectorId = "wracksaum"
                       Label = "Sprungtor → Letzte Leine"
-                      Position = v -920.0 -75.0 -190.0
+                      Position = v -4590.0 -650.0 1200.0
                       TriggerRadius = 85.0 } |]
              Atmosphere =
                  { SunDir = Vec3.normalize (v 0.4 0.7 0.5)
@@ -181,15 +181,15 @@ module Universe =
              Gates =
                  [| { TargetSectorId = "slag-refinery"
                       Label = "Sprungtor → Helios-IV"
-                      Position = v -420.0 0.0 340.0
+                      Position = v -2680.0 -120.0 2320.0
                       TriggerRadius = 85.0 }
                     { TargetSectorId = "frontier-drift"
                       Label = "Sprungtor → Drift-9"
-                      Position = v 420.0 -10.0 340.0
+                      Position = v 1980.0 -80.0 2860.0
                       TriggerRadius = 85.0 }
                     { TargetSectorId = "morgenlicht-bastion"
                       Label = "Sprungtor → Morgenlicht"
-                      Position = v 0.0 75.0 -1080.0
+                      Position = v 0.0 190.0 -3780.0
                       TriggerRadius = 90.0 } |]
              Atmosphere =
                  { SunDir = Vec3.normalize (v 0.3 0.8 -0.5)
@@ -199,7 +199,7 @@ module Universe =
 
            { Id = "aether-relay"
              Name = "BOCHUMMEN"
-             Subtitle = "Archivbänder von 2034 brummen am blauen Nebel. Beste Kurse für Daten und Kerne."
+             Subtitle = "Zwei Signale, eine Kennung. Im Horchfenster hört Theta die Bänder von 2034. Beste Kurse für Daten und Kerne."
              DangerLevel = 3
              AsteroidDensity = 0.90
              OreRichness = 0.28
@@ -215,15 +215,15 @@ module Universe =
              Gates =
                  [| { TargetSectorId = "frontier-drift"
                       Label = "Sprungtor → Drift-9"
-                      Position = v 340.0 0.0 380.0
+                      Position = v 1820.0 240.0 3590.0
                       TriggerRadius = 85.0 }
                     { TargetSectorId = "morgenlicht-bastion"
                       Label = "Sprungtor → Morgenlicht"
-                      Position = v -140.0 80.0 -1050.0
+                      Position = v -1680.0 540.0 -5280.0
                       TriggerRadius = 90.0 }
                     { TargetSectorId = "kaltstrom"
                       Label = "Sprungtor → Raureif"
-                      Position = v -900.0 100.0 50.0
+                      Position = v -4190.0 -470.0 950.0
                       TriggerRadius = 90.0 } |]
              Atmosphere =
                  { SunDir = Vec3.normalize (v -0.7 0.4 -0.5)
@@ -258,7 +258,11 @@ module Universe =
                     { TargetSectorId = "wracksaum"
                       Label = "Sprungtor → Letzte Leine"
                       Position = v 870.0 -50.0 -140.0
-                      TriggerRadius = 85.0 } |]
+                      TriggerRadius = 85.0 }
+                    { TargetSectorId = "nordermuend"
+                      Label = "Sprungtor → Nordermünd"
+                      Position = v 1060.0 95.0 -780.0
+                      TriggerRadius = 90.0 } |]
              Atmosphere =
                  { SunDir = Vec3.normalize (v 0.8 0.35 -0.45)
                    SunColor = v 1.20 0.82 0.55
@@ -361,7 +365,33 @@ module Universe =
                  { SunDir = Vec3.normalize (v 0.20 0.63 -0.75)
                    SunColor = v 0.72 1.04 1.28
                    Ambient = v 0.105 0.145 0.23
-                   ClearColor = v 0.009 0.008 0.021 } } |]
+                   ClearColor = v 0.009 0.008 0.021 } }
+
+           { Id = "nordermuend"
+             Name = "NORDERMÜND"
+             Subtitle = "Stammsystem von AETHER. Reich an Erz, Umschlag und Kontoraufträgen unter strengem Flaggenrecht und Gezeitentakt."
+             DangerLevel = 4
+             AsteroidDensity = 0.90
+             OreRichness = 0.55
+             Outpost =
+                 { Id = "station-nordermuend"
+                   Name = "Hauptkai »Kronwerk«"
+                   Kind = FleetDock
+                   Position = v 0.0 0.0 -600.0
+                   DockRadius = 105.0
+                   ApproachRadius = 300.0
+                   HasRepair = true
+                   HasUpgrades = true }
+             Gates =
+                 [| { TargetSectorId = "morgenlicht-bastion"
+                      Label = "Sprungtor → Morgenlicht"
+                      Position = v -3920.0 90.0 2120.0
+                      TriggerRadius = 90.0 } |]
+             Atmosphere =
+                 { SunDir = Vec3.normalize (v 0.62 0.54 0.57)
+                   SunColor = v 1.14 1.04 0.92
+                   Ambient = v 0.13 0.175 0.235
+                   ClearColor = v 0.005 0.010 0.019 } } |]
 
     // Indices and IDs of the original six sectors are stable in version-1 saves.
     let legacySectorCount = 6
@@ -377,11 +407,26 @@ module Universe =
         sectors.[max 0 (min (sectors.Length - 1) index)]
 
     /// Radius um die Station, in dem der Sektor bespielt wird (Einsätze und ihre Peilung).
-    /// Gütsel ist auf Kilometer-Distanzen in alle Raumrichtungen ausgebaut.
-    let reach (index: int) = if index = 0 then 6500.0 else 1450.0
+    /// Gütsel ist auf Kilometer-Distanzen in alle Raumrichtungen ausgebaut, Ofenhausen
+    /// als dreistöckiger Schmelztrichter über der Lavawelt.
+    let reach (index: int) =
+        if index = 0 then 6500.0
+        elif index = 1 then 6200.0
+        elif index = 2 then 5800.0
+        elif index = 3 then 6800.0
+        elif index = 4 then 6000.0
+        elif index = 9 then 7200.0
+        else 1450.0
 
-    /// Distanznebel (Beginn, volle Stärke): der weite Sektor bleibt bis an den Rand lesbar.
-    let haze (index: int) = if index = 0 then struct (2400.0, 11000.0) else struct (700.0, 2600.0)
+    /// Distanznebel (Beginn, volle Stärke): weite Sektoren bleiben bis an den Rand lesbar.
+    let haze (index: int) =
+        if index = 0 then struct (2400.0, 11000.0)
+        elif index = 1 then struct (1650.0, 9200.0)
+        elif index = 2 then struct (1150.0, 8700.0)
+        elif index = 3 then struct (2100.0, 11200.0)
+        elif index = 4 then struct (1800.0, 10200.0)
+        elif index = 9 then struct (2400.0, 12200.0)
+        else struct (700.0, 2600.0)
 
     /// The model's local XY plane is the crossing plane, with -Z facing the sector interior.
     let gateRotation (sector: SectorDef) (gate: JumpGate) =

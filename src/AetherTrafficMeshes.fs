@@ -105,6 +105,7 @@ module AetherTrafficMeshes =
 
     /// Gepanzerte Doppellafette mit zwei kantigen Projektorköpfen vor der Wiege.
     let private pulseTurret (b: MeshBuilder) y z scale =
+        let scale = scale * ShipHardpoints.fleetTurretScale
         let platform h w l = terrace (y+h*scale) z (w*scale) (l*scale)
         b.Loft([| platform -0.88 2.76 3.10; platform 0.20 2.97 3.36; platform 0.74 2.61 3.02 |],true,true,graphite)
         b.Loft([| platform 0.20 3.00 3.39; platform 0.46 2.89 3.25 |],false,false,bronze)

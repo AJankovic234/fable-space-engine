@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talentbaum Prototyp</title>
+<meta name="claude:search" content="Klickbarer Prototyp eines Talentbaums für ein Weltraum-Handelsspiel mit drei Bäumen: Handel, Pilot und Kommandant. Man merkt Stufen vor, bestätigt sie und sieht, wie Ebenen, Pfade und Meisterknoten freigeschaltet werden. Ein Prüfstand verändert Pilotenrang, Relikte, Meisterproben und verdient Erfahrungspunkte. Dunkle Spieloberfläche in Petrol, Cyan, Gold und Lavendel, ähnlich einem Skilltree aus Rollenspielen.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#071118;--pan:#0c1a22;--line:#2a4352;--ink:#d8e6ea;--mute:#a1b8c2;--warn:#f2a46c;--ok:#8cd9c8;--f:Bahnschrift,"Barlow Semi Condensed","Segoe UI",sans-serif}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:radial-gradient(ellipse 120% 60% at 50% -8%,#17384a,#0a1820 55%,var(--bg));background-color:var(--bg);color:var(--ink);font:16px/1.5 var(--f);overflow-x:clip;padding-bottom:var(--barh,150px)}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 14px;border-radius:6px;border:1px solid #3b5d6c;background:#11303b;cursor:pointer}
+button:hover:not(:disabled){background:#174250}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #c2f6ed;outline-offset:2px}
+select{min-height:44px;font-size:16px;padding:6px 10px;border-radius:6px;border:1px solid #3b5d6c;background:#0d222c}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:max(16px,3vw)}
+
+.top{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:end;padding-block:28px 18px}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;margin:0;font-weight:600}
+.top p{margin:8px 0 0;color:var(--mute);max-width:62ch}
+.stat>span{display:block;color:var(--mute);font-size:14px}
+.stat b{display:block;font-size:42px;line-height:1.05;font-weight:600}
+.stat small{display:block;color:var(--mute);font-size:14px}
+.xp{height:8px;background:#1b3341;border-radius:4px;overflow:hidden;margin:8px 0 4px}
+.xp i{display:block;height:100%;background:#76e5f9}
+#free.neg{color:var(--warn)}
+.per{display:flex;flex-wrap:wrap;gap:4px 12px;margin:6px 0 0;padding:0;list-style:none;font-size:14px}
+.per li{color:var(--c)}
+@media(max-width:820px){.top{grid-template-columns:1fr 1fr}.ttl{grid-column:1/-1}}
+
+#tabs{display:none;gap:6px;padding-bottom:12px}
+#tabs button{flex:1;padding-inline:4px;font-size:14px;border-color:color-mix(in srgb,var(--a) 45%,#2a4352);background:#0c1a22}
+#tabs button.on{background:color-mix(in srgb,var(--a) 22%,#0c1a22);border-color:var(--a)}
+#trees{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media(max-width:1000px){#tabs{display:flex}#trees{grid-template-columns:minmax(0,1fr)}.tree:not(.on){display:none}}
+
+.tree{position:relative;border:1px solid color-mix(in srgb,var(--a) 38%,#2a4352);border-radius:10px;background:linear-gradient(180deg,color-mix(in srgb,var(--a) 10%,#0c1a22),#0a161d 65%);padding:14px 12px 16px}
+.tree>header{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 10px;border-bottom:1px solid color-mix(in srgb,var(--a) 30%,transparent);padding-bottom:10px}
+.tree h2{margin:0;font-size:26px;line-height:1.1;color:var(--a);font-weight:600}
+.tree header p{margin:0;color:var(--mute);font-size:14px;flex:1}
+.tree header b{font-size:18px;font-weight:600}
+.tree .trial{width:100%;font-size:14px;color:var(--mute)}
+.tree .trial.done{color:var(--ok)}
+.lanes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));text-align:center;font-size:13px;color:var(--mute);padding-top:8px}
+.grid{position:relative;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));column-gap:8px}
+.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.wires path{fill:none;stroke:#2c4655;stroke-width:2}
+.wires path.on{stroke:var(--a)}
+.wires path.pend{stroke:var(--a);stroke-dasharray:5 4}
+.gate{grid-column:1/-1;height:30px;font-size:13px;color:var(--mute);padding-top:3px;position:relative;z-index:2}
+.gate span{background:#0b171e;padding:1px 6px;border-radius:4px;border:1px solid #23394a}
+.gate.open span{color:color-mix(in srgb,var(--a) 70%,#fff);border-color:color-mix(in srgb,var(--a) 45%,#23394a)}
+.node{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:space-between;gap:5px;min-height:86px;padding:8px 8px 7px;border-radius:8px;border:1px solid #2f4a59;background:#0c1a22;text-align:left;hyphens:auto;overflow-wrap:break-word}
+.node:hover{background:#10232d}
+.node .nm{font-size:15px;line-height:1.15;font-weight:600;hyphens:manual}
+.node .st{display:flex;justify-content:space-between;gap:6px;font-size:13px;line-height:1.2;color:var(--mute)}
+.node .st em{font-style:normal;white-space:nowrap}
+.pips{display:flex;gap:3px}
+.pips i{flex:1;height:5px;border-radius:2px;background:#24404e}
+.pips i.on{background:var(--a)}
+.pips i.pe{background:#f4fbfc;box-shadow:0 0 0 1px var(--a) inset}
+.node.more{border-color:var(--a);box-shadow:0 0 12px -3px var(--a)}
+.node[data-s=part]{border-color:color-mix(in srgb,var(--a) 70%,#2f4a59)}
+.node[data-s=full]{border-color:var(--a);background:color-mix(in srgb,var(--a) 17%,#0c1a22)}
+.node[data-s=gate],.node[data-s=pre],.node[data-s=trial],.node[data-s=other],.node[data-s=nofree]{border-color:#26394a;color:#b5c7ce}
+.node[data-s=plan]{border-style:dashed;color:#b5c7ce;background:repeating-linear-gradient(135deg,#0c1a22 0 8px,#122530 8px 16px)}
+.node .lock{width:13px;height:13px;vertical-align:-2px;margin-right:3px;fill:currentColor}
+.node.cap{min-height:96px;border-width:2px}
+.node.sel{outline:2px solid #f4fbfc;outline-offset:2px}
+.node:focus-visible{outline:2px solid #c2f6ed}
+
+#bar{position:fixed;left:0;right:0;bottom:0;z-index:5;background:#08141b;border-top:1px solid #2a4352;box-shadow:0 -8px 24px #0009}
+#bar .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:10px 20px;align-items:center;padding-block:10px}
+#bar h3{margin:0;font-size:20px;line-height:1.2;font-weight:600;color:var(--a,#d8e6ea)}
+#bar p{margin:0;font-size:15px}
+#dMeta{color:var(--mute)}
+#dFx b{font-weight:600}
+#dReq{display:flex;flex-wrap:wrap;gap:2px 14px;margin:2px 0 0;padding:0;list-style:none;font-size:14px}
+#dReq .no{color:var(--warn)}
+#dReq .yes{color:var(--ok)}
+.acts,.commit{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.acts button{min-width:52px;font-size:18px}
+#confirm{background:#1f5a52;border-color:#64a99e}
+#confirm:hover:not(:disabled){background:#267066}
+#pendTxt{color:var(--mute);font-size:14px}
+@media(max-width:760px){
+  #bar .wrap{grid-template-columns:auto minmax(0,1fr);gap:6px 10px;padding-block:8px}
+  .info{grid-column:1/-1}
+  #bar h3{display:inline;font-size:18px;margin-right:6px}
+  #dMeta{display:inline;font-size:14px}
+  #bar p,#dReq{font-size:14px}
+  #dDesc,#pendTxt,#dReq .yes,.wide{display:none}
+  .commit{justify-content:flex-end;flex-wrap:nowrap}
+  .acts button,.commit button{padding-inline:10px}
+}
+
+.lab{padding-block:28px 40px}
+.lab h2{font-size:28px;line-height:1.1;margin:0;font-weight:600}
+.lab>.wrap>p{color:var(--mute);margin:6px 0 16px;font-size:15px}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}
+fieldset{border:1px solid #2a4352;border-radius:8px;background:#0b1920;padding:10px 12px 12px;margin:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+legend{padding:0 6px;color:var(--mute);font-size:14px}
+fieldset select{flex:1 1 150px}
+fieldset label{display:flex;align-items:center;gap:8px;min-height:36px;width:100%;font-size:15px}
+input[type=checkbox]{width:20px;height:20px;accent-color:#76e5f9}
+input[type=range]{flex:1;accent-color:#76e5f9;min-height:44px}
+output{font-size:15px}
+#last{width:100%;color:var(--mute);font-size:14px}
+#relOut,#rankOut{min-width:2.5em;text-align:center;font-size:20px;font-weight:600}
+
+#toast{position:fixed;left:50%;bottom:calc(var(--barh,150px) + 12px);transform:translateX(-50%);z-index:6;background:#12313b;border:1px solid #64a99e;color:#eafcf8;padding:10px 16px;border-radius:8px;font-size:15px;max-width:min(90vw,520px);text-align:center;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.show{opacity:1}
+#toast.warn{border-color:var(--warn);background:#3a2516}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<header class="wrap top">
+  <div class="ttl">
+    <h1>Talentbaum</h1>
+    <p>Klickbarer Prototyp mit den Werten aus dem Konzept. Ein Klick auf einen Knoten merkt eine Stufe vor, ein Rechtsklick nimmt sie zurück. Erst <b>Bestätigen</b> lernt die Stufen. Ebene 2 bis 5 öffnen sich mit 3, 8, 14 und 22 TP in den Ebenen darüber.</p>
+  </div>
+  <div class="stat">
+    <span>Pilotenrang</span>
+    <b id="rank">1</b>
+    <div class="xp"><i id="xpBar"></i></div>
+    <small id="xpTxt"></small>
+  </div>
+  <div class="stat">
+    <span>Talentpunkte frei</span>
+    <b id="free">0</b>
+    <small id="tpTxt"></small>
+    <ul class="per" id="per"></ul>
+  </div>
+</header>
+
+<main class="wrap">
+  <nav id="tabs" aria-label="Bäume"></nav>
+  <div id="trees"></div>
+</main>
+
+<section class="lab">
+  <div class="wrap">
+    <h2>Prüfstand</h2>
+    <p>Nur im Prototyp: Hier veränderst du Rang, Funde, Meisterproben und noch fehlende Spielsysteme. EP folgen den Formeln aus dem Levelsystem. Startstand ist ein Beispielpilot auf Rang 14 mit drei Relikten.</p>
+    <div class="ctl">
+      <fieldset><legend>EP verdienen</legend>
+        <select id="act" aria-label="Tätigkeit"></select>
+        <select id="sec" aria-label="Sektor"></select>
+        <button id="run" type="button">Ausführen</button>
+        <output id="last"></output>
+      </fieldset>
+      <fieldset><legend>Pilotenrang direkt setzen</legend>
+        <input type="range" id="rankIn" min="1" max="40" aria-label="Pilotenrang">
+        <output id="rankOut"></output>
+      </fieldset>
+      <fieldset><legend>Reliktfunde (je 1 TP)</legend>
+        <button id="relMinus" type="button" aria-label="Ein Relikt weniger">−</button>
+        <output id="relOut"></output>
+        <button id="relPlus" type="button" aria-label="Ein Relikt mehr">+</button>
+      </fieldset>
+      <fieldset><legend>Meisterproben (je 1 TP)</legend>
+        <label><input type="checkbox" id="tr0"> Handelsbuch</label>
+        <label><input type="checkbox" id="tr1"> Abschussbuch</label>
+        <label><input type="checkbox" id="tr2"> Führungsbuch</label>
+      </fieldset>
+      <fieldset><legend>Spielsysteme gebaut</legend>
+        <label><input type="checkbox" id="sysW"> Wingman im Handelsflug</label>
+        <label><input type="checkbox" id="sysF"> Flottenaufträge</label>
+      </fieldset>
+      <fieldset><legend>Schiff für die Vorschau</legend>
+        <select id="ship" aria-label="Schiff"></select>
+      </fieldset>
+      <fieldset><legend>Am Dock</legend>
+        <button id="respec" type="button">Neu verteilen</button>
+        <button id="reset" type="button">Startstand</button>
+        <output id="respecCost"></output>
+      </fieldset>
+    </div>
+  </div>
+</section>
+
+<footer id="bar">
+  <div class="wrap">
+    <div class="info">
+      <h3 id="dName"></h3>
+      <p id="dMeta"><span id="dWhere"></span><span id="dDesc"></span></p>
+      <p id="dFx"></p>
+      <ul id="dReq"></ul>
+    </div>
+    <div class="acts">
+      <button id="minus" type="button" aria-label="Vorgemerkte Stufe zurücknehmen">−</button>
+      <button id="plus" type="button" aria-label="Stufe vormerken">+<span class="wide"> Stufe</span></button>
+    </div>
+    <div class="commit">
+      <span id="pendTxt"></span>
+      <button id="discard" type="button">Verwerfen</button>
+      <button id="confirm" type="button">Bestätigen</button>
+    </div>
+  </div>
+</footer>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const W = s => 10 * 1.07 ** (s - 1);
+const need = r => (6 + 2 * (r - 1)) * W(r);
+const CAP = 40, GATE = [0, 3, 8, 14, 22];
+const num = n => Math.round(n).toLocaleString('de-DE');
+const dec = (n, d = 1) => n.toFixed(d).replace('.', ',');
+const SYS = { W: 'Wingman im Handelsflug', F: 'Flottenaufträge' };
+const SHIPS = {
+  kutter: { n: 'Bergungskutter', hold: 16, cruise: 60, laser: 12 },
+  lastkahn: { n: 'Lastkahn', hold: 32, cruise: 48, laser: 10 },
+  sperber: { n: 'Sperber', hold: 8, cruise: 82, laser: 16 },
+  eisvogel: { n: 'Eisvogel', hold: 24, cruise: 74, laser: 9 },
+};
+let ship = SHIPS.kutter;
+
+const TREES = [
+  { n: 'Handel', sub: 'Handel und Gewerbe', a: '#e6be82', lanes: ['Fracht', 'Netz', 'Markt & Bergung'], trial: 'Handelsbuch', tt: '8 000 CR verbuchtes Handelsergebnis' },
+  { n: 'Pilot', sub: 'Flug und Gefecht', a: '#76e5f9', lanes: ['Flug', 'Gefechtsführung', 'Waffen & Schild'], trial: 'Abschussbuch', tt: '40 Abschüsse, davon 5 schwere Ziele' },
+  { n: 'Kommandant', sub: 'Wingmen und Flotte', a: '#bca9dd', lanes: ['Bordabwehr', 'Geleit & Flotte', 'Wingmen'], trial: 'Führungsbuch', tt: '15 Abschüsse durch Turret, Eskorte oder Wingman' },
+];
+const N = (id, t, e, c, n, max, pre, d, fx, o = {}) => ({ id, t, e, c, n: n.replaceAll('|', '\u00AD'), max, pre, d, fx, ...o });
+const NODES = [
+  N('h1', 0, 1, 0, 'Pack|ordnung', 5, [], 'Laderaum +1 t je Stufe.', s => `${ship.hold + s} t Laderaum im ${ship.n}`),
+  N('h2', 0, 1, 2, 'Markt|gespür', 5, [], '+3 % auf jede positive Verkaufsmarge je Stufe.', s => `+${3 * s} % Verkaufsmarge`),
+  N('h3', 0, 2, 0, 'Fracht|kontor', 3, ['h1'], 'Auftragshonorar +10 % je Stufe.', s => `${Math.round(172 * (1 + 0.1 * s))} CR für 24 t Kestrel → Helios`),
+  N('h4', 0, 2, 1, 'Händler|netz', 3, ['h1', 'h2'], 'Angebot und Nachfrage auf den Routenkarten: Nachbarhäfen, dann zwei Sprünge, dann alle besuchten Häfen.', s => ['keine Marktdaten', 'Marktdaten der Nachbarhäfen', 'Marktdaten bis zwei Sprünge', 'Marktdaten aller besuchten Häfen'][s]),
+  N('h5', 0, 2, 2, 'Bergungs|routine', 3, ['h2'], 'Der Magnet zieht 20 % je Stufe stärker und schneller. Die Reichweite kommt aus der Forschung. Ab Stufe 3 Archivsignale auf 700 statt 350 m.', s => `Magnet zieht mit bis ${90 + 18 * s} m/s${s >= 3 ? ', Archivsignale 700 m' : ''}`),
+  N('h6', 0, 3, 0, 'Sammel|fracht', 1, ['h3'], 'Zwei Frachtaufträge gleichzeitig.', s => s ? '2 Aufträge gleichzeitig' : '1 Auftrag gleichzeitig'),
+  N('h7', 0, 3, 1, 'Groß|abnehmer', 3, ['h4'], 'Ab 8 t derselben Ware sinkt der Einkaufspreis um 2 % je Stufe.', s => `−${2 * s} % Einkaufspreis ab 8 t`),
+  N('h8', 0, 3, 2, 'Wrack|auswertung', 3, ['h5'], 'Schwere Gegner hinterlassen 1 t Nav-Daten. Marge auf Nav-Daten und Plasmakerne +10 % je Stufe.', s => s ? `1 t Nav-Daten je schwerem Gegner, +${10 * s} % Marge` : 'keine Nav-Daten aus Wracks'),
+  N('h9', 0, 4, 0, 'Risiko|zuschlag', 3, ['h6'], 'Ein Auftrag im Eigenflug ohne Geleit zahlt +10 % Honorar je Stufe.', s => `+${10 * s} % Honorar im Eigenflug`),
+  N('h10', 0, 4, 1, 'Werft|konditionen', 3, ['h6', 'h7', 'h8'], 'Rümpfe, Frachtraumausbau, Ausrüstung und Kits kosten 8 % je Stufe weniger.', s => `Lastkahn ${Math.round(380 * (1 - 0.08 * s))} CR statt 380 CR`),
+  N('h11', 0, 4, 2, 'Lager|kenntnis', 3, ['h8'], 'Der Preisabschlag durch steigenden Lagerbestand fällt bei deinen Verkäufen 15 % je Stufe geringer aus.', s => `Preisabschlag −${15 * s} %`),
+  N('h12', 0, 5, 0, 'Groß|spedition', 1, ['h9', 'h10'], 'Die Frachtbörse bietet zusätzlich Sendungen zu 48 t an. Ein weiterer Auftragsplatz.', s => s ? '48-t-Sendungen und ein Auftragsplatz mehr' : 'Sendungen bis 24 t', { cap: 1 }),
+  N('h13', 0, 5, 1, 'Markt|macher', 1, ['h10', 'h11'], 'Deine Verkäufe senken den Preis bis zum Abflug nicht mehr. Waren mit hoher Nachfrage bringen +10 % Marge.', s => s ? 'Preis bleibt stabil, +10 % bei hoher Nachfrage' : 'Verkäufe drücken den Preis', { cap: 1 }),
+
+  N('p1', 1, 1, 0, 'Steuer|gefühl', 5, [], 'Wendigkeit beim Nicken, Gieren und Rollen +4 % je Stufe.', s => `Wendigkeit +${4 * s} %`),
+  N('p2', 1, 1, 2, 'Schützen|auge', 5, [], 'Schaden der Bordwaffe +4 % je Stufe.', s => `${dec(ship.laser * (1 + 0.04 * s))} Schaden je Schuss im ${ship.n}`),
+  N('p3', 1, 2, 0, 'Reise|trimm', 3, ['p1'], 'Reisetempo +2 m/s je Stufe.', s => `${ship.cruise + 2 * s} m/s Reisetempo im ${ship.n}`),
+  N('p4', 1, 2, 1, 'Täusch|körper', 3, ['p1', 'p2'], 'Täuschkörper kommen 1 s je Stufe schneller zurück. Ab Stufe 3 sind vier statt drei vorrätig.', s => `${s >= 3 ? 4 : 3} Täuschkörper, zurück nach ${8 - s} s`),
+  N('p5', 1, 2, 2, 'Schild|takt', 3, ['p2'], 'Der Schild beginnt 10 % je Stufe früher wieder zu laden.', s => `Schild lädt nach ${dec(3.5 * (1 - 0.1 * s), 2)} s`),
+  N('p6', 1, 3, 0, 'Brems|drill', 3, ['p3'], 'Retro-Bremse +12 % je Stufe. Seitliches Nachrutschen endet 10 % je Stufe früher.', s => `Retro-Bremse +${12 * s} %, Drift −${10 * s} %`),
+  N('p7', 1, 3, 1, 'Not|reserve', 1, ['p4'], 'Beim Schildbruch zündet 4 s Overdrive, frühestens alle 25 s.', s => s ? '4 s Overdrive beim Schildbruch' : 'kein Overdrive beim Schildbruch'),
+  N('p8', 1, 3, 2, 'Raketen|führung', 3, ['p5'], 'Aufschaltung 15 % je Stufe schneller.', s => `Aufschaltung in ${dec(1 - 0.15 * s, 2)} s`),
+  N('p9', 1, 4, 0, 'Antritt', 3, ['p6'], 'Beschleunigung auf Reisetempo 10 % je Stufe schneller.', s => `Beschleunigung +${10 * s} %`),
+  N('p10', 1, 4, 1, 'Sieges|ladung', 3, ['p6', 'p7', 'p8'], 'Jeder Abschuss lädt 5 Schildpunkte je Stufe zusätzlich.', s => `${16 + 5 * s} Schildpunkte je Abschuss`),
+  N('p11', 1, 4, 2, 'System|treffer', 3, ['p8'], '+10 % Schaden je Stufe am mit Z/Y gewählten System.', s => `+${10 * s} % Systemschaden`),
+  N('p12', 1, 5, 0, 'Ausweich|schub', 1, ['p9', 'p10'], 'Auf Tastendruck ein seitlicher Satz von etwa 20 m in 0,5 s. Laufende Aufschaltungen auf dein Schiff brechen ab. Alle 15 s.', s => s ? 'Ausweichsatz alle 15 s' : 'kein Ausweichsatz', { cap: 1 }),
+  N('p13', 1, 5, 1, 'Letzte Reserve', 1, ['p10', 'p11'], 'Der erste tödliche Treffer je Sektor lässt dich mit 30 % Hülle, vollem Schild und 3 s Overdrive weiterfliegen.', s => s ? 'einmal je Sektor gerettet' : 'keine Rettung', { cap: 1 }),
+
+  N('k1', 2, 1, 0, 'Feuer|leitung', 5, [], 'Der Auto-Turret feuert 8 % je Stufe schneller.', s => `Turret +${8 * s} % Feuerrate`),
+  N('k2', 2, 1, 2, 'Geleit|verhand|lung', 5, [], 'Geleitgebühr −5 % je Stufe.', s => `Geleit nach Helios ${Math.round(50 * (1 - 0.05 * s))} CR statt 50 CR`),
+  N('k3', 2, 2, 0, 'Ziel|analyse', 3, ['k1'], '8, 16 oder 25 % des Turret-Schadens gehen direkt auf die Hülle.', s => `${[0, 8, 16, 25][s]} % Turret-Schaden direkt auf die Hülle`),
+  N('k4', 2, 2, 1, 'Piraten|funk', 3, ['k1', 'k2'], 'Auf ungeschützten Routen greifen Piraten 4 s je Stufe später an.', s => `erster Angriff nach ${8 + 4 * s} s`),
+  N('k5', 2, 2, 2, 'Flügel|mann', 1, ['k2'], 'Ein Rumpf aus deiner Flotte fliegt mit dir. Befehle wie in Morgenlicht: 7 Deckung, 8 Angriff, 9 Abfangen und 0 Formation.', s => s ? '1 Wingman' : 'kein Wingman', { sys: 'W' }),
+  N('k6', 2, 3, 0, 'Stör|impuls', 1, ['k3'], 'V: Gegner laden 8 s keine Schilde, Drohnen feuern 3 s nicht. Alle 45 s.', s => s ? 'Störimpuls mit V' : 'kein Störimpuls'),
+  N('k7', 2, 3, 1, 'Konvoi|führung', 3, ['k4'], 'Die Werft-Eskorte schützt je Stufe einen weiteren Zielhafen gebührenfrei.', s => `Werft-Eskorte für ${1 + s} ${s ? 'Zielhäfen' : 'Zielhafen'}`),
+  N('k8', 2, 3, 2, 'Staffel|drill', 3, ['k5'], 'Schild und Hülle des Wingmans +10 % je Stufe. Nach einem Verlust ist er 30 s je Stufe früher wieder bereit.', s => `Wingman +${10 * s} % Schild und Hülle`, { sys: 'W' }),
+  N('k9', 2, 4, 0, 'Breit|band|störer', 3, ['k6'], 'Der Störimpuls wirkt 2 s je Stufe länger. Abklingzeit −5 s je Stufe.', s => `Störimpuls ${8 + 2 * s} s, alle ${45 - 5 * s} s`),
+  N('k10', 2, 4, 1, 'Instand|setzung', 3, ['k6', 'k7', 'k8'], 'Reparaturen und Werftbauten kosten 10 % je Stufe weniger Credits.', s => `Reparatur und Werftbau −${10 * s} %`),
+  N('k11', 2, 4, 2, 'Zweiter Flügel|mann', 1, ['k8'], 'Ein zweiter Rumpf fliegt mit. Befehle gehen an beide oder an einen.', s => s ? '2 Wingmen' : '1 Wingman', { sys: 'W' }),
+  N('k12', 2, 5, 0, 'Reederei', 1, ['k9', 'k10'], 'Bis zu zwei geparkte Frachtrümpfe fahren selbst eine gewählte Route. Ihr Ergebnis wird beim nächsten Andocken verbucht.', s => s ? '2 Rümpfe fahren selbst' : 'geparkte Rümpfe stehen still', { cap: 1, sys: 'F' }),
+  N('k13', 2, 5, 1, 'Staffel|führer', 1, ['k11'], 'Befehl „Zange“: Beide Wingmen greifen dein Ziel von zwei Seiten an. Wingmen fliegen mit der Hälfte deiner Stufen in Steuergefühl und Schützenauge.', s => s ? 'Befehl Zange, Wingmen mit halben Pilot-Stufen' : 'keine Rottenbefehle', { cap: 1, sys: 'W' }),
+];
+const byId = Object.fromEntries(NODES.map(n => [n.id, n]));
+
+const ACTS = [['Frachtauftrag 24 t', 6], ['Frachtauftrag 8 t', 4], ['Handelsfahrt mit Gewinn', 4.5], ['Bergung', 2.5], ['Piratenwelle', 3.3], ['Kopfgeld', 8.5], ['Notruf', 4], ['Rettungskapsel', 5], ['Fundort', 2], ['Mini-Quest mittel (Platzhalter)', 15], ['Story-Etappe (Platzhalter)', 30], ['Reliktfund', 8]];
+const SECS = [['Gütsel', 1], ['Eissen', 1], ['Ofenhausen', 2], ['Echo Wesel', 2], ['Docksburg', 3], ['Bochummen', 3], ['Bielefehlt', 3], ['Herrfort', 4], ['Dortmond', 4]];
+const band = g => [Math.max(1, 9 * g - 10), 9 * g];
+
+const fresh = () => ({ rank: 14, xp: 240, over: 0, relics: 3, trials: [false, false, false], sys: { W: false, F: false }, ship: 'kutter', learned: { h1: 5, h2: 2, h3: 1, p1: 3 }, pend: {}, sel: 'h6', respecs: 0, tab: 0, act: 0, sec: 2, last: '' });
+let S = fresh();
+
+const tot = (id, st = S) => (st.learned[id] || 0) + (st.pend[id] || 0);
+const tpTotal = () => S.rank + S.relics + S.trials.filter(Boolean).length;
+const spent = st => NODES.reduce((a, n) => a + tot(n.id, st), 0);
+const free = () => tpTotal() - spent(S);
+const above = (t, e, st) => NODES.reduce((a, n) => a + (n.t === t && n.e < e ? tot(n.id, st) : 0), 0);
+const inTree = t => NODES.reduce((a, n) => a + (n.t === t ? tot(n.id) : 0), 0);
+const pendCount = () => Object.values(S.pend).reduce((a, v) => a + v, 0);
+
+// Was verhindert, dass ein Knoten Punkte trägt?
+function blockers(n, st) {
+  const r = [];
+  if (n.sys && !st.sys[n.sys]) r.push({ k: 'plan', t: `Geplant: braucht ${SYS[n.sys]}` });
+  const have = above(n.t, n.e, st), g = GATE[n.e - 1];
+  if (have < g) r.push({ k: 'gate', t: `Ebene ${n.e}: ${g - have} TP fehlen in den Ebenen darüber` });
+  if (n.pre.length && !n.pre.some(p => tot(p, st) > 0)) r.push({ k: 'pre', t: `Vorgänger fehlt: ${n.pre.map(p => byId[p].n).join(' oder ')}` });
+  if (n.cap) {
+    if (!st.trials[n.t]) r.push({ k: 'trial', t: `Meisterprobe offen: ${TREES[n.t].trial}` });
+    const other = NODES.find(m => m.cap && m.t === n.t && m.id !== n.id);
+    if (tot(other.id, st) > 0) r.push({ k: 'other', t: `${other.n} ist schon gewählt` });
+  }
+  return r;
+}
+function addWhy(n) {
+  if (tot(n.id) >= n.max) return 'Voll ausgebaut';
+  const b = blockers(n, S);
+  if (b.length) return b[0].t;
+  if (free() < 1) return 'Kein Talentpunkt frei';
+  return '';
+}
+function removeWhy(n) {
+  if (!(S.pend[n.id] > 0)) return S.learned[n.id] ? 'Gelernte Stufen gibt nur „Neu verteilen“ am Dock frei' : 'Nichts vorgemerkt';
+  const st = { ...S, pend: { ...S.pend, [n.id]: S.pend[n.id] - 1 } };
+  const bad = NODES.find(m => tot(m.id, st) > 0 && blockers(m, st).some(b => b.k === 'gate' || b.k === 'pre'));
+  return bad ? `Zuerst ${bad.n} zurücknehmen` : '';
+}
+function add(id) {
+  const n = byId[id], why = addWhy(n);
+  S.sel = id;
+  if (why) { toast(why, true); return update(); }
+  S.pend[id] = (S.pend[id] || 0) + 1;
+  update();
+}
+function remove(id) {
+  const n = byId[id], why = removeWhy(n);
+  S.sel = id;
+  if (why) { toast(why, true); return update(); }
+  S.pend[id] -= 1;
+  if (!S.pend[id]) delete S.pend[id];
+  update();
+}
+
+const LOCK = '<svg class="lock" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg>';
+const SHORT = { gate: 'Ebene gesperrt', pre: 'Vorgänger fehlt', trial: 'Meisterprobe offen', other: 'Anderer gewählt', plan: 'Geplant', nofree: 'Kein TP frei' };
+function status(n) {
+  const t = tot(n.id), p = S.pend[n.id] || 0, why = addWhy(n);
+  const note = p ? `${p} vorgemerkt` : '';
+  if (t >= n.max) return { s: 'full', txt: note || 'Gelernt', more: false };
+  if (t > 0) return { s: 'part', txt: note || (why ? 'Teilweise' : 'Weiter lernbar'), more: !why };
+  if (!why) return { s: 'ready', txt: 'Lernbar', more: true };
+  const b = blockers(n, S)[0];
+  const k = b ? b.k : 'nofree';
+  return { s: k, txt: SHORT[k], more: false, lock: k !== 'nofree' };
+}
+
+const el = {};
+let armed = 0;
+function build() {
+  $('#trees').innerHTML = TREES.map((T, i) => `
+    <section class="tree" id="tree${i}" style="--a:${T.a}">
+      <header><h2>${T.n}</h2><p>${T.sub}</p><b id="tp${i}"></b><span class="trial" id="trial${i}"></span></header>
+      <div class="lanes">${T.lanes.map(l => `<span>${l}</span>`).join('')}</div>
+      <div class="grid" id="g${i}">
+        <svg class="wires" aria-hidden="true"></svg>
+        ${[2, 3, 4, 5].map(e => `<div class="gate" id="gate${i}-${e}" style="grid-row:${e * 2 - 1}"><span></span></div>`).join('')}
+        ${NODES.filter(n => n.t === i).map(n => {
+          const col = n.e === 5 ? (n.c ? '4 / 6' : '2 / 4') : `${n.c * 2 + 1} / ${n.c * 2 + 3}`;
+          return `<button type="button" class="node${n.cap ? ' cap' : ''}" id="n-${n.id}" data-id="${n.id}" style="grid-row:${n.e * 2};grid-column:${col}">
+            <span class="nm">${n.n}</span><span class="pips">${'<i></i>'.repeat(n.max)}</span><span class="st"><span class="tx"></span><em></em></span></button>`;
+        }).join('')}
+      </div>
+    </section>`).join('');
+  $('#tabs').innerHTML = TREES.map((T, i) => `<button type="button" data-tab="${i}" style="--a:${T.a}"></button>`).join('');
+  for (const n of NODES) el[n.id] = document.getElementById('n-' + n.id);
+  $('#act').innerHTML = ACTS.map(([a, em], i) => `<option value="${i}">${a} · ${dec(em)} EM</option>`).join('');
+  $('#sec').innerHTML = SECS.map(([s, g], i) => `<option value="${i}">${s} · Rang ${band(g).join('–')}</option>`).join('');
+  $('#ship').innerHTML = Object.entries(SHIPS).map(([k, v]) => `<option value="${k}">${v.n}</option>`).join('');
+
+  $('#trees').addEventListener('click', e => { const b = e.target.closest('.node'); if (b) add(b.dataset.id); });
+  $('#trees').addEventListener('contextmenu', e => { const b = e.target.closest('.node'); if (b) { e.preventDefault(); remove(b.dataset.id); } });
+  $('#trees').addEventListener('keydown', e => { const b = e.target.closest('.node'); if (b && ['Delete', 'Backspace', '-'].includes(e.key)) { e.preventDefault(); remove(b.dataset.id); } });
+  $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { S.tab = +b.dataset.tab; if (byId[S.sel].t !== S.tab) S.sel = NODES.find(n => n.t === S.tab).id; update(); } });
+  $('#plus').onclick = () => add(S.sel);
+  $('#minus').onclick = () => remove(S.sel);
+  $('#discard').onclick = () => { S.pend = {}; update(); toast('Vorgemerkte Stufen verworfen'); };
+  $('#confirm').onclick = () => {
+    const c = pendCount();
+    for (const [id, v] of Object.entries(S.pend)) S.learned[id] = (S.learned[id] || 0) + v;
+    S.pend = {}; update(); toast(`${c} ${c === 1 ? 'Stufe' : 'Stufen'} gelernt`);
+  };
+  $('#run').onclick = run;
+  $('#act').onchange = e => { S.act = +e.target.value; };
+  $('#sec').onchange = e => { S.sec = +e.target.value; };
+  $('#rankIn').oninput = e => { S.rank = +e.target.value; S.xp = 0; S.over = 0; settle(); update(); };
+  $('#relMinus').onclick = () => { S.relics = Math.max(0, S.relics - 1); settle(); update(); };
+  $('#relPlus').onclick = () => { S.relics = Math.min(9, S.relics + 1); update(); };
+  [0, 1, 2].forEach(i => { $('#tr' + i).onchange = e => { S.trials[i] = e.target.checked; settle(); update(); }; });
+  $('#sysW').onchange = e => { S.sys.W = e.target.checked; update(); };
+  $('#sysF').onchange = e => { S.sys.F = e.target.checked; update(); };
+  $('#ship').onchange = e => { S.ship = e.target.value; update(); };
+  $('#respec').onclick = () => {
+    if (!spent(S)) return toast('Noch keine Stufe verteilt');
+    if (!armed) { armed = setTimeout(() => { armed = 0; update(); }, 4000); $('#respec').textContent = 'Wirklich neu verteilen?'; return; }
+    clearTimeout(armed); armed = 0;
+    const cost = S.respecs ? `${num(50 * S.rank)} CR` : 'kostenlos';
+    S.learned = {}; S.pend = {}; S.respecs += 1; update();
+    toast(`Alle Talentpunkte frei · ${cost}`);
+  };
+  $('#reset').onclick = () => { S = fresh(); update(); toast('Startstand geladen'); };
+
+  const bar = new ResizeObserver(() => document.body.style.setProperty('--barh', $('#bar').offsetHeight + 'px'));
+  bar.observe($('#bar'));
+  const wires = new ResizeObserver(() => TREES.forEach((_, i) => drawWires(i)));
+  TREES.forEach((_, i) => wires.observe(document.getElementById('g' + i)));
+}
+
+// Zu wenig Punkte nach einer Änderung am Prüfstand: zuerst Vormerkungen lösen.
+function settle() {
+  if (free() < 0) S.pend = {};
+  if (free() < 0) toast('Mehr Punkte verteilt als vorhanden. „Neu verteilen“ am Dock löst sie.', true);
+}
+
+function run() {
+  const [name, em] = ACTS[S.act], [sec, g] = SECS[S.sec], [u, o] = band(g);
+  const e = W(S.rank), w = W(Math.min(Math.max(S.rank, u), o));
+  const v = em * Math.min(Math.max(w, 0.2 * e), 1.25 * e), share = Math.round(v / (em * e) * 100);
+  const from = S.rank;
+  if (name === 'Reliktfund') {
+    if (S.relics >= 9) { toast('Alle neun Relikte sind schon gefunden', true); return; }
+    S.relics += 1;
+  }
+  if (S.rank >= CAP) S.over += v; else S.xp += v;
+  while (S.rank < CAP && S.xp >= need(S.rank)) { S.xp -= need(S.rank); S.rank += 1; }
+  if (S.rank >= CAP && S.xp > 0) { S.over += S.xp; S.xp = 0; }
+  S.last = `${name} in ${sec}: +${num(v)} EP (${share} % des eigenen Stufenwerts, Band ${u}–${o})`;
+  update();
+  if (S.rank > from) toast(`Rang ${S.rank} · ${S.rank - from === 1 ? '1 Talentpunkt' : (S.rank - from) + ' Talentpunkte'} frei`);
+  else if (name === 'Reliktfund') toast('Relikt gefunden · 1 Talentpunkt frei');
+}
+
+function drawWires(i) {
+  const g = document.getElementById('g' + i), svg = g.querySelector('svg'), box = g.getBoundingClientRect();
+  if (!box.width) return;
+  svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+  let out = '';
+  for (const n of NODES) {
+    if (n.t !== i) continue;
+    for (const p of n.pre) {
+      const a = el[p].getBoundingClientRect(), b = el[n.id].getBoundingClientRect();
+      const x1 = a.left + a.width / 2 - box.left, y1 = a.bottom - box.top;
+      const x2 = b.left + b.width / 2 - box.left, y2 = b.top - box.top, ym = y2 - 9;
+      const cls = (S.learned[p] || 0) > 0 ? 'on' : tot(p) > 0 ? 'pend' : '';
+      out += `<path class="${cls}" d="M${x1} ${y1}V${ym}H${x2}V${y2}"/>`;
+    }
+  }
+  svg.innerHTML = out;
+}
+
+let toastTimer;
+function toast(msg, warn = false) {
+  const t = $('#toast');
+  t.textContent = msg; t.className = 'show' + (warn ? ' warn' : '');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, 2800);
+}
+
+function update() {
+  ship = SHIPS[S.ship] || SHIPS.kutter;
+  const f = free(), total = tpTotal(), trials = S.trials.filter(Boolean).length;
+  $('#rank').textContent = S.rank;
+  if (S.rank >= CAP) {
+    $('#xpBar').style.width = '100%';
+    $('#xpTxt').textContent = `Höchstrang · ${num(S.over)} EP darüber gezählt`;
+  } else {
+    $('#xpBar').style.width = Math.min(100, S.xp / need(S.rank) * 100) + '%';
+    $('#xpTxt').textContent = `${num(S.xp)} von ${num(need(S.rank))} EP bis Rang ${S.rank + 1}`;
+  }
+  $('#free').textContent = f;
+  $('#free').classList.toggle('neg', f < 0);
+  $('#tpTxt').textContent = `von ${total}: Rang ${S.rank} + ${S.relics} Relikte + ${trials} Meisterproben`;
+  $('#per').innerHTML = TREES.map((T, i) => `<li style="--c:${T.a}">${T.n} ${inTree(i)}</li>`).join('');
+
+  TREES.forEach((T, i) => {
+    document.getElementById('tree' + i).classList.toggle('on', S.tab === i);
+    document.getElementById('tp' + i).textContent = `${inTree(i)} TP`;
+    const tr = document.getElementById('trial' + i);
+    tr.textContent = `Meisterprobe ${T.trial}: ${S.trials[i] ? 'bestanden' : 'offen · ' + T.tt}`;
+    tr.classList.toggle('done', S.trials[i]);
+    for (const e of [2, 3, 4, 5]) {
+      const have = above(i, e, S), g = GATE[e - 1], box = document.getElementById(`gate${i}-${e}`);
+      box.classList.toggle('open', have >= g);
+      box.firstElementChild.textContent = `E${e} · ${Math.min(have, g)}/${g}`;
+      box.title = `Ebene ${e}: ${have} von ${g} TP in den Ebenen darüber`;
+    }
+  });
+  $('#tabs').querySelectorAll('button').forEach((b, i) => { b.textContent = `${TREES[i].n} · ${inTree(i)}`; b.classList.toggle('on', S.tab === i); b.setAttribute('aria-pressed', S.tab === i); });
+
+  for (const n of NODES) {
+    const b = el[n.id], st = status(n), l = S.learned[n.id] || 0, p = S.pend[n.id] || 0;
+    b.dataset.s = st.s;
+    b.classList.toggle('more', st.more);
+    b.classList.toggle('sel', S.sel === n.id);
+    b.querySelectorAll('.pips i').forEach((pip, k) => { pip.className = k < l ? 'on' : k < l + p ? 'pe' : ''; });
+    b.querySelector('.tx').innerHTML = (st.lock ? LOCK : '') + st.txt;
+    b.querySelector('em').textContent = `${tot(n.id)}/${n.max}`;
+    b.setAttribute('aria-label', `${n.n}, Stufe ${tot(n.id)} von ${n.max}, ${st.txt}`);
+  }
+  TREES.forEach((_, i) => drawWires(i));
+
+  const n = byId[S.sel] || NODES[0], T = TREES[n.t], t = tot(n.id);
+  $('#bar').style.setProperty('--a', T.a);
+  $('#dName').textContent = n.n;
+  $('#dWhere').textContent = `${T.n} · Ebene ${n.e}${n.cap ? ' · Meisterknoten' : ''} · Stufe ${t}/${n.max}`;
+  $('#dDesc').textContent = ` · ${n.d}`;
+  $('#dFx').innerHTML = t >= n.max ? `Voll ausgebaut: <b>${n.fx(n.max)}</b>` : `Jetzt: <b>${n.fx(t)}</b> → Danach: <b>${n.fx(t + 1)}</b>`;
+  const g = GATE[n.e - 1], have = above(n.t, n.e, S);
+  const req = [];
+  if (n.e > 1) req.push([have >= g, `Ebene ${n.e}: ${have}/${g} TP darüber`]);
+  if (n.pre.length) req.push([n.pre.some(p => tot(p) > 0), `Vorgänger: ${n.pre.map(p => byId[p].n).join(' oder ')}`]);
+  if (n.cap) {
+    req.push([S.trials[n.t], `Meisterprobe ${T.trial}`]);
+    const other = NODES.find(m => m.cap && m.t === n.t && m.id !== n.id);
+    req.push([!tot(other.id), `nur einer von beiden: ${other.n}`]);
+  }
+  if (n.sys) req.push([S.sys[n.sys], SYS[n.sys]]);
+  if (t < n.max) req.push([f >= 1, `${f} TP frei`]);
+  $('#dReq').innerHTML = req.map(([ok, txt]) => `<li class="${ok ? 'yes' : 'no'}">${ok ? '✓' : '✕'} ${txt}</li>`).join('');
+  $('#plus').disabled = !!addWhy(n);
+  $('#minus').disabled = !!removeWhy(n);
+  const pc = pendCount();
+  $('#pendTxt').textContent = pc ? `${pc} ${pc === 1 ? 'Stufe' : 'Stufen'} vorgemerkt` : 'Nichts vorgemerkt';
+  $('#discard').disabled = $('#confirm').disabled = !pc;
+  $('#confirm').textContent = pc ? `Bestätigen · ${pc}` : 'Bestätigen';
+
+  $('#act').value = S.act; $('#sec').value = S.sec; $('#ship').value = S.ship;
+  $('#rankIn').value = S.rank; $('#rankOut').textContent = S.rank;
+  $('#relOut').textContent = S.relics;
+  [0, 1, 2].forEach(i => { $('#tr' + i).checked = S.trials[i]; });
+  $('#sysW').checked = S.sys.W; $('#sysF').checked = S.sys.F;
+  $('#last').textContent = S.last || 'Wähle Tätigkeit und Sektor. Das Band des Sektors bestimmt die EP.';
+  $('#respec').textContent = armed ? 'Wirklich neu verteilen?' : 'Neu verteilen';
+  $('#respecCost').textContent = S.respecs ? `Kosten: ${num(50 * S.rank)} CR` : 'Erstes Mal kostenlos';
+}
+
+function start(data) {
+  if (data && typeof data.rank === 'number' && data.learned) S = { ...fresh(), ...data };
+  build();
+  update();
+}
+window.claude?.hot?.snapshot?.(() => S);
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>

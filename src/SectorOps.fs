@@ -86,7 +86,7 @@ module SectorOps =
 
     /// Ortsangabe im Dativ: „an der Kestrel-Ader“, „am Haldenkamm“.
     let at (place: string) =
-        let feminine = [| "ader"; "Ader"; "zunge"; "halde"; "Sperrzone"; "wolke"; "wand"; "Plattform"; "Reihe"; "reihe"; "Sohle" |]
+        let feminine = [| "ader"; "Ader"; "zunge"; "halde"; "Sperrzone"; "wolke"; "wand"; "Plattform"; "Reihe"; "reihe"; "Sohle"; "plate"; "Plate"; "bahn"; "spitze"; "mole"; "Mole" |]
         if feminine |> Array.exists (fun ending -> place.Contains ending) then "an der " + place else "am " + place
 
     /// Alle Einsatzorte des Sektors mit Namen: Erznester zuerst.
@@ -152,7 +152,7 @@ module SectorOps =
                 "RETTUNGSKAPSEL · Druckverlust", sprintf "Weißes Blitzlicht %s · auf 65 m heran und für die Sanitätsfähre stabilisieren · %d CR" (at name) (reward kind danger)
             | Distress ->
                 let miner = miners.[(offered + sector) % miners.Length]
-                let role = if sector = 3 then "Werftschlepper" elif sector = 4 then "Messfähre" else "Schürfer"
+                let role = if sector = 3 then "Werftschlepper" elif sector = 4 then "Messfähre" elif sector = 9 then "Lotsenbarkasse" else "Schürfer"
                 sprintf "NOTRUF · %s »%s«" role miner,
                 sprintf "Piraten %s · hinfliegen und vertreiben · %d CR und Erz als Dank" (at name) (reward kind danger)
             | Bounty ->

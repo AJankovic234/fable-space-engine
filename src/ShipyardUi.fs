@@ -3,7 +3,9 @@ namespace SpaceEngine
 open Browser.Dom
 open Browser.Types
 
-type HullCard = { Hold: HTMLElement; Cruise: HTMLElement; Laser: HTMLElement; Feel: HTMLElement; Action: HTMLButtonElement }
+type HullCard =
+    { Hold: HTMLElement; Cruise: HTMLElement; Laser: HTMLElement; Hull: HTMLElement
+      Shield: HTMLElement; Rate: HTMLElement; Feel: HTMLElement; Action: HTMLButtonElement }
 type ShipyardUi = { Hulls: HullCard[]; Kits: HTMLButtonElement[]; mutable Request: RefitOrder option }
 
 [<RequireQualifiedAccess>]
@@ -15,7 +17,8 @@ module ShipyardUi =
            "shield", "Schildkondensator", "Schildkapazität"
            "armour", "Verstärkte Hülle", "Hüllenpunkte" |]
 
-    let refreshEquipment fleet (levels: int[]) trained =
+    let refreshEquipment fleet (levels: int[]) trained research =
+        let hull = ShipCatalog.hulls.[fleet.Active]
         for slot in 0 .. moduleCards.Length - 1 do
             let asset, name, stat = moduleCards.[slot]
             let level = levels.[slot]
@@ -23,9 +26,9 @@ module ShipyardUi =
             let value rank =
                 let amount =
                     match slot with
-                    | 0 -> ShipCatalog.laser ShipCatalog.hulls.[fleet.Active] fleet.Kit rank trained
-                    | 1 -> ShipCatalog.shieldCapacity rank
-                    | _ -> ShipCatalog.hullStrength rank
+                    | 0 -> ShipCatalog.laser hull fleet.Kit rank trained * Research.laserMultiplier research
+                    | 1 -> Research.shieldPoints research hull rank
+                    | _ -> Research.hullPoints research hull rank
                 (string (System.Math.Round(amount, 2))).Replace(".", ",")
             let number = string (slot + 1)
             let art = get ("module-art-" + number)
@@ -48,11 +51,13 @@ module ShipyardUi =
                 card.innerHTML <-
                     "<div class='hull-art'><img loading='lazy' src='/assets/ships/" + hull.Art + ".webp' alt=''></div>" +
                     "<div class='hull-copy'><p class='eyebrow'>" + hull.Role + "</p><h3>" + hull.Name + "</h3>" +
-                    "<dl><div><dt>Laderaum</dt><dd></dd></div><div><dt>Reisetempo</dt><dd></dd></div><div><dt>Laser</dt><dd></dd></div></dl><p class='yard-caption'></p>" +
+                    "<dl><div><dt>Laderaum</dt><dd></dd></div><div><dt>Reisetempo</dt><dd></dd></div><div><dt>Laser</dt><dd></dd></div>" +
+                    "<div><dt>Hülle</dt><dd></dd></div><div><dt>Schild</dt><dd></dd></div><div><dt>Laderate</dt><dd></dd></div></dl><p class='yard-caption'></p>" +
                     "<button class='hangar-action' type='button'></button></div>"
                 hullGrid.appendChild card |> ignore
                 let values = card.querySelectorAll "dd"
                 { Hold = unbox (values.item 0); Cruise = unbox (values.item 1); Laser = unbox (values.item 2)
+                  Hull = unbox (values.item 3); Shield = unbox (values.item 4); Rate = unbox (values.item 5)
                   Feel = card.querySelector ".hull-copy > p:not(.eyebrow)" :?> HTMLElement
                   Action = card.querySelector "button" :?> HTMLButtonElement })
         let kitGrid = get "ship-kits"
@@ -63,19 +68,21 @@ module ShipyardUi =
                 card.setAttribute ("data-kit", string i)
                 let art =
                     match i with
-                    | 0 -> "<img class='relay-art' src='/assets/upgrades/kit-stock.svg' alt=''>"
-                    | 1 -> "<img class='relay-art' src='/assets/upgrades/kit-courier.svg' alt=''>"
-                    | 2 -> "<img class='relay-art' src='/assets/upgrades/kit-focus.svg' alt=''>"
-                    | 3 -> "<img class='relay-art' src='/assets/upgrades/relay.webp' alt=''>"
-                    | 4 -> "<img class='relay-art' src='/assets/upgrades/laser-2.webp' alt=''>"
-                    | 5 -> "<img class='relay-art' src='/assets/upgrades/laser-3.webp' alt=''>"
-                    | 6 -> "<img class='relay-art' src='/assets/upgrades/kit-focus.svg' alt=''>"
-                    | 7 -> "<img class='relay-art' src='/assets/upgrades/armour-2.webp' alt=''>"
-                    | 8 -> "<img class='relay-art' src='/assets/upgrades/kit-courier.svg' alt=''>"
-                    | 9 -> "<img class='relay-art' src='/assets/upgrades/shield-3.webp' alt=''>"
-                    | 10 -> "<img class='relay-art' src='/assets/upgrades/shield-2.webp' alt=''>"
-                    | _ -> "<img class='relay-art' src='/assets/upgrades/laser-3.webp' alt=''>"
-                card.innerHTML <- art + "<h4>" + kit.Name + "</h4><p>" + kit.Effect + "</p><button class='hangar-action' type='button'></button>"
+                    | ShipCatalog.ImpulseFocus -> "gun-focus.webp"
+                    | ShipCatalog.RapidBlaster -> "gun-repeater.webp"
+                    | ShipCatalog.PlasmaCannon -> "gun-plasma.webp"
+                    | ShipCatalog.ScatterLaser -> "gun-scatter.webp"
+                    | ShipCatalog.CryoDisruptor -> "gun-cryo.webp"
+                    | ShipCatalog.PhaseRailgun -> "gun-rail.webp"
+                    | ShipCatalog.ChenChen -> "gun-chen.webp"
+                    | ShipCatalog.ShieldRelay -> "relay.webp"
+                    | ShipCatalog.TractorRig | 1 -> "kit-courier.svg"
+                    | ShipCatalog.OverdriveCap -> "shield-3.webp"
+                    | ShipCatalog.MissilePod -> "missile-mk2.webp"
+                    | _ -> "gun-laser.webp"
+                card.innerHTML <-
+                    "<img class='kit-art' loading='lazy' src='/assets/upgrades/" + art + "' alt=''>" +
+                    "<h4>" + kit.Name + "</h4><p>" + kit.Effect + "</p><button class='hangar-action' type='button'></button>"
                 kitGrid.appendChild card |> ignore
                 card.querySelector "button" :?> HTMLButtonElement)
         let ui = { Hulls = cards; Kits = kits; Request = None }
@@ -83,7 +90,7 @@ module ShipyardUi =
         for i in 0 .. kits.Length-1 do kits.[i].addEventListener ("click", fun _ -> ui.Request <- Some (Kit i))
         ui
 
-    let refresh ui fleet cargo credits canRefit trading laserLevel trained =
+    let refresh ui fleet cargo credits canRefit trading (levels: int[]) trained research =
         let button (b: HTMLButtonElement) order active price owned name =
             let label =
                 match ShipCatalog.quote fleet cargo credits canRefit order with
@@ -101,10 +108,14 @@ module ShipyardUi =
         for i in 0 .. ui.Hulls.Length-1 do
             let hull, card = ShipCatalog.hulls.[i], ui.Hulls.[i]
             card.Hold.textContent <- sprintf "%d t" (ShipCatalog.capacityFor fleet cargo i)
-            card.Cruise.textContent <- sprintf "%g m/s" (ShipCatalog.cruise hull fleet.Kit trained)
-            let damage = System.Math.Round(ShipCatalog.laser hull fleet.Kit laserLevel trained, 2)
+            let cruise = ShipCatalog.cruise hull fleet.Kit trained + Research.bonusCruise research
+            card.Cruise.textContent <- sprintf "%g m/s" cruise
+            let damage = System.Math.Round(ShipCatalog.laser hull fleet.Kit levels.[0] trained * Research.laserMultiplier research, 2)
             card.Laser.textContent <- ShipCatalog.laserPrefix i + (string damage).Replace(".", ",")
-            card.Feel.textContent <- ShipCatalog.flightFeel i (ShipCatalog.cruise hull fleet.Kit trained) trained
+            card.Hull.textContent <- string (Research.hullPoints research hull levels.[2])
+            card.Shield.textContent <- string (Research.shieldPoints research hull levels.[1])
+            card.Rate.textContent <- sprintf "+%g/s" hull.ShieldRate
+            card.Feel.textContent <- ShipCatalog.flightFeel i cruise trained
             button card.Action (Hull i) (i = fleet.Active) hull.Price (ShipCatalog.owns fleet.Owned i) hull.Name
         (get "ship-kit-stock").hidden <- not trading
         if trading then

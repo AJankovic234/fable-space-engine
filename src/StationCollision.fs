@@ -1,13 +1,16 @@
 namespace SpaceEngine
 
-/// Coarse, static hulls in the same metre coordinates as StationMeshes.
+/// Coarse hulls in the same metre coordinates as the port and its outlying works.
 [<RequireQualifiedAccess>]
 module StationCollision =
     type private Body =
         | Sphere of center: Vec3 * radius: float
         | Box of center: Vec3 * half: Vec3 * axisX: Vec3 * axisY: Vec3 * axisZ: Vec3
 
-    type Hull = private { Bodies: Body[]; Port: Vec3; Bounds: (Vec3 * float)[] }
+    type Hull =
+        private { Bodies: Body[]; Port: Vec3; Bounds: (Vec3 * float)[]
+                  LocalCount: int; Remote: (Vec3 * float)[]
+                  Moving: (float -> Body[] -> unit)[]; mutable PoseTime: float }
 
     let private v x y z = Vec3(x,y,z)
     let private box x y z hx hy hz =
@@ -104,11 +107,40 @@ module StationCollision =
                        for top in [a;c] do
                            yield beam (site.Offset+v top.X -14 -17) (site.Offset+top) 1.45
                            yield beam (site.Offset+v top.X -14 1) (site.Offset+top) 1.1 |]
-            { Bodies = Array.concat [|bodies port.Kind; wreckBodies; outworks|]
+            // Keine massive Hüllkugel um die Außenstation. Die einzelnen
+            // Baugruppen lassen Ringöffnungen und Wartungsgasse frei.
+            let local = Array.concat [|bodies port.Kind; wreckBodies; outworks|]
+            let remote = Habitats.scenery.[index]
+            let extra = ResizeArray<Body>()
+            let moving = ResizeArray<float -> Body[] -> unit>()
+            for facility in remote do
+                for part in facility.Parts do
+                    for copy in part.Copies do
+                        let offset = local.Length+extra.Count
+                        let place time put =
+                            let p,q = CivilStations.pose facility copy part.Motion time
+                            let center c = p-port.Position+Quat.rotateVec3 q c
+                            for i in 0..part.Solids.Length-1 do
+                                let body =
+                                    match part.Solids.[i] with
+                                    | CivilStations.Block(c,h) -> Box(center c,h,Quat.right q,Quat.up q,-Quat.forward q)
+                                    | CivilStations.Ball(c,r) -> Sphere(center c,r)
+                                    | CivilStations.OrientedBlock(c,h,orientation) ->
+                                        let axes = q*orientation
+                                        Box(center c,h,Quat.right axes,Quat.up axes,-Quat.forward axes)
+                                put (offset+i) body
+                        place 0. (fun _ body -> extra.Add body)
+                        if part.Motion <> CivilStations.Fixed then
+                            moving.Add(fun time dest -> place time (fun i body -> dest.[i] <- body))
+            { Bodies = Array.append local (extra.ToArray())
+              Moving = moving.ToArray(); PoseTime = 0.
+              LocalCount = local.Length
+              Remote = remote |> Array.map (fun s -> s.Position-port.Position,s.Radius)
               Port = port.Position
               Bounds =
                   [| yield port.Position + StationMeshes.worksCenter, StationMeshes.worksRadius port.Kind
                      yield port.Position + site.Offset, 87.0
+                     for s in remote do yield s.Position,s.Radius
                      for wreck in wrecks do
                          yield wreck.Position, Vec3.length (WreckFields.solidHalf wreck.Kind) |] })
 
@@ -151,9 +183,22 @@ module StationCollision =
                     let root = sqrt d
                     struct ((-b-root)/a, (-b+root)/a)
 
-    let private first hull start delta padding =
+    let private first hull at (start: Vec3) (delta: Vec3) padding =
         let mutable index, time = -1, 2.
-        for i in 0 .. hull.Bodies.Length-1 do
+        // Im Hafen keine Einzeltests gegen die entfernten Portale und Ringspanten.
+        let nearby (c,r) =
+            let offset = start-c
+            let near x dx = abs x <= r+padding+abs dx
+            near offset.X delta.X && near offset.Y delta.Y && near offset.Z delta.Z
+        let count =
+            if Array.exists nearby hull.Remote then
+                // Gleiche Pose wie im Renderer, nur bei Bedarf einmal je Simulationsschritt.
+                if hull.Moving.Length > 0 && at <> hull.PoseTime then
+                    for place in hull.Moving do place at hull.Bodies
+                    hull.PoseTime <- at
+                hull.Bodies.Length
+            else hull.LocalCount
+        for i in 0 .. count-1 do
             let struct (entry, exit) = interval hull.Bodies.[i] start delta padding
             if entry < time && entry <= 1. && exit >= entry && exit >= 0. then
                 time <- entry
@@ -161,10 +206,10 @@ module StationCollision =
         struct (index, time)
 
     /// Earliest station or wreck hit along a bolt, or 2.0 beyond the segment.
-    let laserHit hull x0 y0 z0 x1 y1 z1 =
+    let laserHitAt hull time x0 y0 z0 x1 y1 z1 =
         if nearHull hull 0. x0 y0 z0 x1 y1 z1 then
             let start = v (x0-hull.Port.X) (y0-hull.Port.Y) (z0-hull.Port.Z)
-            let struct (_, t) = first hull start (v (x1-x0) (y1-y0) (z1-z0)) 0.
+            let struct (_, t) = first hull time start (v (x1-x0) (y1-y0) (z1-z0)) 0.
             max 0. t
         else 2.
 
@@ -201,7 +246,7 @@ module StationCollision =
 
     /// Sweep a ship's bounding sphere. A shallow contact preserves tangential
     /// flight. Recovery also moves the interpolation origin out of solid geometry.
-    let move hull radius (start: Vec3) (finish: Vec3) velocity =
+    let moveAt hull time radius (start: Vec3) (finish: Vec3) velocity =
         if not (nearHull hull radius start.X start.Y start.Z finish.X finish.Y finish.Z) then ValueNone
         else
             let mutable position, motion = start-hull.Port, finish-start
@@ -209,7 +254,7 @@ module StationCollision =
             let mutable changed, complete = false, false
             let mutable contacts = 0
             while not complete && contacts < 4 do
-                let struct (i, time) = first hull position motion radius
+                let struct (i, time) = first hull time position motion radius
                 if i < 0 then
                     position <- position + motion
                     complete <- true
@@ -231,3 +276,6 @@ module StationCollision =
                     motion <- slide motion normal
                     speed <- slide speed normal
             if changed then ValueSome (struct (previous, hull.Port+position, speed)) else ValueNone
+
+    let laserHit hull x0 y0 z0 x1 y1 z1 = laserHitAt hull 0. x0 y0 z0 x1 y1 z1
+    let move hull radius start finish velocity = moveAt hull 0. radius start finish velocity

@@ -180,7 +180,7 @@ type InstanceBatch =
       mutable Shininess: float
       /// Staerke des Glanzlichts (0 = matt).
       mutable Specular: float
-      /// 0 = lackiertes Metall, 1 = raues Gestein, 2 = Eis, 3 = Meteoreisen.
+      /// -2 = Anlagenplatten, -1 = transparente Kuppel, 0 = Standard, 1 = Gestein, 2 = Eis, 3 = Meteoreisen.
       mutable Material: float }
 
 /// Lichtzustand der Szene; wird in beginFrame als Uniforms hochgeladen.
@@ -240,6 +240,8 @@ type PostProcess =
       UCompBloom: WebGLUniformLocation[]
       UCompBoost: WebGLUniformLocation
       UCompHit: WebGLUniformLocation
+      UCompWeapon: WebGLUniformLocation
+      Weapon: JS.Float32Array
       UCompHdr: WebGLUniformLocation
       SupportsHdr: bool
       mutable Hdr: bool
@@ -540,6 +542,66 @@ void main() {
             N = normalize(N - slope * (iron ? 0.035 : 0.069) * midFade);
             specScale = iron ? mix(0.6, 1.5, exposed) : mix(0.35, 1.25, exposed);
         }
+    } else if (uMaterial < -2.5) {
+        // Repräsentative AETHER-/hanseatische Architektur in Metern: ruhige
+        // 12x6m-Platten mit dezenter Kantenfase und Werkstein-Variation;
+        // Glas- und Wasserflächen bleiben komplett glatt und spiegeln frei.
+        vec3 axis = abs(cross(dFdx(vLocalPos), dFdy(vLocalPos)));
+        vec2 uv = axis.x > max(axis.y, axis.z) ? vLocalPos.zy :
+                  (axis.z > axis.y ? vLocalPos.xy : vLocalPos.xz);
+        float footprint = max(0.001, length(fwidth(uv)));
+        vec2 sheet = (uv + vec2(1.73, 0.61)) / vec2(12.0, 6.0);
+        vec2 cell = floor(sheet);
+        vec2 edge = (0.5 - abs(fract(sheet) - 0.5)) * vec2(12.0, 6.0);
+        float dist = min(edge.x, edge.y);
+        float fade = 1.0 - smoothstep(0.9, 4.2, footprint);
+        float fine = 1.0 - smoothstep(0.28, 1.4, footprint);
+        float seam = (1.0 - smoothstep(0.025, 0.085 + footprint * 0.34, dist)) * fade;
+        float lip = (1.0 - smoothstep(0.03, 0.095 + footprint * 0.22, abs(dist - 0.16))) * fine;
+        float batch = hash31(vec3(cell, 29.3));
+        float fineGrain = grain(vLocalPos * 0.42 + 3.1);
+        float archMask = (1.0 - smoothstep(0.08, 0.45, vColor.a)) * (glass ? 0.0 : 1.0);
+        float tone = mix(1.0, mix(0.95, 1.05, batch), fade) * mix(1.0, mix(0.97, 1.03, fineGrain), fine);
+        tone *= 1.0 - 0.10 * seam + 0.07 * lip;
+        albedo *= mix(1.0, tone, archMask);
+        float hBevel = (lip * 0.45 - seam * 0.70) * archMask * fade;
+        vec3 dx = dFdx(vWorldPos), dy = dFdy(vWorldPos);
+        float dhdx = dFdx(hBevel), dhdy = dFdy(hBevel);
+        vec3 tx = cross(dy, N), ty = cross(N, dx);
+        float det = dot(dx, tx);
+        if (abs(det) > 0.0001) {
+            vec3 bevelSlope = (tx * dhdx + ty * dhdy) * sign(det) / abs(det);
+            N = normalize(N - clamp(bevelSlope, vec3(-0.25), vec3(0.25)) * 0.08);
+        }
+        plateVar = mix(0.5, batch, fade * archMask);
+        specScale = mix(1.0, clamp(1.16 + 0.28 * (batch - 0.5) * fade + 0.30 * lip - 0.26 * seam, 0.68, 1.65), archMask);
+    } else if (uMaterial < -1.5) {
+        // Hallen und Messgeräte sind in Metern modelliert. Die Platten folgen
+        // ihrer Baugruppe auch beim Drehen, ohne Fugen auf einer ganzen Stirnseite.
+        vec3 axis = abs(cross(dFdx(vLocalPos), dFdy(vLocalPos)));
+        vec2 uv = axis.x > max(axis.y,axis.z) ? vLocalPos.zy :
+                  (axis.z > axis.y ? vLocalPos.xy : vLocalPos.xz);
+        float footprint = max(0.001, length(fwidth(uv)));
+        vec2 sheet = (uv+vec2(2.43,0.87))/vec2(9.6,4.8);
+        vec2 cell = floor(sheet);
+        vec2 edge = (0.5-abs(fract(sheet)-0.5))*vec2(9.6,4.8);
+        float dist = min(edge.x,edge.y);
+        float fade = 1.0-smoothstep(0.8,3.8,footprint);
+        float fine = 1.0-smoothstep(0.25,1.3,footprint);
+        float seam = (1.0-smoothstep(0.035,0.12+footprint*0.44,dist))*fade;
+        float lip = (1.0-smoothstep(0.04,0.12+footprint*0.28,abs(dist-0.21)))*fine;
+        float bolt = (1.0-smoothstep(0.09,0.15+footprint*0.4,length(edge-0.43)))*fine;
+        float batch = hash31(vec3(cell,13.7));
+        float age = grain(vLocalPos*0.061+7.0);
+        float scuff = grain(vLocalPos*vec3(0.46,0.98,0.62));
+        float wear = (1.0-smoothstep(0.25,0.64,scuff+0.12*age))*fine;
+        float coated = 1.0-smoothstep(0.08,0.45,vColor.a);
+        float tone = mix(0.60,1.12,age) * mix(1.0,0.80+0.36*batch,fade);
+        tone *= 1.0-0.48*seam+0.20*lip-0.38*bolt-0.26*wear;
+        albedo *= mix(1.0,tone,coated);
+        albedo += coated*vec3(0.074,0.046,0.029)*wear;
+        plateVar = mix(0.5,batch,fade);
+        specScale = clamp(1.2+0.55*(batch-0.5)*fade+0.6*lip-0.65*seam-0.55*wear,0.38,2.0);
     } else if (uSpecular > 0.05) {
         // Prozedurale Rumpfplatten (Haupt- & Mikro-Panellinien + Kantenabnutzung) fuer Schiffe, Turret und Stationen.
         float detailFade = 1.0 - smoothstep(0.015, 0.075, length(fwidth(vLocalPos)));
@@ -650,7 +712,9 @@ void main() {
     color = mix(color, uAmbient * 0.14, fogFactor * mix(0.85, 0.32, vColor.a));
     color = mix(color, vec3(0.12,0.075,0.17), uVeil * smoothstep(80.0, 860.0, camDist) * 0.77);
 
-    outColor = vec4(uHdr ? color : displayColor(color), 1.0);
+    // Bei flachem Blickwinkel spiegelt die Kuppel stärker. In der Mitte bleiben die Beete sichtbar.
+    float opacity = uMaterial < -0.5 && uMaterial > -1.5 ? 0.13 + 0.58 * rim + 0.21 * (1.0 - NdotV) : 1.0;
+    outColor = vec4(uHdr ? color : displayColor(color), opacity);
 }
 """
 
@@ -735,6 +799,9 @@ uniform sampler2D uBloom1;
 uniform sampler2D uBloom2;
 uniform float uBoost;
 uniform float uHitFlash;
+// Zwei heiße Geschosskerne in Bildschirmkoordinaten, dann Farbe und Seite
+// der Reflexion im Kanzelglas. Nullradius schaltet die Verzerrung aus.
+uniform vec4 uWeapon[3];
 uniform bool uHdr;
 out vec4 outColor;
         """ + displayTransform + """
@@ -743,36 +810,52 @@ float edgeLuma(vec3 rgb) {
 }
 // The scene texture is single-sampled. Soften diagonal stair steps during the
 // existing composite pass, keeping isolated stars and straight panel seams crisp.
-vec3 resolveEdge(vec3 center) {
+vec3 resolveEdge(vec3 center, vec2 uv) {
     float luma = edgeLuma(center);
     if (fwidth(luma) < max(0.028, 0.10*luma)) return center;
     vec2 px = 1.0 / vec2(textureSize(uScene, 0));
-    float left  = edgeLuma(texture(uScene, vUv - vec2(px.x, 0.0)).rgb);
-    float right = edgeLuma(texture(uScene, vUv + vec2(px.x, 0.0)).rgb);
-    float down  = edgeLuma(texture(uScene, vUv - vec2(0.0, px.y)).rgb);
-    float up    = edgeLuma(texture(uScene, vUv + vec2(0.0, px.y)).rgb);
+    float left  = edgeLuma(texture(uScene, uv - vec2(px.x, 0.0)).rgb);
+    float right = edgeLuma(texture(uScene, uv + vec2(px.x, 0.0)).rgb);
+    float down  = edgeLuma(texture(uScene, uv - vec2(0.0, px.y)).rgb);
+    float up    = edgeLuma(texture(uScene, uv + vec2(0.0, px.y)).rgb);
     vec2 slope = vec2(right-left, up-down);
     float major = max(abs(slope.x), abs(slope.y));
     float minor = min(abs(slope.x), abs(slope.y));
     if (minor < max(0.035, 0.28*major)) return center;
     vec2 stepUV = slope * (0.48/major) * px;
-    return 0.5 * (texture(uScene, vUv-stepUV).rgb + texture(uScene, vUv+stepUV).rgb);
+    return 0.5 * (texture(uScene, uv-stepUV).rgb + texture(uScene, uv+stepUV).rgb);
+}
+vec2 shimmer(vec4 source) {
+    if (source.z <= 0.0) return vec2(0.0);
+    vec2 resolution = vec2(textureSize(uScene, 0));
+    vec2 delta = (vUv-source.xy)*resolution/source.z;
+    float d2 = dot(delta, delta);
+    if (d2 >= 1.0) return vec2(0.0);
+    float wave = sin(17.0*d2 - source.w + 2.2*sin(6.0*delta.y + source.w*0.47));
+    return delta * (1.0-d2) * wave * min(6.0, source.z*0.14)/resolution;
 }
 void main() {
     vec2 centered = vUv - 0.5;
     float r2 = dot(centered, centered);
     float chroma = uBoost * 0.009 * r2;
     vec2 dir = centered * chroma;
-    vec3 scene = resolveEdge(texture(uScene, vUv).rgb);
+    vec2 uv = vUv + shimmer(uWeapon[0]) + shimmer(uWeapon[1]);
+    vec3 scene = resolveEdge(texture(uScene, uv).rgb, uv);
     if (chroma > 0.0002) {
-        scene.r = texture(uScene, vUv + dir).r;
-        scene.b = texture(uScene, vUv - dir).b;
+        scene.r = texture(uScene, uv + dir).r;
+        scene.b = texture(uScene, uv - dir).b;
     }
     // Enger Saum, mittlerer Hof und weiter Schein aus drei Aufloesungsstufen.
     vec3 bloom = texture(uBloom0, vUv).rgb * 0.46
                + texture(uBloom1, vUv).rgb * 0.34
                + texture(uBloom2, vUv).rgb * 0.30;
     vec3 combined = scene + bloom * ((uHdr ? 0.32 : 0.58) + uBoost * 0.16);
+    if (uWeapon[2].w > 0.0) {
+        float side = centered.x < 0.0 ? mod(uWeapon[2].w, 2.0) : step(2.0, uWeapon[2].w);
+        float edge = smoothstep(0.21, 0.49, abs(centered.x));
+        float band = abs(centered.y + 0.36 - 0.91*centered.x*centered.x);
+        combined += uWeapon[2].rgb * side * edge * (0.07*exp(-band*9.0) + 0.065*exp(-band*95.0));
+    }
     float vignette = 1.0 - (0.14 + uBoost * 0.30) * r2;
     combined *= vignette;
     float edgeMask = smoothstep(0.14, 0.48, r2);
@@ -1113,6 +1196,8 @@ module Renderer =
           UCompBloom = Array.init Layout.MaxBloomLevels (fun i -> gl.getUniformLocation (compProg, "uBloom" + string i))
           UCompBoost = gl.getUniformLocation (compProg, "uBoost")
           UCompHit = gl.getUniformLocation (compProg, "uHitFlash")
+          UCompWeapon = gl.getUniformLocation (compProg, "uWeapon[0]")
+          Weapon = JS.Constructors.Float32Array.Create 12
           UCompHdr = gl.getUniformLocation (compProg, "uHdr")
           SupportsHdr = not (isNull (gl.getExtension "EXT_color_buffer_float"))
           Hdr = false
@@ -1721,6 +1806,7 @@ module Renderer =
             gl.uniform1i (post.UCompHdr, if post.Hdr then 1.0 else 0.0)
             gl.uniform1f (post.UCompBoost, post.BoostEffect)
             gl.uniform1f (post.UCompHit, post.HitEffect)
+            gl.uniform4fv (post.UCompWeapon, post.Weapon)
             gl.drawArrays (gl.TRIANGLES, 0.0, 3.0)
 
             for level in 0 .. Layout.MaxBloomLevels - 1 do
@@ -1735,6 +1821,10 @@ module Renderer =
             gl.useProgram renderer.Program
             renderer.BlendState <- 0
             renderer.DrawCalls <- renderer.DrawCalls + 4 + 2 * post.BloomLevels
+        // Der nächste Frame kann zu einer anderen Kamera oder zum Prolog gehören.
+        post.Weapon.[2] <- 0.0f
+        post.Weapon.[6] <- 0.0f
+        post.Weapon.[11] <- 0.0f
 
     /// Setzt dynamische Post-Processing-Effekte (Boost-Aberration + Treffer-Randimpuls).
     let setEffects (renderer: Renderer) (boost: float) (hitFlash: float) =

@@ -7,6 +7,9 @@
     <meta name="description" content="Berge Erz, handle zwischen sechs Raumstationen und baue dein Schiff aus. Wähle bezahlten Geleitschutz oder riskiere einen Eigenflug durch Piratengebiete." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/hangar.css" />
+    <link rel="stylesheet" href="/src/chart.css" />
+    <link rel="stylesheet" href="/src/talents.css" />
+    <link rel="stylesheet" href="/src/lab.css" />
     <style>
       html,
       body {
@@ -112,6 +115,7 @@
             <div>U Wischen/Halten · Komma/Punkt Empfindlichkeit · X Zentrieren</div>
             <div>O Optik · C Kamera · Bild ↑/↓ Abstand · H Heckblick · Mausrad halten zum Umsehen</div>
             <div>T/Rechtsklick Zielwechsel · N Nächstes Ziel · J Torpedo anfordern</div>
+            <div>Kreuzer · Markierte Systeme mit Zwillingslasern ausschalten, dann J für Niob</div>
             <div>B Angreifer erfassen · Zielmonitor zeigt Ausrichtung und Angriffsziel</div>
             <div>1 Laser/Lanze · Leertaste/Linksklick Feuer · F1 Hilfe schließen</div>
           </div>
@@ -126,6 +130,28 @@
           </div>
           <p id="prologue-radio-text"></p>
         </footer>
+      </section>
+      <section id="kestrel-wake" hidden aria-label="Kestrel, Dock zwei">
+        <div class="wake-films"><video id="wake-video" class="wake-film" playsinline muted preload="auto"></video><video id="wake-video-b" class="wake-film" playsinline muted preload="auto"></video></div>
+        <div class="wake-light" aria-hidden="true"></div>
+        <header id="wake-head" hidden>
+          <strong id="wake-heading"></strong>
+          <span id="wake-sub"></span>
+        </header>
+        <div id="wake-scan" aria-live="polite"></div>
+        <div id="wake-stamp" hidden role="status">
+          <strong id="wake-stamp-title"></strong>
+          <span id="wake-stamp-detail"></span>
+        </div>
+        <footer id="wake-caption" hidden aria-live="polite" aria-atomic="true">
+          <div class="wake-caption-head"><strong id="wake-speaker"></strong><span id="wake-channel"></span></div>
+          <p id="wake-text"></p>
+        </footer>
+        <div class="wake-actions">
+          <button id="wake-next" type="button">Weiter <kbd>Leertaste</kbd></button>
+          <button id="wake-skip" type="button">Überspringen <kbd>K</kbd></button>
+        </div>
+        <div class="wake-fade" aria-hidden="true"></div>
       </section>
     </div>
     <section id="duel" hidden aria-label="Jägertraining">
@@ -151,12 +177,17 @@
             <label><input name="duel-lesson" type="radio" value="3"><span>04</span>Konter</label>
             <label><input name="duel-lesson" type="radio" value="4"><span>05</span>Raketen</label>
           </fieldset>
-          <fieldset>
-            <legend>Dein Schiff</legend>
-            <label><input name="duel-hull" type="radio" value="0">Kutter</label>
-            <label><input name="duel-hull" type="radio" value="2">Sperber</label>
-            <label><input name="duel-hull" type="radio" value="-1" checked>Wraith</label>
-          </fieldset>
+          <div id="duel-loadout" class="duel-options duel-gear">
+            <div><label for="duel-hull">Dein Schiff</label>
+              <select id="duel-hull"></select>
+            </div>
+            <div class="duel-armament"><label for="duel-kit">Bordwaffe</label>
+              <select id="duel-kit"></select>
+            </div>
+            <div class="duel-armament"><label for="duel-missile">Rakete</label>
+              <select id="duel-missile"></select>
+            </div>
+          </div>
           <fieldset id="duel-difficulty">
             <legend>Gegnerstärke</legend>
             <label><input name="duel-skill" type="radio" value="0">Rekrut</label>
@@ -168,6 +199,23 @@
             <label><input name="duel-profile" type="radio" value="0">Serie</label>
             <label><input name="duel-profile" type="radio" value="1" checked>Kurvenflug</label>
           </fieldset>
+          <div id="duel-scenario">
+            <div class="duel-options">
+              <div><label for="duel-arena">Arena</label>
+                <select id="duel-arena">
+                  <option value="0">Freier Weltraum</option>
+                  <option value="1">Asteroidenfeld</option>
+                </select>
+              </div>
+              <div><label for="duel-style">Kampfstil</label>
+                <select id="duel-style" aria-describedby="duel-tactics"></select>
+              </div>
+              <div class="duel-personality"><label for="duel-personality">Pilotentyp</label>
+                <select id="duel-personality" aria-describedby="duel-tactics"></select>
+              </div>
+            </div>
+            <div id="duel-tactics" aria-live="polite"></div>
+          </div>
           <div id="duel-tip"></div>
           <div class="duel-actions">
             <button type="button" id="duel-back">Zum Menü</button>
@@ -178,7 +226,8 @@
         <div id="duel-spec"><span class="duel-label">FLUGDATEN</span><strong id="duel-name"></strong>
           <dl><div><dt>Reiseflug</dt><dd id="duel-cruise"></dd></div>
           <div><dt>Nachbrenner</dt><dd id="duel-boost"></dd></div>
-          <div><dt>Boostdauer</dt><dd id="duel-burn"></dd></div></dl>
+          <div><dt>Boostdauer</dt><dd id="duel-burn"></dd></div>
+          <div><dt>Raketen</dt><dd id="duel-rack"></dd></div></dl>
         </div>
       </div>
       <div id="duel-countdown" hidden aria-live="polite"></div>
@@ -188,6 +237,10 @@
           <h2 id="duel-result"></h2>
           <div id="duel-score"></div>
           <p id="duel-help"></p>
+          <label id="duel-speed-control" class="flight-slider" for="duel-speed">Spieltempo
+            <input id="duel-speed" type="range" min="60" max="100" step="5" value="80" />
+            <output id="duel-speed-value" for="duel-speed">80 %</output>
+          </label>
           <div class="duel-actions">
             <button type="button" id="duel-menu">Zum Menü</button>
             <button type="button" id="duel-edit">Auswahl</button>
@@ -199,6 +252,81 @@
       </div>
     </section>
     <div id="error" hidden></div>
+    <section id="lab" hidden aria-label="Gefechtslabor">
+      <form id="lab-setup" class="lab-page">
+        <header class="lab-heading">
+          <div><small>KESTREL &nbsp; / &nbsp; FLUGSIMULATOR</small><h1>Gefechtslabor</h1></div>
+          <button type="button" class="lab-exit">Zum Menü</button>
+        </header>
+        <p>Zwei KI-Staffeln im freien Raum oder im Asteroidenfeld. Beide fliegen nach denselben Regeln. Raketen und Täuschkörper lassen sich je Staffel zuschalten.</p>
+        <div class="lab-sides">
+          <fieldset id="lab-blue" class="lab-blue"><legend>Staffel Blau</legend></fieldset>
+          <button type="button" id="lab-swap" title="Staffeln tauschen" aria-label="Staffeln tauschen">⇄</button>
+          <fieldset id="lab-red" class="lab-red"><legend>Staffel Rot</legend></fieldset>
+        </div>
+        <div class="lab-launch">
+          <div><label for="lab-seed">Startwert</label>
+            <div class="lab-seeds"><input id="lab-seed" type="number" step="1" min="0" max="9999999" value="2602" required>
+              <button type="button" id="lab-roll">Neu</button></div>
+          </div>
+          <div><label for="lab-count">Umfang</label>
+            <select id="lab-count"><option value="1">Einzelgefecht</option><option value="10">10 Gefechte</option><option value="50">50 Gefechte</option><option value="100">100 Gefechte</option></select>
+          </div>
+          <div><label for="lab-belt">Umgebung</label>
+            <select id="lab-belt"><option value="0">Freier Raum</option><option value="1">Asteroidenfeld</option></select>
+          </div>
+          <button class="lab-primary" type="submit" id="lab-start">Gefecht starten</button>
+        </div>
+        <p class="lab-note" id="lab-hint"></p>
+      </form>
+
+      <section id="lab-view" hidden aria-label="Gefechtsbeobachtung">
+        <div id="lab-space" aria-label="Kamera durch Ziehen drehen, mit Mausrad zoomen"></div>
+        <div id="lab-board">
+          <div class="lab-blue" id="lab-blue-live"></div>
+          <div id="lab-clock"><small id="lab-run"></small><strong id="lab-time"></strong><span id="lab-phase"></span></div>
+          <div class="lab-red" id="lab-red-live"></div>
+        </div>
+        <div id="lab-controls">
+          <div class="lab-tools">
+            <button type="button" id="lab-play" class="lab-primary">Pause</button>
+            <button type="button" id="lab-step" title="Einen Physikschritt vorwärts">+1 Schritt</button>
+            <select id="lab-speed" aria-label="Abspieltempo">
+              <option value="0.25">0,25 ×</option><option value="0.5">0,5 ×</option><option value="1" selected>1 ×</option>
+              <option value="2">2 ×</option><option value="4">4 ×</option>
+            </select>
+            <select id="lab-camera" aria-label="Kamera">
+              <option value="0">Übersicht</option><option value="1">Blau folgen</option>
+              <option value="2">Rot folgen</option><option value="3">Freie Kamera</option>
+            </select>
+            <button type="button" id="lab-replay">Wiederholen</button>
+            <button type="button" id="lab-back">Zur Auswahl</button>
+          </div>
+          <div class="lab-track"><input type="range" min="0" value="0" step="1" id="lab-timeline" aria-label="Zeitpunkt in Physikschritten"><output id="lab-tick"></output></div>
+          <div id="lab-tips"></div>
+        </div>
+      </section>
+
+      <section id="lab-series" class="lab-page" hidden aria-label="Serienauswertung">
+        <header class="lab-heading">
+          <div><small>GEFECHTSLABOR &nbsp; / &nbsp; VERGLEICH</small><h1 id="lab-series-title">Serie läuft</h1></div>
+          <button type="button" id="lab-config">Zur Auswahl</button>
+        </header>
+        <div id="lab-progress"><progress value="0" max="100" aria-label="Fortschritt"></progress><span></span></div>
+        <div id="lab-total"></div>
+        <div class="lab-series-actions">
+          <span id="lab-status" role="status"></span>
+          <button type="button" id="lab-stop">Abbrechen</button>
+          <button type="button" id="lab-export" disabled>CSV speichern</button>
+        </div>
+        <div class="lab-table">
+          <table><thead><tr><th>Startwert</th><th>Ausgang</th><th>Dauer</th><th class="lab-blue">Treffer Blau</th><th class="lab-red">Treffer Rot</th><th>Details</th></tr></thead>
+            <tbody id="lab-rows"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
     <main id="flight-menu" hidden aria-labelledby="flight-title">
       <div class="menu-art" aria-hidden="true"></div>
       <div class="menu-console">
@@ -234,13 +362,18 @@
           <button id="menu-new-game" class="menu-launch" type="button">Neues Spiel<kbd id="menu-new-key">Enter ↵</kbd></button>
         </div>
         <div class="menu-actions">
-          <button id="menu-duel" type="button">Jägertraining <kbd>Übungen · Dogfight</kbd></button>
+          <button id="menu-duel" type="button">Jägertraining</button>
+          <button id="menu-lab" type="button">Gefechtslabor <kbd>KI</kbd></button>
           <button id="menu-prologue" type="button">Prolog spielen</button>
           <button id="menu-intro" type="button">Intro-Film ▸</button>
           <button id="menu-combat" type="button">Kampfmission <kbd>F2</kbd></button>
           <button id="menu-saves" type="button">Spielstände <kbd>F8</kbd></button>
         </div>
-        <label id="menu-mouse" for="menu-sensitivity">Mausempfindlichkeit
+        <label class="flight-slider" for="menu-speed">Spieltempo
+          <input id="menu-speed" type="range" min="60" max="100" step="5" value="80" />
+          <output id="menu-speed-value" for="menu-speed">80 %</output>
+        </label>
+        <label id="menu-mouse" class="flight-slider" for="menu-sensitivity">Mausempfindlichkeit
           <input id="menu-sensitivity" type="range" min="25" max="250" step="25" value="100" />
           <output id="menu-sensitivity-value" for="menu-sensitivity">100 %</output>
         </label>
@@ -291,10 +424,16 @@
             <dt>Bild ↑ / ↓</dt><dd>Verfolgerkamera näher · weiter</dd>
             <dt>O</dt><dd>Flugoptik 1,8× und Feinsteuerung ein- oder ausschalten</dd>
             <dt>F1 · F3 · F4</dt><dd>Tastenübersicht im Flug · Bildraten-Anzeige · Sonnenschatten an/aus</dd>
-            <dt>F7</dt><dd>Universumskarte im Handelsflug</dd>
+            <dt>K · K + Pfeile</dt><dd>Drift halten · Seitlich oder vertikal ausweichen</dd>
+            <dt>1 · J</dt><dd>Täuschkörper bei Raketenalarm · Rakete starten</dd>
+            <dt>3 / 4 / 5 / 6</dt><dd>Antrieb, Waffen, Schilde oder ausgeglichene Leistung</dd>
+            <dt>G + Pfeile</dt><dd>Schildseite verstärken · G allein gleicht die Felder aus</dd>
+            <dt>7 / 8 / 9 / 0</dt><dd>Morgenlicht · Falke 2 deckt, greift an, fängt ab oder kehrt zurück</dd>
+            <dt>F7</dt><dd>Bordcomputer mit Galaxiekarte im Handelsflug</dd>
             <dt>B · G</dt><dd>Andocken · Außenband peilen, Funde scannen oder Wracks bis 65 m bergen</dd>
             <dt>J · B</dt><dd>Im Bombereinsatz Torpedo abfeuern · nach Helios zurückkehren</dd>
-            <dt>T / Tab · V</dt><dd>Ziel wechseln · gelernten Störimpuls senden</dd>
+            <dt>T / Tab · Z / Y</dt><dd>Ziel wechseln · Bordsystem am Ziel wählen. Ziele mit den Lasern auf die Raute.</dd>
+            <dt>V</dt><dd>Gelernten Störimpuls senden</dd>
             <dt>C · M · P</dt><dd>Kamera · Ton · Pause mit Einstellung für die Mausempfindlichkeit</dd>
           </dl>
         </details>
@@ -318,7 +457,7 @@
     </main>
     <dialog id="start-hangar" aria-labelledby="start-heading">
       <form method="dialog">
-        <header class="start-header"><h2 id="start-heading">Startschiff wählen</h2><span>Bergbau-Depot Kestrel</span></header>
+        <header class="start-header"><h2 id="start-heading">Startschiff wählen</h2><span id="start-place">Bergbau-Depot Kestrel</span></header>
         <div class="start-layout">
           <section class="start-preview" aria-labelledby="start-name">
             <div class="start-stage"><img id="start-portrait" alt=""></div>
@@ -329,6 +468,8 @@
                 <div><dt>Laderaum</dt><dd id="start-hold"></dd></div>
                 <div><dt>Reisetempo</dt><dd id="start-cruise"></dd></div>
                 <div><dt>Laserschaden</dt><dd id="start-laser"></dd></div>
+                <div><dt>Hülle</dt><dd id="start-hull"></dd></div>
+                <div><dt>Schild</dt><dd><span id="start-shield"></span> <small id="start-rate"></small></dd></div>
               </dl>
             </div>
           </section>
@@ -348,41 +489,118 @@
       </form>
     </dialog>
     <button id="open-saves" type="button">F8 · SPIELSTÄNDE</button>
-    <dialog id="star-map" aria-label="Universumskarte">
-      <header class="star-map-header">
-        <h2>Universumskarte</h2>
-        <form method="dialog"><button type="submit">Schließen <kbd>Esc</kbd></button></form>
-      </header>
-      <p id="star-map-watch"></p>
-      <div class="star-map-body">
-        <div class="star-map-graph">
-          <canvas id="star-map-links" width="1000" height="1000" aria-hidden="true"></canvas>
-          <div id="star-map-nodes" role="group" aria-label="Sektoren und Sprungtore"></div>
-          <p class="star-map-legend" aria-hidden="true">◆ Bergbau · ▲ Hütte · ✦ Freihafen · ⬢ Werft · ◎ Relais · ⬟ Flotte · ▮▮▯▯ Gefahr</p>
+    <dialog id="star-map" aria-label="Bordcomputer">
+      <header class="chart-header">
+        <div class="chart-brand">
+          <svg aria-hidden="true" viewBox="0 0 42 42"><circle cx="21" cy="21" r="15"/><path d="M2 21h38M21 2v38M10 10l22 22M10 32l22-22"/><path d="m27 6-2 18-10 12 2-18z" fill="currentColor"/><path d="m17 18 8 6-10 12z" fill="#112433"/></svg>
+          <strong>Bordcomputer</strong>
         </div>
-        <section class="star-map-detail" aria-labelledby="star-map-title">
-          <div class="port-portrait" id="star-map-portrait" aria-hidden="true"></div>
-          <h3 id="star-map-title"></h3>
-          <p id="star-map-station"></p>
-          <p id="star-map-lore"></p>
-          <p id="star-map-summary"></p>
-          <section class="star-map-pois" aria-labelledby="star-map-poi-title">
-            <h4 id="star-map-poi-title">Erkundungsziele</h4>
-            <div id="star-map-pois"></div>
-          </section>
-          <label for="star-map-stop" class="star-map-stop">Zwischenstopp
-            <select id="star-map-stop"></select>
-          </label>
-          <p class="star-map-route" id="star-map-course"></p>
-          <p id="star-map-forecast"></p>
-          <p id="star-map-freight"></p>
-          <p id="star-map-active" aria-live="polite"></p>
-          <div class="star-map-actions">
-            <button type="button" id="star-map-set">Kurs setzen</button>
-            <button type="button" id="star-map-clear">Kurs löschen</button>
+        <nav class="chart-tabs" aria-label="Bordcomputer">
+          <button type="button" aria-controls="chart-panel" id="chart-tab">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="5" cy="15" r="3"/><circle cx="13" cy="5" r="3"/><circle cx="19" cy="18" r="3"/><path d="m7 12 4-5m3 1 4 7m-10 1 8 2"/></svg>Galaxiekarte
+          </button>
+          <button type="button" aria-controls="talent-panel" id="chart-talents">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2l4 4-4 4-4-4zM12 10v12M4 16v-3h16v3"/><circle cx="4" cy="19" r="2.6"/><circle cx="20" cy="19" r="2.6"/></svg>Talentbaum
+          </button>
+          <button type="button" aria-controls="skills-panel" id="chart-skills">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></svg><span><span class="chart-stack-prefix">Piloten-</span>Stack</span> <span id="chart-points"></span>
+          </button>
+          <button type="button" aria-controls="archive-panel" id="chart-archive">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 3h16v18H4zM8 3v18m3-13h6m-6 4h5"/></svg>Fundarchiv
+          </button>
+        </nav>
+        <form method="dialog"><button class="chart-close" aria-label="Bordcomputer schließen"><span>Schließen</span> <kbd>Esc</kbd></button></form>
+      </header>
+      <section id="chart-panel" class="chart-panel" aria-label="Galaxiekarte">
+        <div class="chart-main">
+          <div class="chart-field">
+            <div id="chart-viewport">
+              <div id="chart-space">
+                <svg id="star-map-links" aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
+                <div id="star-map-nodes" role="group" aria-label="Sektoren und Sprungtore"></div>
+              </div>
+            </div>
+            <div class="chart-location">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 9 19-9-5-9 5z" fill="currentColor"/></svg>
+              <span>Standort</span> <strong id="chart-origin"></strong>
+            </div>
+            <details class="chart-key">
+              <summary>Legende</summary>
+              <div>
+                <p><b>▲</b> Standort &nbsp; <b>◇</b> Sprungtor</p>
+                <p><b>▣</b> Lieferziel &nbsp; <b>⌁</b> Doppel-A</p>
+                <p><b>⚠</b> Lage oder Gerücht &nbsp; <b>╌</b> Frachtlinie steht</p>
+                <p><b>▮▮▯▯</b> Gefahr von 1 bis 4</p>
+                <p>◆ Bergbau · ▲ Hütte · ✦ Freihafen<br>⬢ Werft · ◎ Relais · ⬟ Flotte</p>
+                <p>Mausrad oder +/− zum Zoomen. Ziehen zum Verschieben. Mit den Pfeiltasten den Sektor wechseln.</p>
+              </div>
+            </details>
+            <div class="chart-tools">
+              <div class="chart-broadcast">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6a8 8 0 0 0 0 12m8-12a8 8 0 0 1 0 12M5 3a12 12 0 0 0 0 18M19 3a12 12 0 0 1 0 18"/><circle cx="12" cy="12" r="2"/></svg>
+                <span id="star-map-watch"></span>
+              </div>
+              <div class="chart-zoom" role="group" aria-label="Kartenausschnitt">
+                <button id="chart-out" type="button" aria-label="Verkleinern">−</button>
+                <button id="chart-fit" type="button" title="Gesamtes Sprungnetz zeigen">100 %</button>
+                <button id="chart-in" type="button" aria-label="Vergrößern">+</button>
+                <button id="chart-home" type="button" title="Zum eigenen Standort" aria-label="Zum eigenen Standort">
+                  <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1"/></svg>
+                </button>
+              </div>
+            </div>
           </div>
-        </section>
-      </div>
+          <section class="chart-plan" aria-label="Kursplanung">
+            <div class="chart-route">
+              <div class="chart-caption" id="chart-jumps"></div>
+              <p id="star-map-course"></p>
+              <p id="star-map-forecast"></p>
+              <p id="star-map-freight"></p>
+              <p id="star-map-active" role="status"></p>
+            </div>
+            <div class="chart-actions">
+              <select id="star-map-stop" aria-label="Zwischenstopp"></select>
+              <button type="button" id="star-map-set">Kurs setzen
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12h19M14 5l7 7-7 7"/></svg>
+              </button>
+              <button type="button" id="star-map-clear">Kurs löschen</button>
+            </div>
+          </section>
+        </div>
+        <aside class="chart-detail" aria-labelledby="star-map-title">
+          <header id="star-map-portrait">
+            <span id="chart-kind" class="chart-caption"></span>
+            <h2 id="star-map-title"></h2>
+            <p id="star-map-station"></p>
+          </header>
+          <div class="chart-info">
+            <div class="chart-facts"><span id="chart-risk"></span><span id="star-map-summary"></span></div>
+            <p id="star-map-lore"></p>
+            <section id="chart-situation" hidden>
+              <h3 class="chart-caption">Lage</h3>
+              <ul id="chart-situation-notes"></ul>
+            </section>
+            <section>
+              <h3 class="chart-caption">Direkte Sprungziele</h3>
+              <div id="chart-neighbors"></div>
+            </section>
+            <section>
+              <h3 class="chart-caption" id="star-map-poi-title"></h3>
+              <div id="chart-survey"></div>
+              <div id="star-map-pois"></div>
+            </section>
+          </div>
+        </aside>
+      </section>
+      <section id="talent-panel" hidden aria-label="Talentbaum und Erfahrungspunkte · Vorschau"></section>
+      <section id="skills-panel" class="chart-page" hidden aria-label="Piloten-Stack">
+        <header><h2 id="skill-points"></h2><p>Du startest mit einem Punkt. Jeder neu besuchte Sektor und jeder geborgene Fund bringt einen weiteren. Am Dock lernst du die Stufen eines Zweigs der Reihe nach.</p></header>
+        <div id="skill-branches"></div>
+      </section>
+      <section id="archive-panel" class="chart-page" hidden aria-labelledby="archive-count">
+        <h2 id="archive-count">Fundarchiv</h2>
+        <div id="archive-entries"></div>
+      </section>
     </dialog>
     <section id="save-panel" hidden role="dialog" aria-modal="true" aria-labelledby="save-title">
       <div class="save-shell">
@@ -433,10 +651,10 @@
         <section id="dock-letter" hidden aria-label="Aufzeichnungen am Dock">
           <div id="letter-text"></div>
         </section>
-        <nav class="station-tabs" aria-label="Stationsbereiche"><button id="tab-market" type="button" aria-pressed="true" aria-controls="market-panel">HANDELSMARKT</button><button id="tab-routes" type="button" aria-pressed="false" aria-controls="routes-panel">ROUTEN &amp; KURSE</button><button id="tab-ships" type="button" aria-pressed="false" aria-controls="ships-panel">SCHIFFE</button><button id="tab-blockade" type="button" aria-pressed="false" aria-controls="blockade-panel" hidden>WERFT &amp; AUFTRÄGE</button><button id="tab-equipment" type="button" aria-pressed="false" aria-controls="equipment-panel">AUSRÜSTUNG <span>1–4</span></button><button id="tab-research" type="button" aria-pressed="false" aria-controls="research-panel" hidden>FORSCHUNG <span id="research-balance"></span></button><button id="tab-skills" type="button" aria-pressed="false" aria-controls="skills-panel">PILOTEN-STACK <span id="skills-balance"></span></button></nav>
+        <nav class="station-tabs" aria-label="Stationsbereiche"><button id="tab-market" type="button" aria-pressed="true" aria-controls="market-panel">HANDELSMARKT</button><button id="tab-routes" type="button" aria-pressed="false" aria-controls="routes-panel">ROUTEN &amp; KURSE</button><button id="tab-ships" type="button" aria-pressed="false" aria-controls="ships-panel">SCHIFFE</button><button id="tab-blockade" type="button" aria-pressed="false" aria-controls="blockade-panel" hidden>WERFT &amp; AUFTRÄGE</button><button id="tab-equipment" type="button" aria-pressed="false" aria-controls="equipment-panel">AUSRÜSTUNG <span>1–4</span></button><button id="tab-research" type="button" aria-pressed="false" aria-controls="research-panel" hidden>FORSCHUNG <span id="research-balance"></span></button><button id="tab-skills" type="button" aria-haspopup="dialog" aria-controls="star-map">PILOTEN-STACK <span id="skills-balance"></span></button></nav>
         <section id="ships-panel" hidden aria-labelledby="hangar-hulls-heading">
           <h2 id="hangar-hulls-heading">Schiffshangar</h2>
-          <p class="yard-caption">Ladung und Module ziehen mit um. Gekaufte Schiffe kannst du an Ausrüstungshäfen kostenlos wechseln.</p>
+          <p class="yard-caption">Die Werte enthalten deine Module und Forschung. Beim Wechsel ziehen Ladung und Ausrüstung mit. Hülle und Schild behalten ihren Füllstand in Prozent. Eigene Schiffe wechselst du an Ausrüstungshäfen kostenlos.</p>
           <div id="hull-cards"></div>
           <div id="ship-kit-stock">
             <h3 id="kit-heading">Spezialausrüstung</h3>
@@ -463,11 +681,6 @@
             <p id="yard-fleet"></p>
             <div id="yard-blueprints"></div>
           </section>
-        </section>
-        <section id="skills-panel" hidden aria-label="Piloten-Stack">
-          <header><h2 id="skill-points"></h2><p>Du startest mit einem Punkt. Jeder neu besuchte Sektor und jeder geborgene Fund bringt einen weiteren. Am Dock lernst du die Stufen eines Zweigs der Reihe nach.</p></header>
-          <div id="skill-branches"></div>
-          <details class="skill-archive"><summary id="archive-count">Fundarchiv</summary><div id="archive-entries"></div></details>
         </section>
         <section id="research-panel" hidden aria-label="Bord-Labor und Forschungsbaum">
           <article class="research-lab-card">
@@ -501,6 +714,11 @@
                 <select id="freight-destination"></select>
                 <p id="freight-passage"></p>
                 <div class="freight-buttons"><button id="freight-accept-8" type="button"></button><button id="freight-accept-24" type="button"></button></div>
+                <section id="freight-lines" aria-labelledby="freight-lines-heading" hidden>
+                  <h4 id="freight-lines-heading">Linienfracht · Linien, die stehen</h4>
+                  <p>Die Ware kommt aus dem Lager dieses Hafens und geht ins Lager des Ziels. Dreifacher Satz je Sprung.</p>
+                  <div id="freight-line-offers"></div>
+                </section>
               </div>
               <div id="freight-active" hidden>
                 <p id="freight-manifest"></p><p id="freight-instruction"></p>
@@ -511,7 +729,7 @@
         </div>
         <div id="routes-panel" hidden>
           <h2 class="routes-heading">Routen ab dieser Station</h2>
-          <button id="open-star-map" type="button">Universumskarte <kbd>F7</kbd></button>
+          <button id="open-star-map" type="button">Galaxiekarte <kbd>F7</kbd></button>
           <p id="route-summary" class="route-hint"></p>
           <div id="route-cards" class="route-grid"></div>
           <p class="route-help">Geleitschutz hält Piraten auf dieser Überfahrt fern. Im Eigenflug kannst du noch andocken, solange die Patrouille der Station fernbleibt. Hüllenschäden bleiben beim Sprung erhalten.</p>

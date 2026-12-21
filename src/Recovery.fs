@@ -16,9 +16,10 @@ module Recovery =
         Quat.fromAxisAngle Vec3.unitY 0.65 * Quat.fromAxisAngle Vec3.unitX pitch
 
     /// Ein Impuls tastet die Kugel um die Schiffslage beim Tastendruck ab.
-    let scan pilot sector (ship: Vec3) (source: Vec3) =
+    /// bonus: zusätzlicher Radius aus der Forschung (Horchantenne), sonst 0.
+    let scan pilot sector (bonus: float) (ship: Vec3) (source: Vec3) =
         let distance = Vec3.distance ship source
-        if distance > RelicArchive.range pilot || not (PilotSkills.contains pilot.Visited sector) then NoEcho
+        if distance > RelicArchive.range pilot + bonus || not (PilotSkills.contains pilot.Visited sector) then NoEcho
         elif PilotSkills.scan pilot sector then NewRecording distance
         else KnownRecording distance
 

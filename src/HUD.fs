@@ -32,6 +32,8 @@ type Hud =
       mutable Ratio: float
       /// Roter Randverlauf fuer das Treffer-Feedback (wird bei Groessenaenderung neu erzeugt).
       mutable Vignette: CanvasGradient
+      mutable ShieldVignette: CanvasGradient
+      mutable Impacts: CombatFeedback.State
       // --- Scratch der Projektion ---
       mutable ClipX: float
       mutable ClipY: float
@@ -69,9 +71,14 @@ type Hud =
       mutable TurretsTracking: int
       mutable MissileAmmo: int
       mutable MissileCapacity: int
+      mutable MissileRange: float
       mutable MissileReserve: int
       mutable MissileReload: float
+      /// Fortschritt der Raketenaufschaltung auf das markierte Ziel, 0 bis 1.
+      mutable MissileLock: float
       mutable ScannerAddon: bool
+      /// Zusätzlicher G-Scan-Radius aus der Forschung (Horchantenne) für Archive und Erz.
+      mutable ScanBonus: float
       mutable Salvaging: bool
       mutable RewardText: string
       mutable RewardTime: float
@@ -80,6 +87,42 @@ type Hud =
       mutable BannerSub: string
       mutable BannerTime: float
       mutable BannerDuration: float
+      /// Funkstille (Totfeld): Der Gravidar reicht nur kurz, Fernkontakte fallen aus.
+      mutable Silence: bool
+      /// Rumpfhitzelast in Ofenhausen (0..100).
+      mutable Heat: float
+      /// Ruß-Blindheit in Ofenhausen (0..1); das Gravidar bleibt scharf.
+      mutable Smoke: float
+      /// Kurze Statusnotiz am Wärmestreifen (z. B. KÜHLSEGEL, ABSTICHWELLE).
+      mutable HeatNote: string
+      mutable EchoActive: bool
+      mutable EchoWarning: bool
+      mutable EchoTime: float
+      mutable EchoNote: string
+      mutable Theta: ThetaRules.Effects option
+      mutable ThetaTime: float
+      mutable KeplerActive: bool
+      mutable KeplerScan: float
+      mutable KeplerNote: string
+      mutable KeplerWarning: bool
+      mutable KeplerFrost: float
+      mutable KeplerGlint: float
+      mutable KeplerPass: bool
+      mutable KeplerTime: float
+      mutable KeplerIced: bool
+      mutable KeplerTelescope: string
+      mutable NordermuendActive: bool
+      mutable NordermuendTime: float
+      mutable NordermuendNote: string
+      mutable NordermuendWarning: bool
+      mutable NordermuendStatus: string
+      mutable NordermuendStatusColor: int
+      mutable NordermuendHandlot: bool
+      mutable NordermuendDrift: Vec3
+      mutable NordermuendWaveFlash: bool
+      mutable NordermuendContractTitle: string
+      mutable NordermuendContractDetail: string
+      mutable NordermuendContractLeft: float
       mutable RadioCallsign: string
       mutable RadioText: string
       mutable RadioFactionTag: int
@@ -107,6 +150,7 @@ type Hud =
       mutable MatchSpeed: bool
       /// Im Simulator ersetzt die Rundenauswahl den Kampagnenauftrag.
       mutable DuelStatus: string
+      mutable MaskedContacts: bool[]
       mutable TurnThrottle: float
       Reserved: ResizeArray<HudLayout.Rect>
       Markers: ResizeArray<HudContacts.Marker>
@@ -250,7 +294,7 @@ module Hud =
 
     /// Bis zu dieser Entfernung wird eine Vorhaltemarke angezeigt (Laser-Reichweite).
     [<Literal>]
-    let private LeadRange = 640.0
+    let private LeadRange = SubsystemTarget.Range
 
     /// Gleichzeitig angezeigte Trefferrichtungen.
     [<Literal>]
@@ -283,6 +327,8 @@ module Hud =
           Height = 1.0
           Ratio = 1.0
           Vignette = Unchecked.defaultof<CanvasGradient>
+          ShieldVignette = Unchecked.defaultof<CanvasGradient>
+          Impacts = CombatFeedback.create ()
           ClipX = 0.0
           ClipY = 0.0
           ClipW = 0.0
@@ -317,9 +363,12 @@ module Hud =
           TurretsTracking = 0
           MissileAmmo = Missiles.MaxAmmo
           MissileCapacity = Missiles.MaxAmmo
+          MissileRange = MissileProfiles.interceptor.Range
           MissileReserve = 0
           MissileReload = 0.0
+          MissileLock = 0.0
           ScannerAddon = false
+          ScanBonus = 0.0
           Salvaging = false
           RewardText = ""
           RewardTime = 0.0
@@ -327,6 +376,38 @@ module Hud =
           BannerSub = ""
           BannerTime = 0.0
           BannerDuration = 1.0
+          Silence = false
+          Heat = 0.0
+          Smoke = 0.0
+          HeatNote = ""
+          EchoActive = false
+          EchoWarning = false
+          EchoTime = 0.
+          EchoNote = ""
+          Theta = None
+          ThetaTime = 0.
+          KeplerActive = false
+          KeplerScan = 0.0
+          KeplerNote = ""
+          KeplerWarning = false
+          KeplerFrost = 0.0
+          KeplerGlint = 0.0
+          KeplerPass = false
+          KeplerTime = 0.0
+          KeplerIced = false
+          KeplerTelescope = ""
+          NordermuendActive = false
+          NordermuendTime = 0.0
+          NordermuendNote = ""
+          NordermuendWarning = false
+          NordermuendStatus = ""
+          NordermuendStatusColor = 0
+          NordermuendHandlot = false
+          NordermuendDrift = Vec3.zero
+          NordermuendWaveFlash = false
+          NordermuendContractTitle = ""
+          NordermuendContractDetail = ""
+          NordermuendContractLeft = 0.0
           RadioCallsign = ""
           RadioText = ""
           RadioFactionTag = 0
@@ -345,6 +426,7 @@ module Hud =
           HoldStick = false
           MatchSpeed = false
           DuelStatus = ""
+          MaskedContacts = Array.empty
           TurnThrottle = 0.0
           Reserved = ResizeArray()
           Markers = ResizeArray()
@@ -396,6 +478,10 @@ module Hud =
         gradient.addColorStop (0.0, "rgba(255, 40, 20, 0)")
         gradient.addColorStop (1.0, "rgba(255, 40, 20, 0.85)")
         hud.Vignette <- gradient
+        let shield = hud.Ctx.createRadialGradient (cx, cy, outer * 0.59, cx, cy, outer)
+        shield.addColorStop (0.0, "rgba(54, 158, 255, 0)")
+        shield.addColorStop (1.0, "rgba(80, 183, 255, 0.76)")
+        hud.ShieldVignette <- shield
 
     /// Zeigt eine Meldung in der oberen Bildmitte.
     let notify (hud: Hud) (text: string) (sub: string) (duration: float) =
@@ -425,6 +511,14 @@ module Hud =
     let confirmKill (hud: Hud) =
         hud.KillMarker <- KillMarkerTime
         hud.HitMarker <- 0.0
+        hud.Impacts.TargetBreak <- 0.0
+
+    let resetImpacts (hud: Hud) =
+        hud.Impacts <- CombatFeedback.create ()
+        hud.HitMarker <- 0.0
+        hud.KillMarker <- 0.0
+        hud.DamageFlash <- 0.0
+        Array.fill hud.DamageDirs 0 hud.DamageDirs.Length 0.0
 
     /// Merkt eine Trefferrichtung (Welt, vom Spieler zur Quelle). Treffer aus fast
     /// derselben Richtung frischen ihren Platz auf, sonst wird der aelteste ersetzt.
@@ -444,9 +538,16 @@ module Hud =
         d.[o + 2] <- direction.Z
         d.[o + 3] <- CombatFeedback.DamageIndicatorTime
 
-    /// Der Spieler hat Schaden erlitten.
-    let damage (hud: Hud) (amount: float) =
-        hud.DamageFlash <- Math.Min(1.0, hud.DamageFlash + 0.25 + amount * 0.03)
+    /// Schild und Hülle können beide beim selben Treffer nachgeben.
+    /// Der Sichtstoß gilt einmal pro Treffer, unabhängig von der Anzahl der Balken.
+    let playerImpact (hud: Hud) (ship: Ship) shieldDamage hullDamage broken =
+        CombatFeedback.impact hud.Impacts ship shieldDamage hullDamage broken
+        let kick =
+            if hullDamage > 1e-6 then
+                hud.DamageFlash <- min 1.0 (hud.DamageFlash + 0.25 + hullDamage * 0.03)
+                min 1.15 (0.35 + hullDamage * 0.045)
+            else min 0.55 (0.12 + shieldDamage * 0.02)
+        if broken then max 0.75 kick else kick
 
     /// Statistikzeile (FPS usw.); wird vom Aufrufer nur einige Male pro Sekunde gesetzt.
     let setStats (hud: Hud) (text: string) = hud.StatsText <- text
@@ -466,6 +567,7 @@ module Hud =
     /// Laesst Meldungen und Effekte abklingen (einmal pro Frame).
     let update (hud: Hud) (dt: float) =
         hud.Time <- hud.Time + dt
+        CombatFeedback.advance hud.Impacts dt
         hud.RewardTime <- max 0.0 (hud.RewardTime - dt)
         hud.BannerTime <- Math.Max(0.0, hud.BannerTime - dt)
         hud.RadioTime <- Math.Max(0.0, hud.RadioTime - dt)
@@ -869,6 +971,9 @@ module Hud =
             ctx.stroke ()
 
     // Gemeinsamer Gravidar. Reichweite und Kontakte bestimmt das jeweilige Gefecht.
+    let private visibleContact (hud: Hud) i =
+        i >= hud.MaskedContacts.Length || not hud.MaskedContacts.[i]
+
     let drawRadarBase (hud: Hud) radarRange scanElapsed scanRange =
         let ctx = hud.Ctx
         let cx, cy = hud.Width * 0.5, hud.Height - 66.0
@@ -954,7 +1059,7 @@ module Hud =
         ctx.textBaseline <- "top"
         ctx.font <- FontSmall
         fill ctx TextDim
-        ctx.fillText ("GRAVIDAR · " + number hud radarRange + " m", cx, cy - 46.0)
+        ctx.fillText ((if hud.Silence then "FUNKSTILLE · " else "GRAVIDAR · ") + number hud radarRange + " m", cx, cy - 46.0)
 
     /// Merkt Standort und Lage des Gravidars, damit spaetere Zeichner Verbuendete nachtragen.
     let radarFrame (hud: Hud) (origin: Vec3) (toLocal: Quat) =
@@ -1063,7 +1168,8 @@ module Hud =
         let rx = 74.0
         let ry = 30.0
         // Mit Demodulator teilen sich Kontakte und Scanwelle die erweiterte Skala.
-        let radarRange = max 460.0 scanRange
+        // Funkstille im Totfeld: Der Gravidar sieht nur noch, was ganz nah ist.
+        let radarRange = if hud.Silence then DeadField.SilenceRadar else max 460.0 scanRange
 
         drawRadarBase hud radarRange scanElapsed scanRange
         radarFrame hud playerPosition (Quat.conjugate playerRotation)
@@ -1104,7 +1210,7 @@ module Hud =
         let toLocal = Quat.conjugate playerRotation
         let contact = radarContact hud radarRange playerPosition toLocal
 
-        if not sortie && (school = FlightSchool.Off || school = FlightSchool.Dock) then
+        if not sortie && not hud.Silence && (school = FlightSchool.Off || school = FlightSchool.Dock) then
             contact sector.Outpost.Position Cyan HudContacts.Square 3.3 0.0
             if school = FlightSchool.Off then
                 for gate in sector.Gates do
@@ -1116,11 +1222,14 @@ module Hud =
                         contact gate.Position "#ccb36f" HudContacts.Diamond 3.5 0.0
                 if hud.Trading then
                     for site in WreckFields.forSector world.SectorIndex do
-                        contact site.Position Amber HudContacts.CargoCrate 3.8 0.0
+                        // Ein unbekanntes Wrack hat noch keinen Kontakt (WELT_REGELN, Abschnitt 4).
+                        let known = Discovery.forWreck site.Stock.Id |> Option.forall (fun p -> Discovery.stage p > DiscoveryStage.Unknown)
+                        if known then contact site.Position Amber HudContacts.CargoCrate 3.8 0.0
 
         let enemies = world.Enemies
         for i in 0 .. enemies.Length-1 do
-            if i <> target && enemies.[i].Alive then
+            let heard = not hud.Silence || Vec3.distance enemies.[i].Position playerPosition <= radarRange
+            if i <> target && enemies.[i].Alive && heard && visibleContact hud i then
                 let enemy = enemies.[i]
                 contact (Vec3.lerp enemy.PrevPosition enemy.Position alpha) Red HudContacts.Circle 2.3 2.3
         if target >= 0 then
@@ -1325,10 +1434,74 @@ module Hud =
                 queueMarker hud HudContacts.Circle sx sy 4.0 tint 36 false ship.Name (ship.Detail + " · " + string distance + " m")
             | None -> ()
 
+    /// Bemerkter, aber noch nicht benannter Ort: eine Frage ohne Entfernung (WELT_REGELN R2).
+    let private noticedDetail (place: DiscoveryPlace) (edge: float) =
+        let progress = Discovery.peilProgress place
+        if progress > 0.0 then sprintf "Peilung %d %%" (int (100.0 * progress))
+        elif edge > place.PeilRange then "Zu weit für eine Peilung · näher heran"
+        else "Nase darauf halten zum Peilen"
+
+    /// Liegt die Bildschirmposition des letzten `project` nahe der Bildmitte?
+    let private nearCentre (hud: Hud) =
+        Math.Sqrt((hud.ScreenX - hud.Width * 0.5) ** 2.0 + (hud.ScreenY - hud.Height * 0.5) ** 2.0) < hud.Height * 0.2
+
+    /// Zeigt einen bemerkten Ort als Frage. Liefert false, wenn der Ort benannt ist und
+    /// normal gezeichnet werden soll.
+    let private drawUnnamed (hud: Hud) (viewProj: Mat4) glyph tint (place: DiscoveryPlace option) (anchor: Vec3) (edge: float) =
+        match place with
+        // Die laufende Spur zeichnet drawSpur; ein benanntes Wrack behält seine Bergungsanzeige.
+        | Some place when Discovery.isLead place && (place.Class <> Find || not (Discovery.isNamed place)) -> true
+        | Some place when not (Discovery.isNamed place) ->
+            if Discovery.stage place = DiscoveryStage.Noticed && not hud.InCombat && edge <= place.LureRange then
+                project hud viewProj anchor.X anchor.Y anchor.Z
+                if onScreen hud then
+                    queueMarker hud glyph hud.ScreenX hud.ScreenY 4.0 tint 30 (not (nearCentre hud))
+                        place.Unknown (noticedDetail place edge)
+            true
+        | _ -> false
+
+    /// Die laufende Spur: im Bild mit Beschreibung, sonst als Peilung am Bildrand. Bis der
+    /// Ort benannt ist, steht dort keine Entfernung (WELT_REGELN R2).
+    let drawSpur (hud: Hud) (viewProj: Mat4) (aspect: float) sector (drift: Vec3 option) (position: Vec3) =
+        match Discovery.currentLead () with
+        | Some place when place.Sector = sector && not hud.InCombat && not hud.Silence ->
+            match Discovery.extent place drift with
+            | Some (centre, radius) ->
+                let named = Discovery.isNamed place
+                let distance = Vec3.distance centre position
+                let localMarker =
+                    match place.Source with
+                    | Workshop _ -> named && distance <= 430.
+                    | _ -> place.Class = Find && named && distance <= WreckFields.MarkerRange
+                if not localMarker && distance > radius then
+                    let anchor = centre + Vec3(0.0, min 200.0 (radius * 0.45), 0.0)
+                    project hud viewProj anchor.X anchor.Y anchor.Z
+                    let x, y, glyph =
+                        if onScreen hud then hud.ScreenX, hud.ScreenY, HudContacts.Diamond
+                        else
+                            let dx, dy = hud.ClipX / max 0.01 aspect, -hud.ClipY
+                            let length = sqrt (dx * dx + dy * dy)
+                            let nx, ny = if length < 0.001 then 0.0, 1.0 else dx / length, dy / length
+                            hud.Width * 0.5 + nx * max 16.0 (hud.Width * 0.5 - 30.0),
+                            hud.Height * 0.5 + ny * max 16.0 (hud.Height * 0.5 - 186.0),
+                            HudContacts.Bearing(nx, ny)
+                    let title = if named then sprintf "%s · %d m" (Discovery.name place) (int distance) else "Spur · " + place.Unknown
+                    let detail =
+                        if named then
+                            match place.Source with
+                            | Workshop i -> sprintf "%s · +%d CR Spur" OfenSites.all.[i].Site.Role Discovery.LeadBonus
+                            | _ -> sprintf "Spur · anfliegen und vermessen · +%d CR" Discovery.LeadBonus
+                        else noticedDetail place (distance - radius)
+                    queueMarker hud glyph x y 7.0 "#ffd27a" 80 false title detail
+            | None -> ()
+        | _ -> ()
+
     let drawWrecks (hud: Hud) (viewProj: Mat4) sector recoveries (position: Vec3) =
         for site in WreckFields.forSector sector do
             let distance = Vec3.distance site.Position position
-            if distance <= WreckFields.MarkerRange then
+            let anchor = site.Position + Vec3(0.0, 13.0, 0.0)
+            if drawUnnamed hud viewProj HudContacts.CargoCrate Amber (Discovery.forWreck site.Stock.Id) anchor (distance - 40.0) then ()
+            elif distance <= WreckFields.MarkerRange then
                 let p = site.Position + Vec3(0.0, 13.0, 0.0)
                 project hud viewProj p.X p.Y p.Z
                 if onScreen hud then
@@ -1353,30 +1526,100 @@ module Hud =
 
     /// Sehenswürdigkeiten des Sektors: aus der Ferne ein dezentes Symbol, in der Nähe der Name.
     let drawSights (hud: Hud) (viewProj: Mat4) sector (position: Vec3) =
-        for s in SectorSights.forSector sector do
-            let distance = Vec3.distance s.Position position
-            if distance > s.Radius then
-                let p = s.Position + Vec3(0.0, min 200.0 (s.Radius * 0.45), 0.0)
+        for station in Habitats.inSector sector do
+            let p = station.Position
+            let distance = Vec3.distance p position
+            let place = Discovery.forSight sector station.Name
+            let workPrompt =
+                match place with
+                | Some { Source = Workshop i; Key = key } when distance <= 430. ->
+                    OfenSurvey.prompt key |> Option.map (fun hint -> OfenSites.all.[i],hint)
+                | _ -> None
+            let edge =
+                match place with
+                | Some { Source = ZoneSight (_,_,r) } -> distance - r
+                | _ -> distance - station.Radius
+            match workPrompt with
+            | Some (work,hint) ->
+                // Im Bauwerk verschwindet die Mitte oft hinter dem Cockpit.
+                // Bedienhinweise bleiben auch dort lesbar.
+                let aim = OfenSurvey.target work
+                project hud viewProj aim.X aim.Y aim.Z
+                let x,y =
+                    if onScreen hud then hud.ScreenX,hud.ScreenY
+                    else hud.Width*0.5,hud.Height*0.63
+                let title = sprintf "%s · %d m" station.Name (int (Vec3.distance position aim))
+                queueMarker hud HudContacts.Diamond x y 6.0 Amber 96 false title hint
+            | None when (match place with Some ({ Source = Workshop _ } as x) -> Discovery.isLead x | _ -> false) -> ()
+            | None when drawUnnamed hud viewProj HudContacts.Circle Cyan place p edge -> ()
+            | None when distance > station.Radius ->
                 project hud viewProj p.X p.Y p.Z
                 if onScreen hud then
-                    // Ferne Orte nennen Namen und Distanz, sobald die Nase auf sie zeigt.
-                    let aimed = Math.Sqrt((hud.ScreenX - hud.Width * 0.5) ** 2.0 + (hud.ScreenY - hud.Height * 0.5) ** 2.0) < hud.Height * 0.2
-                    let near = (distance < 700.0 || aimed) && not hud.InCombat
-                    queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 4.0 Cyan 25 (not near)
-                        (s.Name + " · " + string (int distance) + " m") ""
+                    let showName = not hud.InCombat && (nearCentre hud || distance < station.Radius+400.)
+                    let detail =
+                        match place with
+                        | Some ({ Source = Workshop _ } as x) ->
+                            if Discovery.stage x = DiscoveryStage.Examined then "Untersucht"
+                            else station.Role
+                        | Some x when x.Key="th-klinik" -> station.Role + " · Kein Andocken"
+                        | Some x when x.Sector = EchoLayout.sector || x.Sector = ThetaLayout.sector ->
+                            if Discovery.stage x = DiscoveryStage.Examined then "Vermessen" else station.Role
+                        | Some x when Discovery.stage x = DiscoveryStage.Examined -> "Vermessen · " + station.Role
+                        | Some _ -> "Mitte durchfliegen · " + station.Role
+                        | None -> station.Role + " · Kein Andocken"
+                    queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 6.0 Cyan 32 (not showName)
+                        (station.Name + " · " + string (int distance) + " m") detail
+            | None -> ()
+        for s in SectorSights.forSector sector do
+            let distance = Vec3.distance s.Position position
+            let p = s.Position + Vec3(0.0, min 200.0 (s.Radius * 0.45), 0.0)
+            let place = Discovery.forSight sector s.Name
+            let tint =
+                if (sector = EchoLayout.sector && s.Position = EchoLayout.ring) ||
+                   (sector = ThetaLayout.sector && s.Position = ThetaLayout.bermuda) then Red
+                else Cyan
+            if drawUnnamed hud viewProj HudContacts.Circle tint place p (distance - s.Radius) then ()
+            elif distance > s.Radius then
+                project hud viewProj p.X p.Y p.Z
+                if onScreen hud then
+                    // Benannte Orte nennen Namen und Distanz, sobald die Nase auf sie zeigt.
+                    let near = (distance < 700.0 || nearCentre hud) && not hud.InCombat
+                    let detail =
+                        match place with
+                        | Some place when Discovery.stage place = DiscoveryStage.Examined -> "Vermessen"
+                        | Some _ -> "Noch nicht vermessen · anfliegen"
+                        | None -> ""
+                    queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 4.0 tint 25 (not near)
+                        (s.Name + " · " + string (int distance) + " m") detail
 
-    /// Das Wanderfeld: Name und Distanz, sobald es nah ist oder die Nase darauf zeigt.
-    let drawDrift (hud: Hud) (viewProj: Mat4) (orbit: DriftOrbit option) (centre: Vec3 option) (position: Vec3) =
+    /// Das Wanderfeld oder der Tiegel-Konvoi: Name und Distanz, sobald er nah ist oder die Nase darauf zeigt.
+    let drawDrift (hud: Hud) (viewProj: Mat4) sector (orbit: DriftOrbit option) (centre: Vec3 option) (position: Vec3) =
         match orbit, centre with
         | Some o, Some c ->
             let distance = Vec3.distance c position
-            if distance > o.Tube then
+            let place = Discovery.forDrift sector
+            if drawUnnamed hud viewProj HudContacts.Circle Green place c (distance - o.Tube) then ()
+            elif distance > o.Tube then
                 project hud viewProj c.X c.Y c.Z
                 if onScreen hud then
-                    let aimed = Math.Sqrt((hud.ScreenX - hud.Width * 0.5) ** 2.0 + (hud.ScreenY - hud.Height * 0.5) ** 2.0) < hud.Height * 0.2
-                    let near = (distance < 900.0 || aimed) && not hud.InCombat
+                    let near = (distance < 900.0 || nearCentre hud) && not hud.InCombat
                     queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 5.0 Green 28 (not near)
                         (o.Name + " · " + string (int distance) + " m") "Treibt auf eigener Bahn · etwas Erz im Pulk"
+        | None, Some c when sector = 1 || sector = EchoLayout.sector || sector = ThetaLayout.sector ->
+            let range = if sector = 1 then 140. elif sector = ThetaLayout.sector then 115. else 130.
+            let distance = Vec3.distance c position
+            let place = Discovery.forDrift sector
+            if drawUnnamed hud viewProj HudContacts.Circle Green place c (distance - range) then ()
+            elif distance > range then
+                project hud viewProj c.X c.Y c.Z
+                if onScreen hud then
+                    let near = (distance < 900.0 || nearCentre hud) && not hud.InCombat
+                    let title,hint =
+                        if sector = 1 then "Tiegel-Konvoi »Glutfluss«", "Windschatten hinter kaltem Tiegel kühlt"
+                        elif sector = ThetaLayout.sector then ThetaCycle.probeName, "2 Sekunden im Kielwasser bleiben"
+                        else EchoCycle.courierName, "Eigene Kennung · im Kielwasser Schild laden"
+                    queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 5.0 Green 28 (not near)
+                        (title + " · " + string (int distance) + " m") hint
         | _ -> ()
 
     /// Sektorlage: der offene Einsatz (am Bildrand als Peilung) und die Erznester des
@@ -1395,7 +1638,10 @@ module Hud =
             let pinned = poiLog.Pinned = Some poi.Id
             let point = SectorPoi.target poiLog poi
             let distance = Vec3.distance position point
-            if pinned || (not hud.InCombat && distance < 680.) then
+            // Lebenszyklus: Ein noch unbenannter Ort des Ortsverzeichnisses zeigt sich nur als Frage.
+            let place = Discovery.forIndex poi.Id
+            let unnamed = drawUnnamed hud viewProj HudContacts.Square "#a7ebac" place (poi.Position + Vec3(0.0, 28.0, 0.0)) (max 0.0 (distance - 50.0))
+            if not unnamed && (pinned || (not hud.InCombat && distance < 680.)) then
                 let x,y,glyph = bearing point HudContacts.Square
                 let detail =
                     if SectorPoi.doneAt poiLog poi then "Abgeschlossen"
@@ -1416,6 +1662,8 @@ module Hud =
                 else "Peilung · Außenband"
             let detail = if found then "Kartiert" elif distanceToSite < 900. then outer.Approach else hint
             queueMarker hud glyph x y 8.0 "#c8adef" 78 false title detail
+        elif not hud.InCombat && not found && (sector = EchoLayout.sector || sector = ThetaLayout.sector) &&
+             drawUnnamed hud viewProj HudContacts.Circle Red (Discovery.forOuter sector) outer.Origin (distanceToSite-120.) then ()
         elif not hud.InCombat && not found && Vec3.distance position guide < 650. then
             project hud viewProj guide.X guide.Y guide.Z
             if onScreen hud then queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 5.0 CyanDim 46 false outer.Guide "G · Außenband peilen"
@@ -1455,7 +1703,15 @@ module Hud =
             let distance = Vec3.distance p position
             let x,y,glyph = bearing p HudContacts.Diamond
             let tint = if op.Kind = Lifeboat then Cyan elif op.Kind = Flotsam then Amber else Red
-            queueMarker hud glyph x y 9.0 tint 90 false (op.Title + " · " + string (int distance) + " m") op.Detail
+            if Discovery.signalNamed op then
+                queueMarker hud glyph x y 9.0 tint 90 false (op.Title + " · " + string (int distance) + " m") op.Detail
+            else
+                // Unklares Signal: Richtung und Farbe, aber weder Titel noch Entfernung (WELT_REGELN R2).
+                let progress = Discovery.signalProgress op
+                let detail =
+                    if progress > 0.0 then sprintf "Peilung %d %%" (int (100.0 * progress))
+                    else Discovery.signalSense op + " · Nase darauf halten zum Peilen"
+                queueMarker hud glyph x y 9.0 tint 90 false "Unklares Signal" detail
         | _ -> ()
 
     let drawFlightFrame (hud: Hud) cameraMode alive hullFrac (boost: float) (damageFlash: float) =
@@ -1463,6 +1719,64 @@ module Hud =
         let centerX, centerY = w * 0.5, h * 0.5
         if cameraMode = Cockpit && alive then
             drawCockpitCanopy ctx w h hullFrac
+
+        // ---- Ofenhausen: Ruß-Blindheit im Cockpit (Gravidar und Kontakte bleiben scharf!) ----
+        if alive && hud.Smoke > 0.01 then
+            let s = min 0.88 hud.Smoke
+            let grad = ctx.createRadialGradient (centerX, centerY, min w h * 0.08, centerX, centerY, max w h * 0.65)
+            grad.addColorStop (0.0, "rgba(38, 18, 10, " + (s * 0.62).ToString("0.00") + ")")
+            grad.addColorStop (0.55, "rgba(24, 10, 6, " + (s * 0.88).ToString("0.00") + ")")
+            grad.addColorStop (1.0, "rgba(10, 4, 2, " + (min 0.96 (s * 1.08)).ToString("0.00") + ")")
+            ctx.fillStyle <- U3.Case2 grad
+            ctx.fillRect (0.0, 0.0, w, h)
+
+        // ---- Docksburg: Eis-Gegenglanz, Reif-Schauer-Rand & Sol-Teleskop ----
+        if alive && hud.KeplerActive then
+            if hud.KeplerFrost > 0.25 then
+                let fk = min 0.40 (hud.KeplerFrost * 0.42)
+                let frostGrad = ctx.createRadialGradient (centerX, centerY, min w h * 0.34, centerX, centerY, max w h * 0.68)
+                frostGrad.addColorStop (0.0, "rgba(180, 232, 255, 0)")
+                frostGrad.addColorStop (1.0, "rgba(180, 232, 255, " + sprintf "%.3f" fk + ")")
+                ctx.fillStyle <- U3.Case2 frostGrad
+                ctx.fillRect (0.0, 0.0, w, h)
+            if hud.KeplerGlint > 0.08 then
+                let gk = min 0.14 (hud.KeplerGlint * 0.14)
+                let glintGrad = ctx.createLinearGradient (0.0, h, 0.0, h * 0.55)
+                glintGrad.addColorStop (0.0, "rgba(130, 210, 255, " + sprintf "%.3f" gk + ")")
+                glintGrad.addColorStop (1.0, "rgba(130, 210, 255, 0)")
+                ctx.fillStyle <- U3.Case2 glintGrad
+                ctx.fillRect (0.0, 0.0, w, h)
+            if hud.KeplerTelescope <> "" then
+                let r = min w h * 0.34
+                ctx.save ()
+                ctx.strokeStyle <- U3.Case1 "rgba(130, 235, 255, 0.72)"
+                ctx.lineWidth <- 1.6
+                ctx.beginPath ()
+                ctx.arc (centerX, centerY, r, 0.0, 2.0 * Math.PI)
+                ctx.stroke ()
+                ctx.font <- FontLabel
+                ctx.textAlign <- "center"
+                fill ctx Cyan
+                ctx.fillText ("SOL-TELESKOP · " + hud.KeplerTelescope, centerX, centerY - r - 12.0)
+                ctx.restore ()
+
+        // ---- Nordermünd: kühler Sturmflut-Schleier bei Wellenaufprall ----
+        if alive && hud.NordermuendActive && hud.NordermuendWaveFlash then
+            let wGrad = ctx.createRadialGradient (centerX, centerY, min w h * 0.25, centerX, centerY, max w h * 0.72)
+            wGrad.addColorStop (0.0, "rgba(140, 210, 240, 0)")
+            wGrad.addColorStop (1.0, "rgba(110, 195, 235, 0.42)")
+            ctx.fillStyle <- U3.Case2 wGrad
+            ctx.fillRect (0.0, 0.0, w, h)
+
+        // ---- Ofenhausen: Flimmernder Wärmerand ab 50 % Rumpfhitzelast ----
+        if alive && hud.Heat > 50.0 then
+            let k = min 1.0 ((hud.Heat - 50.0) / 50.0)
+            let pulse = if hud.Heat > 80.0 then 0.72 + 0.28 * sin (hud.Time * 9.0) else 1.0
+            let heatGrad = ctx.createRadialGradient (centerX, centerY, min w h * 0.30, centerX, centerY, max w h * 0.70)
+            heatGrad.addColorStop (0.0, "rgba(255, 110, 30, 0)")
+            heatGrad.addColorStop (1.0, "rgba(255, " + (if hud.Heat > 80.0 then "52, 22" else "132, 42") + ", " + (0.28 * k * pulse).ToString("0.00") + ")")
+            ctx.fillStyle <- U3.Case2 heatGrad
+            ctx.fillRect (0.0, 0.0, w, h)
 
         // ---- Radiale Boost-Speedlines am Bildrand ----
         if alive && boost > 0.15 then
@@ -1480,6 +1794,13 @@ module Hud =
                 ctx.lineTo (centerX + cos ang * outer, centerY + sin ang * outer)
             ctx.stroke ()
             ctx.restore ()
+
+        // Der blaue Schildimpuls darf einen Hüllentreffer nicht übermalen.
+        if hud.Impacts.ShieldGlow > 0.01 && damageFlash < 0.1 then
+            ctx.globalAlpha <- hud.Impacts.ShieldGlow
+            ctx.fillStyle <- U3.Case2 hud.ShieldVignette
+            ctx.fillRect (0.0, 0.0, w, h)
+            ctx.globalAlpha <- 1.0
 
         // ---- Treffer-Feedback & kritische Huellen-Warnung: roter Bildrand ----
         let lowHullPulse =
@@ -1621,6 +1942,46 @@ module Hud =
         fill ctx (if locked then Green else Amber)
         ctx.fillRect (lx - 1.5, ly - 1.5, 3.0, 3.0)
 
+    /// Der kleine Punkt sitzt am Bauteil. Die offene Raute markiert den
+    /// Vorhalt und lässt selbst auf große Entfernung die Zielmitte frei.
+    let private drawSubsystem (hud: Hud) viewProj (offset: Vec3) (solution: SubsystemAim.Solution) =
+        flushRanges hud
+        let ctx = hud.Ctx
+        let spot = solution.Spot + offset
+        project hud viewProj spot.X spot.Y spot.Z
+        let sx, sy, shown = hud.ScreenX, hud.ScreenY, onScreen hud
+        let lead = solution.Lead + offset
+        project hud viewProj lead.X lead.Y lead.Z
+        ctx.save ()
+        if shown then
+            fill ctx "#a8f3ec"
+            ctx.fillRect (sx-1.5,sy-1.5,3.0,3.0)
+        if onScreen hud then
+            let x,y = hud.ScreenX,hud.ScreenY
+            hud.Reserved.Add(HudLayout.around x y 12.0)
+            let dx,dy = sx-x,sy-y
+            let length = sqrt (dx*dx + dy*dy)
+            if shown && length > 14.0 then
+                stroke ctx "rgba(141,230,224,0.65)"
+                ctx.lineWidth <- 1.0
+                ctx.beginPath ()
+                ctx.moveTo (sx,sy)
+                ctx.lineTo (x+dx*11.0/length,y+dy*11.0/length)
+                ctx.stroke ()
+            ctx.beginPath ()
+            ctx.moveTo (x,y-9.0)
+            ctx.lineTo (x+9.0,y)
+            ctx.lineTo (x,y+9.0)
+            ctx.lineTo (x-9.0,y)
+            ctx.closePath ()
+            stroke ctx "#081823"
+            ctx.lineWidth <- 4.0
+            ctx.stroke ()
+            stroke ctx "#8fffea"
+            ctx.lineWidth <- 1.8
+            ctx.stroke ()
+        ctx.restore ()
+
     let drawReticle (hud: Hud) (input: InputState) cameraMode opticsActive aimX aimY aimVisible overdrive hitMarker hitShield killMarker =
         flushRanges hud
         let ctx = hud.Ctx
@@ -1687,6 +2048,21 @@ module Hud =
                 diagonals (10.0 + 3.0 * k) (19.0 + 5.0 * k)
                 ctx.globalAlpha <- 1.0
 
+            if hud.Impacts.TargetBreak > 0.0 && killMarker <= 0.0 then
+                // Vier auseinanderlaufende Scherben bleiben auch beim nächsten
+                // Hüllentreffer kurz sichtbar. Der Abschussring hat Vorrang.
+                let k = hud.Impacts.TargetBreak / CombatFeedback.BreakTime
+                let radius = 26.0 + (1.0 - k) * 23.0
+                ctx.globalAlpha <- min 1.0 (k * 1.7)
+                stroke ctx "#8adfff"
+                ctx.lineWidth <- 1.0 + 2.0 * k
+                for i in 0 .. 3 do
+                    let a = float i * Math.PI * 0.5
+                    ctx.beginPath ()
+                    ctx.arc (aimX, aimY, radius, a - 0.44 * k, a + 0.44 * k)
+                    ctx.stroke ()
+                ctx.globalAlpha <- 1.0
+
             if killMarker > 0.0 then
                 let k = killMarker / KillMarkerTime
                 ctx.globalAlpha <- Math.Min(1.0, killMarker * 5.0)
@@ -1725,7 +2101,12 @@ module Hud =
     let gaugeBarWidth w =
         if w >= 760.0 then min 190.0 (w * 0.5 - 230.0) else min 190.0 (max 84.0 (w - 380.0))
 
-    let drawGauges (hud: Hud) (input: InputState) scanRange turnThrottle (values: FlightReadings) =
+    let private rechargeLabel tenths =
+        "LÄDT IN " + string (tenths / 10) + "," + string (tenths % 10) + " s"
+
+    let private rechargeLabels = Array.init 100 rechargeLabel
+
+    let private drawGaugesCore (hud: Hud) (input: InputState) scanRange turnThrottle (values: FlightReadings) shieldDelay =
         let ctx, w, h = hud.Ctx, hud.Width, hud.Height
         // ---- Unten links: Schild, Huelle, Tempo, Schub, Boost ----
         let left = 24.0
@@ -1734,7 +2115,7 @@ module Hud =
         let barW = gaugeBarWidth w
         let baseY = h - 156.0
         let hullFraction = values.Hull
-        let critical = hullFraction < 0.3
+        let critical = hullFraction < Damage.CriticalHull
         fill ctx "rgba(3, 12, 23, 0.72)"
         ctx.fillRect (left - 12.0, baseY - 18.0, barW + 118.0, 164.0)
         hud.Reserved.Add(HudLayout.rect (left-12.0) (baseY-18.0) (barW+118.0) 164.0)
@@ -1757,6 +2138,27 @@ module Hud =
         ctx.fillText ("BOOST", left, baseY + 102.0)
         bar ctx barX (baseY + 1.0) barW 10.0 values.Shield ShieldBlue
         bar ctx barX (baseY + 23.0) barW 10.0 hullFraction (if critical then Red else Green)
+        let loss y remaining lost color =
+            let width = barW * min lost (1.0 - remaining)
+            if width >= 0.5 then
+                fill ctx color
+                // Der volle Balken bleibt der verfügbaren Energie vorbehalten.
+                ctx.fillRect (barX + barW * remaining, y + 3.5, width, 3.0)
+        loss (baseY + 1.0) values.Shield hud.Impacts.ShieldLoss "#bbeaff"
+        loss (baseY + 23.0) hullFraction hud.Impacts.HullLoss "#ffb27e"
+        // Die zwölf Pixel zwischen den Balken bleiben auch bei schmalem HUD frei.
+        match shieldDelay with
+        | ValueSome delay when values.Alive && values.Shield < 1.0 ->
+            ctx.font <- "600 11px ui-monospace, Consolas, monospace"
+            fill ctx (if delay > 0.0 then Amber else Cyan)
+            let label =
+                if Double.IsInfinity delay then "GESPERRT"
+                elif delay <= 0.0 then "LÄDT"
+                else
+                    let tenths = int (ceil (delay * 10.0))
+                    if tenths < rechargeLabels.Length then rechargeLabels.[tenths] else rechargeLabel tenths
+            ctx.fillText (label, barX, baseY + 11.0, barW)
+        | _ -> ()
         bar ctx barX (baseY + 86.0) barW 6.0 values.Throttle (if values.Brake then Red else Cyan)
         bar ctx barX (baseY + 104.0) barW 6.0 values.Boost (if values.BoostLocked then Red else Amber)
         if turnThrottle > 0.0 then
@@ -1794,15 +2196,243 @@ module Hud =
         key 1 (if turnThrottle > 0.0 then "F Schub −" else "↓ Schub −") GameAction.ThrottleDown
         key 2 "X Bremse" GameAction.Brake
 
-        // Blinkende Warnung bei kritischer Huelle oder aktivem Overdrive
-        if critical && values.Alive && sin (hud.Time * 9.0) > 0.0 then
+        let warning text color =
+            fill ctx "rgba(10, 13, 23, 0.94)"
+            ctx.fillRect (left - 12.0, baseY - 44.0, 140.0, 22.0)
+            fill ctx color
+            ctx.fillRect (left - 12.0, baseY - 44.0, 3.0, 22.0)
             ctx.font <- FontLabel
-            fill ctx Red
-            ctx.fillText ("HUELLE KRITISCH", left, baseY - 38.0)
+            ctx.fillText (text, left, baseY - 38.0)
+        // Bei kritischer Hülle bleibt der Hinweis auch zwischen den Pulsen lesbar.
+        if critical && values.Alive then
+            warning "HÜLLE KRITISCH" (if sin (hud.Time * 6.0) > 0.0 then "#ffae91" else Red)
+        elif hud.Heat >= 80.0 && values.Alive then
+            warning "ÜBERHITZUNG · KÜHLEN" (if sin (hud.Time * 8.0) > 0.0 then "#ffb870" else Red)
+        elif hud.Impacts.ShieldDown > 0.0 && values.Shield <= 0.0 && values.Alive then
+            warning "SCHILD AUS" Amber
         elif values.Overdrive && values.Alive then
             ctx.font <- FontLabel
             fill ctx Amber
             ctx.fillText ("WAFFEN-OVERDRIVE AKTIV", left, baseY - 38.0)
+
+        // Das Hafenband bleibt auch ohne Ton lesbar. Die zwölf Segmente
+        // rücken synchron zur roten Bojenkette vor.
+        if values.Alive && hud.EchoActive then
+            let t = hud.EchoTime
+            let slot = EchoCycle.slot t
+            let free = EchoCycle.openBand t
+            let color = if hud.EchoWarning then Red elif free then Cyan else Amber
+            let y = baseY - (if critical || values.Overdrive || (hud.Impacts.ShieldDown > 0. && values.Shield <= 0.) then 82. else 58.)
+            let width = min 354. (hud.Width * 0.42)
+            fill ctx "rgba(2, 15, 21, 0.84)"
+            ctx.fillRect (left-9.,y-4.,width+18.,if hud.EchoNote = "" then 21. else 41.)
+            ctx.font <- FontLabel
+            fill ctx color
+            let label =
+                if EchoCycle.dropout t then "SENDEAUSFALL"
+                elif slot=12 then "FUNKPAUSE"
+                elif free then "BAND FREI"
+                elif EchoCycle.pulse t then "SPITZE"
+                else "SENDUNG"
+            let seconds =
+                if EchoCycle.quiet t then EchoCycle.period - EchoCycle.phase t
+                elif free then 3. - t%6.
+                elif EchoCycle.pulse t then 6. - t%6.
+                else 4.5 - t%6.
+            ctx.fillText (sprintf "%s  %.1f s" label seconds,left,y,width*0.52)
+            let step = width*0.036
+            for i in 0..11 do
+                let active = i = slot && not (EchoCycle.dropout t)
+                fill ctx (if active then color else "rgba(113,200,198,0.34)")
+                ctx.fillRect (left+width*0.565+float i*step,y+(if active then 0. else 4.),max 1. (step-2.),if active then 11. else 5.)
+            if hud.EchoNote <> "" then
+                fill ctx (if hud.EchoWarning then Red else "#e1fbff")
+                ctx.font <- FontSmall
+                ctx.fillText (hud.EchoNote,left,y+19.,width)
+
+        // Kompakter Docksburg-Streifen (Werfttakt mit 4 Segmenten, Restzeit, Scan-Stress, Eis/Pass & Zonennotiz).
+        match hud.Theta with
+        | Some fx when values.Alive ->
+            let t = hud.ThetaTime
+            let color =
+                if fx.Warning || ThetaCycle.warning t then Red
+                elif ThetaCycle.listening t then Cyan else Amber
+            let label =
+                if ThetaCycle.freeRun t then "FREILAUF"
+                elif ThetaCycle.listening t then "HORCHFENSTER"
+                elif ThetaCycle.surge t then "RÜCKLAUF"
+                elif ThetaCycle.warning t then "VORWARNUNG"
+                else "AUFNAHME"
+            let y = baseY - (if critical || values.Overdrive || (hud.Impacts.ShieldDown > 0. && values.Shield <= 0.) then 82. else 58.)
+            let width = min 382. (hud.Width * 0.45)
+            fill ctx "rgba(8, 10, 28, 0.86)"
+            ctx.fillRect (left-9.,y-4.,width+18.,if fx.Note="" then 21. else 41.)
+            ctx.font <- FontLabel
+            fill ctx color
+            ctx.fillText (sprintf "THETA  ·  %s  %.1f s" label (ThetaCycle.remaining t),left,y,width*0.65)
+            let step = width*0.0195
+            for i in 0..15 do
+                let active = int (ThetaCycle.phase t/2.) = i
+                let tint = if i<6 then Amber elif i<10 then Red else Cyan
+                fill ctx (if active then "#ffffff" elif ThetaCycle.freeRun t then Cyan else tint)
+                ctx.fillRect (left + width*0.69 + float i*step,y+(if active then 0. else 4.),max 1. (step-2.),if active then 12. else 5.)
+            if fx.Note <> "" then
+                fill ctx (if fx.Warning then Red else "#e1fbff")
+                ctx.font <- FontSmall
+                ctx.fillText (fx.Note,left,y+19.,width)
+        | _ -> ()
+
+        if values.Alive && hud.KeplerActive then
+            let ky = baseY - (if critical || values.Overdrive || (hud.Impacts.ShieldDown > 0.0 && values.Shield <= 0.0) then 88.0 else 64.0)
+            let kc = if hud.KeplerWarning || hud.KeplerScan >= 80.0 then Red elif hud.KeplerScan > 45.0 then Amber else Cyan
+            let width = min 396.0 (hud.Width * 0.46)
+            let kt = hud.KeplerTime
+            let kphase = KeplerCycle.phase kt
+            let pt = KeplerCycle.phaseTime kt
+            let kleft =
+                match kphase with
+                | KeplerPhase.Kranschicht -> 85.0 - pt
+                | KeplerPhase.PruefIntervall -> 145.0 - pt
+                | KeplerPhase.Schweissfenster -> 205.0 - pt
+                | _ -> 240.0 - pt
+            let pc =
+                if KeplerCycle.isBlackout kt then Cyan
+                elif kphase = KeplerPhase.PruefIntervall then Red
+                elif kphase = KeplerPhase.Schweissfenster then Amber
+                else Cyan
+            fill ctx "rgba(4, 14, 24, 0.86)"
+            ctx.fillRect (left - 9.0, ky - 6.0, width + 18.0, if hud.KeplerNote = "" then 38.0 else 56.0)
+            ctx.font <- FontLabel
+            fill ctx pc
+            let phaseText =
+                if KeplerCycle.isBlackout kt then "STROMAUSFALL"
+                else KeplerCycle.phaseLabel kphase
+            ctx.fillText (sprintf "%s  %.0f s" phaseText (max 0.0 kleft), left, ky - 2.0, width * 0.62)
+            // 4 Takt-Segmente rechts oben
+            let segW = max 10.0 (width * 0.075)
+            let activeIdx = int kphase
+            for i in 0..3 do
+                fill ctx (if i = activeIdx then pc else "rgba(130, 195, 225, 0.25)")
+                ctx.fillRect (left + width * 0.65 + float i * (segW + 3.0), ky + (if i = activeIdx then 0.0 else 3.0), segW, if i = activeIdx then 9.0 else 4.0)
+            // Zweite Zeile: Scan-Balken + EIS / PASS Badges
+            fill ctx kc
+            let badges = (if hud.KeplerIced then " · EIS" else "") + (if hud.KeplerPass then " · PASS" else "")
+            ctx.fillText (sprintf "SCAN %.0f %%%s" hud.KeplerScan badges, left, ky + 14.0, 146.0)
+            let bw = max 48.0 (width - 158.0)
+            bar ctx (left + 150.0) (ky + 17.0) bw 7.0 (min 1.0 (hud.KeplerScan / 100.0)) kc
+            if hud.KeplerNote <> "" then
+                fill ctx (if hud.KeplerWarning then Red else "#e1f4ff")
+                ctx.font <- FontSmall
+                ctx.fillText (hud.KeplerNote, left, ky + 34.0, width)
+
+        if values.Alive && hud.NordermuendActive then
+            let extraNote = if hud.NordermuendNote <> "" then 18.0 else 0.0
+            let extraContract = if hud.NordermuendContractTitle <> "" then 16.0 else 0.0
+            let panelH = 40.0 + extraNote + extraContract
+            let ny = baseY - (if critical || values.Overdrive || (hud.Impacts.ShieldDown > 0.0 && values.Shield <= 0.0) then 88.0 else 64.0) - (panelH - 38.0)
+            let width = min 416.0 (hud.Width * 0.48)
+            let nt = hud.NordermuendTime
+            let ph = NordermuendCycle.phase nt
+            let outl = NordermuendCycle.outlier nt
+            let outlName = NordermuendCycle.outlierName outl
+            let phLeft = NordermuendCycle.remaining nt
+            let gold = "rgba(232, 198, 126, 0.96)"
+            let pc =
+                match outl with
+                | NordermuendOutlier.Sturmflut -> Red
+                | NordermuendOutlier.DunklesLot -> "rgba(195, 130, 255, 0.96)"
+                | NordermuendOutlier.Nippzeit -> Cyan
+                | _ ->
+                    match ph with
+                    | TidePhase.Ebbe -> Cyan
+                    | TidePhase.Stauwasser -> gold
+                    | TidePhase.Flut -> Amber
+                    | _ -> Red
+            let sc =
+                match hud.NordermuendStatusColor with
+                | 1 -> Green
+                | 2 -> Red
+                | _ -> gold
+            fill ctx "rgba(6, 14, 22, 0.88)"
+            ctx.fillRect (left - 9.0, ny - 6.0, width + 18.0, panelH)
+            stroke ctx (if hud.NordermuendWarning then Red else "rgba(212, 180, 114, 0.42)")
+            ctx.lineWidth <- 1.0
+            ctx.strokeRect (left - 9.0, ny - 6.0, width + 18.0, panelH)
+            ctx.font <- FontLabel
+            fill ctx pc
+            let head =
+                if outlName <> "" then sprintf "%s  %.0f s  ·  %s" (NordermuendCycle.phaseName ph) (max 0.0 phLeft) outlName
+                else sprintf "%s  %.0f s" (NordermuendCycle.phaseName ph) (max 0.0 phLeft)
+            ctx.fillText (head, left, ny - 1.0, width * 0.66)
+            let segW = max 10.0 (width * 0.068)
+            let activeIdx = int ph
+            for i in 0 .. 3 do
+                fill ctx (if i = activeIdx then pc else "rgba(170, 190, 210, 0.24)")
+                ctx.fillRect (left + width * 0.68 + float i * (segW + 3.0), ny + (if i = activeIdx then 1.0 else 4.0), segW, if i = activeIdx then 9.0 else 4.0)
+            fill ctx sc
+            ctx.fillText (hud.NordermuendStatus, left, ny + 16.0, width * 0.72)
+            // Handlot-Strömungsvektor (Kompasspfeil nach Freischaltung am Lotshaus)
+            if hud.NordermuendHandlot then
+                let dx, dz = hud.NordermuendDrift.X, hud.NordermuendDrift.Z
+                let mag = sqrt (dx * dx + dz * dz)
+                let ax = left + width - 58.0
+                let ay = ny + 21.0
+                fill ctx Cyan
+                ctx.font <- FontSmall
+                ctx.fillText (sprintf "LOT %.0f" mag, ax + 14.0, ay - 5.0, 52.0)
+                stroke ctx Cyan
+                ctx.lineWidth <- 1.5
+                ctx.beginPath ()
+                ctx.arc (ax, ay, 8.0, 0.0, 2.0 * Math.PI)
+                ctx.stroke ()
+                if mag > 0.2 then
+                    let nx, nyDir = dx / mag, dz / mag
+                    ctx.beginPath ()
+                    ctx.moveTo (ax - nx * 4.0, ay - nyDir * 4.0)
+                    ctx.lineTo (ax + nx * 7.0, ay + nyDir * 7.0)
+                    ctx.stroke ()
+            let mutable rowY = ny + 33.0
+            if hud.NordermuendNote <> "" then
+                fill ctx (if hud.NordermuendWarning then Red else "#e8f2f7")
+                ctx.font <- FontSmall
+                ctx.fillText (hud.NordermuendNote, left, rowY, width)
+                rowY <- rowY + 18.0
+            if hud.NordermuendContractTitle <> "" then
+                fill ctx gold
+                ctx.font <- FontSmall
+                ctx.fillText (sprintf "%s · %.0f s" hud.NordermuendContractTitle (max 0.0 hud.NordermuendContractLeft), left, rowY, width)
+
+        // Kompakter Wärmestreifen (nur in Ofenhausen sichtbar, sobald Hitze oder Zonennotiz aktiv ist).
+        if values.Alive && (hud.Heat > 1.0 || hud.HeatNote <> "") then
+            let hy = baseY - (if critical || hud.Heat >= 80.0 || (hud.Impacts.ShieldDown > 0.0 && values.Shield <= 0.0) || values.Overdrive then 62.0 else 38.0)
+            let hc =
+                if hud.Heat >= 80.0 then Red
+                elif hud.Heat > 50.0 then Amber
+                elif hud.HeatNote = "KÜHLSEGEL" || hud.HeatNote = "KÜHLFAHNE" || hud.HeatNote = "TIEGELSCHATTEN" || hud.HeatNote = "SCHATTENARM" || hud.HeatNote = "OBERDECK" then Cyan
+                else Amber
+            fill ctx "rgba(3, 12, 23, 0.78)"
+            ctx.fillRect (left - 12.0, hy - 3.0, barW + 118.0, 18.0)
+            ctx.font <- FontLabel
+            fill ctx hc
+            let tag = if hud.HeatNote <> "" then "HITZE · " + hud.HeatNote else "HITZE"
+            ctx.fillText (tag, left - 6.0, hy, 114.0)
+            let hw = max 28.0 (barW - 50.0)
+            bar ctx (left + 112.0) (hy + 2.0) hw 7.0 (min 1.0 (hud.Heat / 100.0)) hc
+            ctx.font <- FontSmall
+            ctx.fillText (number hud hud.Heat + " %", left + barW + 76.0, hy - 1.0)
+
+    let drawGauges hud input scanRange turnThrottle values =
+        drawGaugesCore hud input scanRange turnThrottle values ValueNone
+
+    let drawPlayerGauges (hud: Hud) input scanRange (player: Ship) =
+        let hasShield = player.MaxShield > 0.0
+        drawGaugesCore hud input scanRange hud.TurnThrottle
+            { Shield = (if hasShield then player.Shield / player.MaxShield else 0.0)
+              Hull = player.Hull / player.MaxHull
+              Speed = Vec3.length player.Velocity; Throttle = player.Controls.Throttle; Brake = player.Controls.Brake
+              Boost = hud.BoostReserve; BoostLocked = hud.BoostLocked; MatchSpeed = hud.MatchSpeed
+              Alive = player.Alive; Overdrive = player.Overdrive > 0.0 }
+            (if hasShield then ValueSome player.ShieldDelay else ValueNone)
 
     let drawObjective (hud: Hud) (title: string) (objective: string) (status: string) progress warning =
         let ctx, w = hud.Ctx, hud.Width
@@ -1866,6 +2496,21 @@ module Hud =
             let d = hud.DamageDirs
             ctx.save ()
             ctx.lineCap <- "round"
+            if hud.Impacts.PassLeft > 0.0 then
+                // Zwei kurze Striche auf der Seite des Vorbeiflugs. Kein
+                // Schadenspfeil und keine Veränderung der Zielrichtung.
+                let local = Quat.rotateVec3 toView hud.Impacts.PassOffset
+                let struct (angle, _) = CombatFeedback.indicator local.X local.Y local.Z
+                let k = hud.Impacts.PassLeft / CombatFeedback.PassTime
+                let r = radius + 16.0 + (1.0 - k) * 25.0
+                stroke ctx "#ffdb87"
+                for i in 0 .. 1 do
+                    ctx.globalAlpha <- k * (if i = 0 then 1.0 else 0.55)
+                    ctx.lineWidth <- if i = 0 then 3.0 else 1.5
+                    let arc = if i = 0 then 0.115 else 0.07
+                    ctx.beginPath ()
+                    ctx.arc (centerX, centerY, r + float i * 7.0, angle - arc, angle + arc)
+                    ctx.stroke ()
             for slot in 0 .. DamageSlots - 1 do
                 let o = slot * 4
                 let life = d.[o + 3]
@@ -1896,11 +2541,16 @@ module Hud =
         // In der Verfolgerkamera entsteht bei nahen Zielen Parallaxe. Das Visier
         // zeigt die Schussachse auf Zieltiefe, ohne die Geschosse zu lenken.
         let muzzle = playerPosition + Quat.rotateVec3 playerRotation ((player.GunLeft + player.GunRight) * 0.5)
+        let focus = SubsystemTarget.resolve world hud.Target
         let depth =
-            if hud.Target >= 0 && hud.Target < enemies.Length && enemies.[hud.Target].Alive then
+            if hud.Target >= 0 && hud.Target < enemies.Length && enemies.[hud.Target].Alive && visibleContact hud hud.Target then
                 Vec3.dot (enemies.[hud.Target].Position - muzzle) forward
             else 0.0
-        let struct (aimX, aimY, aimVisible) = projectSight hud viewProj muzzle forward depth
+        let struct (aimX, aimY, aimVisible) =
+            match focus with
+            | Some (_, SubsystemTarget.Exposed aim) when aim.Depth > 10.0 ->
+                projectSight hud viewProj playerPosition forward aim.Depth
+            | _ -> projectSight hud viewProj muzzle forward depth
 
         let sightBounds =
             let r = if cameraMode = Cockpit then 68.0 else 38.0
@@ -1914,7 +2564,7 @@ module Hud =
         let mutable target = -1
 
         if hud.ManualLock && hud.Target >= 0 && hud.Target < enemies.Length && enemies.[hud.Target].Alive then
-            target <- hud.Target
+            if visibleContact hud hud.Target then target <- hud.Target
         else
             hud.ManualLock <- false
             let mutable bestScore = Double.MaxValue
@@ -1922,7 +2572,7 @@ module Hud =
             for i in 0 .. enemies.Length - 1 do
                 let enemy = enemies.[i]
 
-                if enemy.Alive then
+                if enemy.Alive && visibleContact hud i then
                     let ex = enemy.PrevPosition.X + (enemy.Position.X - enemy.PrevPosition.X) * alpha
                     let ey = enemy.PrevPosition.Y + (enemy.Position.Y - enemy.PrevPosition.Y) * alpha
                     let ez = enemy.PrevPosition.Z + (enemy.Position.Z - enemy.PrevPosition.Z) * alpha
@@ -1956,13 +2606,13 @@ module Hud =
         if school = FlightSchool.Off && PilotSkills.contains world.Pilot.Relics sectorIndex then
             let p = if hud.Trading then OuterRoutes.sites.[sectorIndex].Archive else RelicArchive.position sector.Outpost.Position sectorIndex
             let distance = Vec3.distance p playerPosition
-            if distance <= RelicArchive.range world.Pilot then
+            if distance <= RelicArchive.range world.Pilot + hud.ScanBonus then
                 project hud viewProj p.X p.Y p.Z
                 if onScreen hud then
                     queueMarker hud HudContacts.Circle hud.ScreenX hud.ScreenY 7.0 "#deabf3" 65 hud.InCombat
                         ("Archiv · " + fst RelicArchive.entries.[sectorIndex]) (string (int distance) + " m")
         if school = FlightSchool.Off && scanElapsed >= 0.0 && scanElapsed <= 5.5 then
-            let scanRange = RelicArchive.range world.Pilot + (if hud.ScannerAddon then 250.0 else 0.0)
+            let scanRange = RelicArchive.range world.Pilot + hud.ScanBonus + (if hud.ScannerAddon then 250.0 else 0.0)
             let maxPings = if hud.ScannerAddon then 12 else 6
             let scanRangeSq = scanRange * scanRange
             let asteroids = world.Asteroids
@@ -2017,7 +2667,7 @@ module Hud =
         // Lage vor den Markern: Zahl der Gegner und die kleinsten Entfernungen.
         for i in 0 .. enemies.Length - 1 do
             let enemy = enemies.[i]
-            if enemy.Alive then
+            if enemy.Alive && visibleContact hud i then
                 let dx = enemy.PrevPosition.X + (enemy.Position.X - enemy.PrevPosition.X) * alpha - playerPosition.X
                 let dy = enemy.PrevPosition.Y + (enemy.Position.Y - enemy.PrevPosition.Y) * alpha - playerPosition.Y
                 let dz = enemy.PrevPosition.Z + (enemy.Position.Z - enemy.PrevPosition.Z) * alpha - playerPosition.Z
@@ -2029,7 +2679,7 @@ module Hud =
         let drawEnemy i =
             let enemy = enemies.[i]
 
-            if enemy.Alive then
+            if enemy.Alive && visibleContact hud i then
                 let ex = enemy.PrevPosition.X + (enemy.Position.X - enemy.PrevPosition.X) * alpha
                 let ey = enemy.PrevPosition.Y + (enemy.Position.Y - enemy.PrevPosition.Y) * alpha
                 let ez = enemy.PrevPosition.Z + (enemy.Position.Z - enemy.PrevPosition.Z) * alpha
@@ -2087,24 +2737,25 @@ module Hud =
             let vy = enemy.Velocity.Y - player.Velocity.Y
             let vz = enemy.Velocity.Z - player.Velocity.Z
 
-            if px * px + py * py + pz * pz < LeadRange * LeadRange then
-                let time = Ballistics.interceptTime px py pz vx vy vz Combat.LaserSpeed
+            match focus with
+            | Some (_, SubsystemTarget.Exposed aim) ->
+                drawSubsystem hud viewProj (Vec3(ex,ey,ez) - enemy.Position) aim
+            | Some _ -> ()
+            | None when px * px + py * py + pz * pz < LeadRange * LeadRange ->
+                let time = CombatCore.leadTime CombatCore.standardLaser player.BoltSpeedScale px py pz vx vy vz
 
                 if time > 0.0 then
                     project hud viewProj (ex + vx * time) (ey + vy * time) (ez + vz * time)
 
                     if onScreen hud then
                         drawLead hud aimX aimY targetVisible targetX targetY
+            | None -> ()
 
         drawReticle hud input cameraMode opticsActive aimX aimY (aimVisible && player.Alive)
             (player.Overdrive > 0.0) hud.HitMarker hud.HitShield hud.KillMarker
 
-        let scanRange = if school = FlightSchool.Off && hud.DuelStatus = "" then RelicArchive.range world.Pilot else 0.0
-        drawGauges hud input scanRange hud.TurnThrottle
-            { Shield = player.Shield / player.MaxShield; Hull = player.Hull / player.MaxHull
-              Speed = Vec3.length player.Velocity; Throttle = player.Controls.Throttle; Brake = player.Controls.Brake
-              Boost = hud.BoostReserve; BoostLocked = hud.BoostLocked; MatchSpeed = hud.MatchSpeed
-              Alive = player.Alive; Overdrive = player.Overdrive > 0.0 }
+        let scanRange = if school = FlightSchool.Off && hud.DuelStatus = "" then RelicArchive.range world.Pilot + hud.ScanBonus else 0.0
+        drawPlayerGauges hud input scanRange player
 
         // ---- Unten Mitte: 3D-Sensorschirm (Gravidar) ----
         if w >= 760.0 && player.Alive then
@@ -2135,7 +2786,7 @@ module Hud =
             let missileY = if comboActive then scoreBottom - 204.0 else scoreBottom - 166.0
             let lockReady =
                 target >= 0 && enemies.[target].Alive && hud.MissileAmmo + hud.MissileReserve > 0 &&
-                Vec3.distance playerPosition enemies.[target].Position <= Missiles.Range
+                Vec3.distance playerPosition enemies.[target].Position <= hud.MissileRange
             fill ctx "rgba(3, 12, 23, 0.74)"
             ctx.fillRect (right - 190.0, missileY, 202.0, 32.0)
             hud.Reserved.Add(HudLayout.rect (right-190.0) missileY 202.0 32.0)
@@ -2144,7 +2795,12 @@ module Hud =
             ctx.textAlign <- "left"
             ctx.font <- FontLabel
             fill ctx (if lockReady then Amber else TextColor)
-            let missileStatus = if lockReady then "RAKETE [J] · BEREIT" else "RAKETEN [J]"
+            // Wie im Jägertraining startet J erst nach voller Aufschaltung im Suchkegel.
+            let missileStatus =
+                if not lockReady then "RAKETEN [J]"
+                elif hud.MissileLock >= 1.0 then "RAKETE [J] · AUFGESCHALTET"
+                elif hud.MissileLock > 0.0 then sprintf "RAKETE [J] · ERFASST %d %%" (int (hud.MissileLock * 100.0))
+                else "RAKETE · ZIEL INS VISIER"
             let reserve = if hud.MissileReserve > 0 then "  +" + string hud.MissileReserve + " RES." else ""
             ctx.fillText (missileStatus + reserve, right - 178.0, missileY + 6.0, 184.0)
             let cap = max 1 hud.MissileCapacity
@@ -2308,7 +2964,10 @@ module Hud =
         let soundLabel = if hud.Muted then "TON AUS" else "TON AN"
         let targetKey = if hud.DuelStatus = "" then "   [T] ZIEL" else "   [O] OPTIK"
         let helpKey = if hud.DuelStatus <> "" then "[P] PAUSE" else "[F1] HILFE"
-        ctx.fillText (helpKey + "   [C] " + camLabel + targetKey + "   [M] " + soundLabel, right, 12.0)
+        let systemKey =
+            if w >= 680.0 && target >= 0 && world.Player.Alive && world.Player.Systems.Enabled &&
+               enemies.[target].Systems.Enabled && world.DamageEnabled then "   [Z] SYSTEM" else ""
+        ctx.fillText (helpKey + "   [C] " + camLabel + targetKey + systemKey + "   [M] " + soundLabel, right, 12.0)
 
         hud.Reserved.Add(HudLayout.rect 0.0 0.0 w 32.0)
         if scanElapsed >= 0.0 then
@@ -2318,10 +2977,16 @@ module Hud =
             let delta = Vec3.lerp enemy.PrevPosition enemy.Position alpha - playerPosition
             let distance = Vec3.length delta
             let closing = Vec3.dot (player.Velocity-enemy.Velocity) delta / max 0.001 distance
-            let box = HudLayout.targetBox w h (not compactTarget && not sortie) sightBounds hud.Reserved
+            if not sortie && h >= 520.0 && w >= 493.0 && (world.Wingman |> Option.exists (fun mate -> mate.Alive)) then
+                hud.Reserved.Add(HudLayout.rect (w-236.0) 164.0 220.0 100.0)
+            if player.Systems.Enabled && w < 1160.0 then
+                hud.Reserved.Add(HudLayout.rect 16.0 (if sortie then 181.0 else 126.0) 302.0 52.0)
+            let box = HudLayout.targetBoxForHeight w h (not compactTarget && not sortie) sightBounds hud.Reserved
+                            (if focus.IsSome then 128.0 else 104.0)
             hud.Reserved.Add box
             let suffix = if world.Wingman.IsSome then " " + string (target+1) else ""
             HudContacts.targetPanelWithId ctx box enemy brains.[target] distance closing (FlightSchool.onRange school) suffix (followsPilot target)
+            focus |> Option.iter (HudContacts.subsystemRow ctx box enemy player.PiercingShots)
 
     /// Abgedunkelter Hintergrund fuer die Vollbild-Texte (Menue, Pause, Game Over).
     let private dim (hud: Hud) (opacity: float) =
@@ -2368,8 +3033,13 @@ module Hud =
            "L", "Tempo ans erfasste Ziel angleichen"
            "Leertaste · LMB", "Feuern"
            "T / Tab · RMB", "Ziel wechseln"
-           "N", "Nächstes Ziel (erneut: nächstfernes)"
-           "V · J", "Störimpuls · Torpedo (Bomber)"
+           "N · Z / Y", "Nächstes Ziel · Zielsystem wechseln"
+           "V · J", "Störimpuls · Rakete / Torpedo"
+           "K + Pfeile", "K halten für Drift · Pfeile versetzen"
+           "1", "Täuschkörper bei Raketenalarm"
+           "3 / 4 / 5 / 6", "Antrieb / Waffen / Schild / Normal"
+           "G + Pfeile", "Schild verlagern · G gleicht aus"
+           "7 / 8 / 9 / 0", "Falke 2 · Deckung / Angriff / Abfangen / Ruf"
            "B · G", "Andocken · Archivscan / Wrack bergen"
            "C · H", "Kamera wechseln · Heckblick (halten)"
            "Bild ↑ / ↓", "Verfolgerkamera näher / weiter"
@@ -2378,14 +3048,14 @@ module Hud =
            "I · M", "Pitch invertieren · Ton"
            "P · F8", "Pause · Spielstände"
            "F3 · F4", "Bildrate · Schatten an/aus"
-           "F7", "Universumskarte im Handelsflug" |]
+           "F7", "Galaxiekarte und Bordcomputer" |]
 
     /// Tastenübersicht über dem Flugbild (F1). Der Flug läuft darunter weiter.
     let drawHelp (hud: Hud) =
         let ctx = hud.Ctx
         let columns = if hud.Width >= 860.0 then 2 else 1
         let perColumn = (helpRows.Length + columns - 1) / columns
-        let rowHeight = 23.0
+        let rowHeight = min 23.0 (max 13.0 ((hud.Height - 94.0) / float perColumn))
         let width = Math.Min(hud.Width - 32.0, (if columns = 2 then 820.0 else 430.0))
         let height = 62.0 + float perColumn * rowHeight
         let x0 = (hud.Width - width) * 0.5

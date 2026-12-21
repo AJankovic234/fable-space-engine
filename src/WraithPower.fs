@@ -5,19 +5,10 @@ open System
 open Fable.Core
 open SpaceEngine
 
-type Priority =
-    | Balanced = 0
-    | Drive = 1
-    | Weapons = 2
-    | Shields = 3
+type Priority = CombatCore.Priority
 
-/// Zwölf Einheiten. Bei Vorrang wandert je eine aus den beiden anderen Systemen.
-let units priority system =
-    if priority = Priority.Balanced then 4
-    elif priority = system then 6
-    else 3
-
-let rate priority system = float (units priority system) / 4.0
+let units priority system = CombatCore.units priority system
+let rate priority system = CombatCore.rate priority system
 
 let private blue = "#72baff"
 let private cyan = "#78e6ff"

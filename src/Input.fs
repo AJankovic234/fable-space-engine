@@ -44,10 +44,15 @@ type GameAction =
     | Pause = 14
     | CycleTarget = 15
     | ToggleMute = 16
-    | UpgradeWeapon = 17
-    | UpgradeShield = 18
-    | UpgradeHull = 19
-    | BuyTurret = 20
+    // Die Zifferntasten 1 bis 4 wählen im Hangar zusätzlich die Ausrüstungsplätze.
+    /// Taste 2: 33 % Schub für die engste Kurve (Jägertraining, Prolog).
+    | TurnThrottle = 17
+    /// Taste 3: Energie auf den Antrieb.
+    | PowerDrive = 18
+    /// Taste 4: Energie auf die Waffen.
+    | PowerWeapons = 19
+    /// Taste 1: Täuschkörper in Kampagne und Jägertraining, Waffenwechsel im Prolog.
+    | Decoy = 20
     | OpenShop = 21
     | StartCombat = 22
     | OpenSaves = 23
@@ -72,6 +77,11 @@ type GameAction =
     | OpenStarMap = 42
     | PowerShields = 43
     | PowerBalanced = 44
+    | WingCover = 45
+    | WingAttack = 46
+    | WingIntercept = 47
+    | WingRecall = 48
+    | CycleSubsystem = 49
 
 type InputState =
     { /// Anzahl gehaltener physischer Tasten pro Aktion.
@@ -113,7 +123,7 @@ type InputState =
 module Input =
 
     [<Literal>]
-    let private ActionCount = 45
+    let private ActionCount = 50
 
     /// Radiant Blickdrehung pro Pixel Mausweg beim freien Umsehen.
     [<Literal>]
@@ -196,15 +206,19 @@ module Input =
         | "Tab" -> int GameAction.CycleTarget
         | "KeyM" -> int GameAction.ToggleMute
         | "Digit1"
-        | "Numpad1" -> int GameAction.BuyTurret
+        | "Numpad1" -> int GameAction.Decoy
         | "Digit2"
-        | "Numpad2" -> int GameAction.UpgradeWeapon
+        | "Numpad2" -> int GameAction.TurnThrottle
         | "Digit3"
-        | "Numpad3" -> int GameAction.UpgradeShield
+        | "Numpad3" -> int GameAction.PowerDrive
         | "Digit4"
-        | "Numpad4" -> int GameAction.UpgradeHull
+        | "Numpad4" -> int GameAction.PowerWeapons
         | "Digit5" | "Numpad5" -> int GameAction.PowerShields
         | "Digit6" | "Numpad6" -> int GameAction.PowerBalanced
+        | "Digit7" | "Numpad7" -> int GameAction.WingCover
+        | "Digit8" | "Numpad8" -> int GameAction.WingAttack
+        | "Digit9" | "Numpad9" -> int GameAction.WingIntercept
+        | "Digit0" | "Numpad0" -> int GameAction.WingRecall
         | "KeyB" -> int GameAction.OpenShop
         | "F2" -> int GameAction.StartCombat
         | "F8" -> int GameAction.OpenSaves
@@ -227,6 +241,8 @@ module Input =
         | "Comma" -> int GameAction.MouseSlower
         | "Period" -> int GameAction.MouseFaster
         | "KeyN" -> int GameAction.TargetNearest
+        // Beide physischen Tasten funktionieren auf QWERTZ und QWERTY.
+        | "KeyY" | "KeyZ" -> int GameAction.CycleSubsystem
         | _ -> -1
 
     let reset (state: InputState) =
@@ -414,7 +430,7 @@ module Input =
     let inline isDown (state: InputState) (action: GameAction) : bool = state.Down.[int action] <> 0uy
 
     /// Wurde die Aktion in diesem Frame neu ausgeloest (Flanke)?
-    let inline wasPressed (state: InputState) (action: GameAction) : bool = state.Pressed.[int action] <> 0uy
+    let inline wasPressed (state: InputState) (action: GameAction) : bool = state.Pressed.[int action] = 1uy
 
     /// Am Ende jedes Frames aufrufen: setzt die Flanken (Tasten und Klick) zurueck.
     let endFrame (state: InputState) =

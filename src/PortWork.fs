@@ -51,7 +51,10 @@ module PortWork =
                [| brace (v -44 -14 0) (v 48 2 0); brace (v -43 13 0) (v 43 28 0); brace (v -8 -7 0) (v 9 22 0) |]
            site "Horchposten »Gibt's nicht«" "Echoaufnahme" 235 (v -220 135 -75) teal ice
                [| part Antenna -12 7 0 28 28 7; part Cabin 25 -15 0 14 7 9; part Radiator 45 -9 0 3 15 4 |]
-               [| brace (v -12 8 -7) (v 19 -16 0); brace (v 19 -16 0) (v 48 -16 0) |] |]
+               [| brace (v -12 8 -7) (v 19 -16 0); brace (v 19 -16 0) (v 48 -16 0) |]
+           site "Zollamt »Pegelhaus«" "Frachtmanifest" 310 (v 265 -110 180) white gold
+               [| part Cabin -26 4 0 18 10 11; part Tank 18 0 0 12 12 20; part Radiator 48 0 0 4 20 6 |]
+               [| brace (v -32 -12 0) (v 48 -12 0); brace (v -18 16 0) (v 24 14 0) |] |]
 
     let center index = Universe.sectors.[index].Outpost.Position + sites.[index].Offset
     let terminal index = center index + v 0 0 52

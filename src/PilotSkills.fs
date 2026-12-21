@@ -68,7 +68,8 @@ module RelicArchive =
            "Sleeve-Satellit", "Reaktorleck 2564: Totenschein auf den Namen Kaelen Vance, direkt gefolgt vom ersten Wiederherstellungsantrag. Im aktuellen Schiffsregister der Grace Period läuft Sleeve Nummer 7."
            "Pumpenbuch Raureif", "Erster Winter: Die Mechaniker haben Kühlleistung aufs Schlafdeck umgeleitet. Als die Zellen aus Helios ausblieben, verschwand die ganze Schicht aus dem Dienstplan."
            "Schleppschein 44", "Bergungsauftrag für die Erzpresse. Im Log fragt der Schlepper sechsmal nach den Rettungskapseln; die Leitstelle schickt jedes Mal nur die alte Inventarliste zurück."
-           "Kursprotokoll 17", "Die Crew von Graue Wacht schickt ihre vermessene Nebelspur kostenlos an beide Docks. Am nächsten Morgen verlangt ein anderer Sender Gebühren für genau diese Koordinaten." |]
+           "Kursprotokoll 17", "Die Crew von Graue Wacht schickt ihre vermessene Nebelspur kostenlos an beide Docks. Am nächsten Morgen verlangt ein anderer Sender Gebühren für genau diese Koordinaten."
+           "Grundbuch Nordermünd", "Älteste Konzessionsliste des Stammsystems. Jede Ader, jede Schleuse und jeder Liegeplatz ist lückenlos auf AETHER eingetragen." |]
     let position (port: Vec3) sector =
         let side = if sector % 2 = 0 then 1.0 else -1.0
         port + Vec3(side * (145.0 + 12.0 * float sector), 30.0 + 9.0 * float sector, 65.0)

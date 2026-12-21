@@ -125,9 +125,42 @@ module Sound =
         const listener = { px: 0, py: 0, pz: 0, rx: 1, ry: 0, rz: 0, fx: 0, fy: 0, fz: -1 };
         const flightCtx = { hull: 0, kit: 0, sector: 0, cockpit: false, outpostKind: 0, gateProx: 0, cruiserNear: false, mode: -1 };
 
+        // Die drei trockenen Varianten aus tools/synth-chen.py enthalten jeweils
+        // schon den Verschluss. Ein Schuss belegt nur eine Stimme, auch im Overdrive.
+        const CHEN = { keys: ["weapon_chen_0", "weapon_chen_1", "weapon_chen_2"], gain: 1.67, jitter: 0.038, width: 0.12 };
+        let chenIndex = 0;
+
+        // Eigener Klang je Bordwaffe (Kit-Nummer aus ShipCatalog). Die Bordkanone (0) bleibt bei laser_player.
+        const WEAPON_SHOTS = {
+            2:  { key: "weapon_focus",    gain: 1.00, jitter: 0.025, wet: 0.20, width: 0.14, heavy: 0.0,  heavyRate: 1.0 },
+            4:  { key: "weapon_repeater", gain: 1.36, jitter: 0.055, wet: 0.09, width: 0.11, heavy: 0.0,  heavyRate: 1.0 },
+            5:  { key: "weapon_plasma",   gain: 1.00, jitter: 0.035, wet: 0.17, width: 0.13, heavy: 0.24, heavyRate: 0.78, decay: 0.245 },
+            6:  { key: "weapon_scatter",  gain: 1.08, jitter: 0.050, wet: 0.16, width: 0.23, heavy: 0.0,  heavyRate: 1.0,  decay: 0.147 },
+            10: { key: "weapon_cryo",     gain: 1.29, jitter: 0.035, wet: 0.19, width: 0.16, heavy: 0.0,  heavyRate: 1.0,  decay: 0.132, cutoff: 6200, resonance: 3 },
+            11: { key: "weapon_rail",     gain: 1.08, jitter: 0.025, wet: 0.17, width: 0.08, heavy: 0.62, heavyRate: 0.78, decay: 0.175, cutoff: 8200 },
+            12: CHEN,
+        };
+
+        // Die umgebauten Lafetten behalten den feindlichen Grundton. Darunter liegen
+        // der schnelle Verschluss, das scheppernde Frachtdeck oder der schwere Rückstoß.
+        const MARAUDER_GUNS = {
+            6: { rate: 1.38, layer: "weapon_repeater", gain: 0.52, pitch: 1.17, cutoff: 7200, delay: 0.000 },
+            7: { rate: 0.94, layer: "weapon_scatter",  gain: 0.34, pitch: 0.84, cutoff: 3400, delay: 0.016 },
+            8: { rate: 0.76, layer: "laser_heavy_2",   gain: 0.76, pitch: 0.80, cutoff: 2100, delay: 0.004 },
+        };
+
         const FILES = {
             laser_player: "/assets/sfx/laser_player.mp3",
             laser_enemy:  "/assets/sfx/laser_enemy.mp3",
+            weapon_focus:    "/assets/sfx/weapon_focus.mp3",
+            weapon_repeater: "/assets/sfx/weapon_repeater.mp3",
+            weapon_plasma:   "/assets/sfx/weapon_plasma.mp3",
+            weapon_scatter:  "/assets/sfx/weapon_scatter.mp3",
+            weapon_cryo:     "/assets/sfx/weapon_cryo.mp3",
+            weapon_rail:     "/assets/sfx/weapon_rail.mp3",
+            weapon_chen_0:   "/assets/sfx/weapon_chen_0.wav",
+            weapon_chen_1:   "/assets/sfx/weapon_chen_1.wav",
+            weapon_chen_2:   "/assets/sfx/weapon_chen_2.wav",
             explosion:    "/assets/sfx/explosion.mp3",
             docking:      "/assets/sfx/docking_clank.mp3",
             engine:       "/assets/sfx/engine_hum.mp3",
@@ -625,6 +658,12 @@ module Sound =
                                    "afterburner", "radio_squelch", "laser_player", "laser_enemy", "ui_confirm"]) {
                     loadBuffer(key);
                 }
+                // Die Schüsse der Zusatzwaffen (je 3 bis 10 KB) und der schwere Laserschub darunter
+                // (je etwa 26 KB) sollen ab dem ersten Schuss sitzen.
+                for (const shot of Object.values(WEAPON_SHOTS)) {
+                    for (const key of shot.keys || [shot.key]) loadBuffer(key);
+                }
+                for (const key of ["laser_heavy_0", "laser_heavy_1", "laser_heavy_2"]) loadBuffer(key);
             }
             if (ctx.state === "suspended") {
                 ctx.resume().catch(() => {});
@@ -632,7 +671,7 @@ module Sound =
             return ctx;
         }
 
-        function playSample(key, volume, rate, cutoffHz, pan, wet, delaySec, highpassHz) {
+        function playSample(key, volume, rate, cutoffHz, pan, wet, delaySec, highpassHz, decay, resonance) {
             const c = ensure();
             const buf = buffers[key];
             if (!c || volume <= 0.01 || buf === null) return;
@@ -645,7 +684,7 @@ module Sound =
                     loadBuffer(key).then(() => {
                         if (pendingSamples.get(tag) !== generation) return;
                         pendingSamples.delete(tag);
-                        if (buffers[key]) playSample(key, volume, rate, cutoffHz, pan, wet, delaySec, highpassHz);
+                        if (buffers[key]) playSample(key, volume, rate, cutoffHz, pan, wet, delaySec, highpassHz, decay, resonance);
                     });
                 }
                 return;
@@ -666,12 +705,21 @@ module Sound =
                 const flt = c.createBiquadFilter();
                 flt.type = "lowpass";
                 flt.frequency.value = cutoffHz;
+                if (resonance) flt.Q.value = resonance;
                 tail.connect(flt);
                 tail = flt;
             }
 
             const gain = c.createGain();
             gain.gain.value = volume;
+            const startAt = c.currentTime + (delaySec || 0);
+            if (decay) {
+                // Den Anschlag durchlassen. Das Rauschen sinkt vor der nächsten
+                // Salve ab, die Hallfahne darf getrennt davon ausklingen.
+                gain.gain.setValueAtTime(volume, startAt + decay * 0.24);
+                gain.gain.exponentialRampToValueAtTime(volume * 0.16, startAt + decay);
+                gain.gain.exponentialRampToValueAtTime(volume * 0.006, startAt + decay * 1.75);
+            }
             tail.connect(gain);
 
             let outNode = gain;
@@ -689,7 +737,7 @@ module Sound =
                 outNode.connect(sendGain);
                 sendGain.connect(echoSend);
             }
-            src.start(c.currentTime + (delaySec || 0));
+            src.start(startAt);
         }
 
         function spatialize(x, y, z, maxDist, minAtten) {
@@ -930,16 +978,24 @@ module Sound =
             { space: 0.046, nebula: 0.080, cap: 0.0 }
         ];
 
+        function playChen(volume, rate, cutoff, pan) {
+            const key = CHEN.keys[chenIndex];
+            chenIndex = (chenIndex + 1) % CHEN.keys.length;
+            playSample(key, volume, rate, cutoff, pan, 0, 0);
+        }
+
         function playLaser(isPlayer, atten, pan, cutoffMul, overdrive, laserLevel, kit, enemyRole) {
             if (atten <= 0.03) return;
-            const key = isPlayer ? "laser_player" : "laser_enemy";
+            const shot = isPlayer ? WEAPON_SHOTS[kit] : undefined;
+            const improvised = !isPlayer && MARAUDER_GUNS[enemyRole];
             let rate = 1.0;
             let vol = (isPlayer ? 0.27 : 0.18) * Math.min(1.0, atten);
-            let cutoff = isPlayer ? 15000 : (1800 + Math.min(1.0, atten) * 9000) * cutoffMul;
+            const cutoff = isPlayer ? (shot?.cutoff || 15000) : (1800 + Math.min(1.0, atten) * 9000) * cutoffMul;
             if (isPlayer) {
                 const lvl = Math.max(0, Math.min(3, laserLevel || 0));
-                rate = (overdrive ? 1.12 : 1.0) * (kit === 2 ? 1.07 : 1.0) * (1.0 - lvl * 0.025) * jitter(0.05);
-                vol *= (1.0 + lvl * 0.05);
+                rate = (overdrive ? 1.12 : 1.0) * (1.0 - lvl * 0.025) * jitter(shot ? shot.jitter : 0.05);
+                // Im Overdrive liegen die Schüsse enger und der tiefe Schub überlappt.
+                vol *= (1.0 + lvl * 0.05) * (shot ? shot.gain : 1) * (overdrive ? 0.84 : 1);
             } else {
                 const role = enemyRole === undefined ? -1 : enemyRole;
                 if (role === 0) rate = 1.24;
@@ -947,17 +1003,34 @@ module Sound =
                 else if (role === 2) { rate = 0.82; vol *= 1.12; }
                 else if (role === 3) { rate = 0.70; vol *= 1.22; }
                 else if (role === 5) { rate = 0.96; vol *= 1.08; }
+                else if (improvised) { rate = improvised.rate; vol *= 1.65; }
                 rate *= jitter(0.06);
             }
             if (isPlayer && pan === 0) {
                 gunSide = -gunSide;
-                pan = gunSide * 0.22;
+                pan = gunSide * (shot ? shot.width : 0.18);
             }
-            playSample(key, vol, rate, cutoff, pan, isPlayer ? 0.22 : 0.14, 0.0);
-            if (isPlayer && (overdrive || (laserLevel || 0) >= 2 || kit === 2)) {
+            if (shot === CHEN) {
+                playChen(vol, rate * (overdrive ? 1.09 : 1), cutoff, pan);
+                return;
+            }
+            const key = shot ? shot.key : (isPlayer ? "laser_player" : "laser_enemy");
+            const decay = shot?.decay ? shot.decay * (overdrive ? 0.72 : 1) : 0;
+            playSample(key, vol, rate, cutoff, pan, isPlayer ? (shot ? shot.wet : 0.22) : 0.14, 0, 0, decay, shot?.resonance);
+            if (improvised) {
+                playSample(improvised.layer, vol * improvised.gain, improvised.pitch * jitter(0.045),
+                    improvised.cutoff * cutoffMul, pan, 0.10, improvised.delay, 65);
+            } else if (shot) {
+                // Schwere Waffen legen den tiefen Laserschub darunter, Overdrive verstärkt ihn.
+                const heavy = shot.heavy + (overdrive ? 0.12 : 0.0);
+                if (heavy > 0) {
+                    const hidx = Math.floor(Math.random() * 3);
+                    playSample("laser_heavy_" + hidx, vol * heavy, shot.heavyRate * jitter(0.04), 1700, pan, 0.18, 0.0);
+                }
+            } else if (isPlayer && (overdrive || (laserLevel || 0) >= 2)) {
                 const hidx = Math.floor(Math.random() * 3);
-                const heavyGain = overdrive ? 0.44 : (kit === 2 ? 0.26 : 0.18 + (laserLevel - 2) * 0.08);
-                playSample("laser_heavy_" + hidx, vol * heavyGain, (kit === 2 ? 1.04 : 0.92) * jitter(0.05), kit === 2 ? 2600 : 1850, pan, 0.18, 0.0);
+                const heavyGain = overdrive ? 0.32 : 0.18 + (laserLevel - 2) * 0.08;
+                playSample("laser_heavy_" + hidx, vol * heavyGain, 0.92 * jitter(0.05), 1850, pan, 0.18, 0.0);
             } else if (!isPlayer && (enemyRole === 2 || enemyRole === 3) && atten > 0.25) {
                 const hidx = Math.floor(Math.random() * 3);
                 playSample("laser_heavy_" + hidx, vol * 0.30, (enemyRole === 3 ? 0.74 : 0.86) * jitter(0.05), 1450 * cutoffMul, pan, 0.16, 0.0);
@@ -976,10 +1049,6 @@ module Sound =
                     const aidx = Math.floor(Math.random() * 2);
                     playSample("hull_arc_" + aidx, 0.22, jitter(0.06), 3900, (Math.random() * 2 - 1) * 0.25, 0.22, 0.025);
                     playSample("hull_creak", 0.20, 0.85 * jitter(0.06), 2400, pan, 0.24, 0.045);
-                }
-                if (isPlayer && ctx && ctx.currentTime - lastShieldDownAt >= 18.0) {
-                    lastShieldDownAt = ctx.currentTime;
-                    requestRadioClip("comm_shield_down", 0.72, 0.0, 0.16);
                 }
             }
         }
@@ -1094,6 +1163,67 @@ module Sound =
             setMusicCombat(inCombat) {
                 musicCombat = !!inCombat;
             },
+            laserPass(pan) {
+                if (!ctx || muted || ctx.state !== "running" || flightCtx.mode !== 1 || !buffers.laser_enemy) return;
+                const t = ctx.currentTime;
+                const src = ctx.createBufferSource();
+                src.buffer = buffers.laser_enemy;
+                src.playbackRate.setValueAtTime(1.9, t);
+                src.playbackRate.exponentialRampToValueAtTime(0.82, t + 0.13);
+                const filter = ctx.createBiquadFilter();
+                filter.type = "bandpass";
+                filter.frequency.setValueAtTime(flightCtx.cockpit ? 3600 : 4900, t);
+                filter.frequency.exponentialRampToValueAtTime(1200, t + 0.13);
+                const env = ctx.createGain();
+                env.gain.setValueAtTime(0, t);
+                env.gain.linearRampToValueAtTime(0.27, t + 0.012);
+                env.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+                src.connect(filter);
+                filter.connect(env);
+                if (ctx.createStereoPanner) {
+                    const stereo = ctx.createStereoPanner();
+                    stereo.pan.setValueAtTime(Math.max(-0.94, Math.min(0.94, pan)), t);
+                    env.connect(stereo);
+                    stereo.connect(sfxBus || master);
+                } else env.connect(sfxBus || master);
+                src.start(t);
+                src.stop(t + 0.16);
+            },
+            flyby(pan, sweep, speed, gain) {
+                if (!ctx || muted || ctx.state !== "running" || flightCtx.mode !== 1) return;
+                const buffer = buffers.afterburner || buffers.engine;
+                if (!buffer) return;
+                const t = ctx.currentTime;
+                const src = ctx.createBufferSource();
+                src.buffer = buffer;
+                src.loop = true;
+                // Short Doppler sweep centred on the predicted closest approach.
+                const shift = Math.min(0.42, speed / 540);
+                src.playbackRate.setValueAtTime(1.05 + shift, t);
+                src.playbackRate.setValueAtTime(1.05 + shift, t + 0.12);
+                src.playbackRate.exponentialRampToValueAtTime(1.05 - shift, t + 0.32);
+                const filter = ctx.createBiquadFilter();
+                filter.type = "lowpass";
+                filter.frequency.setValueAtTime(680, t);
+                filter.frequency.exponentialRampToValueAtTime(flightCtx.cockpit ? 2200 : 5100, t + 0.21);
+                filter.frequency.exponentialRampToValueAtTime(420, t + 0.69);
+                const env = ctx.createGain();
+                env.gain.setValueAtTime(0, t);
+                env.gain.linearRampToValueAtTime(gain * 0.58, t + 0.21);
+                env.gain.exponentialRampToValueAtTime(0.001, t + 0.72);
+                src.connect(filter);
+                filter.connect(env);
+                if (ctx.createStereoPanner) {
+                    const stereo = ctx.createStereoPanner();
+                    const clamp = x => Math.max(-0.94, Math.min(0.94, x));
+                    stereo.pan.setValueAtTime(clamp(pan * 0.7 - sweep), t);
+                    stereo.pan.linearRampToValueAtTime(clamp(pan * 0.7 + sweep), t + 0.43);
+                    env.connect(stereo);
+                    stereo.connect(sfxBus || master);
+                } else env.connect(sfxBus || master);
+                src.start(t);
+                src.stop(t + 0.74);
+            },
             setMusicAether(present) {
                 musicAether = !!present;
             },
@@ -1185,6 +1315,11 @@ module Sound =
                     const sp = spatialize(x, y, z, 520.0, 0.0);
                     playLaser(false, sp.atten, sp.pan, sp.cutoffMul, false, 0, 0, enemyRole);
                 }
+            },
+            wingLaserAt(x, y, z) {
+                const sp = spatialize(x, y, z, 520.0, 0.0);
+                playSample("laser_player", 0.115 * sp.atten, 1.16 * jitter(0.035),
+                    (2000 + 6200 * sp.atten) * sp.cutoffMul, sp.pan, 0.12, 0, 140);
             },
             hit(shield, isPlayer) {
                 const pan = isPlayer ? 0.0 : (Math.random() * 2 - 1) * 0.35;
@@ -1312,6 +1447,11 @@ module Sound =
                 const tid = Math.floor(Math.random() * 3);
                 playSample("turret_" + tid, 0.16 * Math.min(1.0, sp.atten), 1.08 * jitter(0.06), 6500 * sp.cutoffMul, sp.pan, 0.15, 0.0);
             },
+            chenDefense(x, y, z) {
+                const sp = spatialize(x, y, z, 460.0, 0.0);
+                if (sp.atten <= 0.06) return;
+                playChen(0.18 * sp.atten, 1.08 * jitter(CHEN.jitter), (3200 + 5600 * sp.atten) * sp.cutoffMul, sp.pan);
+            },
             fx(kind) {
                 if (kind === 0) {
                     // Zielaufschaltung (crisp, dezent, kein 08/15-Piepsen)
@@ -1427,6 +1567,11 @@ module Sound =
                 } else if (kind === 26) {
                     playSample("thruster_1", 0.24, 1.72, 7200, -0.5, 0.1, 0.0);
                     playSample("thruster_1", 0.24, 1.53, 7200, 0.5, 0.1, 0.08);
+                } else if (kind === 27) {
+                    // Verfolger im Heck: tiefes Doppelbrummen, unterscheidbar vom hellen Raketenalarm.
+                    playSample("thruster_1", 0.30, 0.58, 2100, 0.0, 0.14, 0.0);
+                    playSample("hull_creak", 0.20, 0.74, 1900, 0.0, 0.10, 0.02);
+                    playSample("thruster_1", 0.26, 0.52, 2100, 0.0, 0.14, 0.24);
                 }
             },
             collisionImpact(x, y, z, intensity, isPlayer) {
@@ -1651,11 +1796,20 @@ module Sound =
     [<Emit("$0 && $0.setMusicCombat($1)")>]
     let private emitSetMusicCombat (_h: obj) (_inCombat: bool) : unit = jsNative
 
+    [<Emit("$0 && $0.laserPass($1)")>]
+    let private emitLaserPass (_h: obj) (_pan: float) : unit = jsNative
+
+    [<Emit("$0 && $0.flyby($1, $2, $3, $4)")>]
+    let private emitFlyby (_h: obj) (_pan: float) (_sweep: float) (_speed: float) (_gain: float) : unit = jsNative
+
     [<Emit("$0 && $0.setMusicAether($1)")>]
     let private emitSetMusicAether (_h: obj) (_present: bool) : unit = jsNative
 
     [<Emit("$0 && $0.laserAt($1, $2, $3, $4, $5, $6, $7, $8)")>]
     let private emitLaserAt (_h: obj) (_isPlayer: bool) (_x: float) (_y: float) (_z: float) (_overdrive: bool) (_laserLevel: int) (_kit: int) (_enemyRole: int) : unit = jsNative
+
+    [<Emit("$0 && $0.wingLaserAt($1, $2, $3)")>]
+    let private emitWingLaserAt (_h: obj) (_x: float) (_y: float) (_z: float) : unit = jsNative
 
     [<Emit("$0 && $0.hitAt($1, $2, $3, $4, $5)")>]
     let private emitHitAt (_h: obj) (_shield: bool) (_isPlayer: bool) (_x: float) (_y: float) (_z: float) : unit = jsNative
@@ -1665,6 +1819,9 @@ module Sound =
 
     [<Emit("$0 && $0.turretAt($1, $2, $3)")>]
     let private emitTurretAt (_h: obj) (_x: float) (_y: float) (_z: float) : unit = jsNative
+
+    [<Emit("$0 && $0.chenDefense($1, $2, $3)")>]
+    let private emitChenDefense (_h: obj) (_x: float) (_y: float) (_z: float) : unit = jsNative
 
     [<Emit("$0 && $0.macroCannonAt($1, $2, $3)")>]
     let private emitMacroCannonAt (_h: obj) (_x: float) (_y: float) (_z: float) : unit = jsNative
@@ -1967,6 +2124,10 @@ module Sound =
     let setMusicAether (s: SoundEngine) (present: bool) =
         try emitSetMusicAether s.Handle present with _ -> ()
 
+    let wingLaserAt (s: SoundEngine) (pos: Vec3) =
+        if not s.Muted then
+            try emitWingLaserAt s.Handle pos.X pos.Y pos.Z with _ -> ()
+
     let laserAt (s: SoundEngine) (isPlayer: bool) (pos: Vec3) (overdrive: bool) (laserLevel: int) (kit: int) (enemyRole: int) =
         if not s.Muted then
             try emitLaserAt s.Handle isPlayer pos.X pos.Y pos.Z overdrive laserLevel kit enemyRole with _ -> ()
@@ -1982,6 +2143,10 @@ module Sound =
     let turretFireAt (s: SoundEngine) (pos: Vec3) =
         if not s.Muted then
             try emitTurretAt s.Handle pos.X pos.Y pos.Z with _ -> ()
+
+    let chenDefense (s: SoundEngine) (position: Vec3) =
+        if not s.Muted then
+            try emitChenDefense s.Handle position.X position.Y position.Z with _ -> ()
 
     let macroCannonAt (s: SoundEngine) (pos: Vec3) =
         if not s.Muted then
@@ -2043,6 +2208,14 @@ module Sound =
         if not s.Muted then
             try emitFx s.Handle 24 with _ -> ()
 
+    let laserPass (s: SoundEngine) pan =
+        if not s.Muted then
+            try emitLaserPass s.Handle pan with _ -> ()
+
+    let flyby (s: SoundEngine) pan sweep speed gain =
+        if not s.Muted then
+            try emitFlyby s.Handle pan sweep speed gain with _ -> ()
+
     let missileAlert (s: SoundEngine) =
         if not s.Muted then
             try emitFx s.Handle 25 with _ -> ()
@@ -2050,3 +2223,8 @@ module Sound =
     let flareLaunch (s: SoundEngine) =
         if not s.Muted then
             try emitFx s.Handle 26 with _ -> ()
+
+    /// Ein Gegner setzt sich an dein Heck (CombatCues.takeTail).
+    let tailWarning (s: SoundEngine) =
+        if not s.Muted then
+            try emitFx s.Handle 27 with _ -> ()

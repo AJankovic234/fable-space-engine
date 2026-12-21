@@ -387,7 +387,21 @@ module RadioChatter =
                ("AETHER UNDERWRITER-04", "Nicht unser Sektor, nicht unsere Police. Schleusen bleiben zu.", "faction_26")
                "aether-kepler-scorn" 1 3 [| "kepler-yard"; "outer-belt" |] (Some false)
 
-           single Aether "AETHER GRACE PERIOD" "Flugkontrolle Grace Period. Alle nicht angemeldeten Schiffe räumen den Korridor. Keine zweite Warnung." "faction_27" 0.0 true 1 3 [| "slag-refinery"; "morgenlicht-bastion"; "kepler-yard" |] true None |]
+           // Nordermünd: ernster, hanseatisch-kühler Kontor- und AETHER-Funk (ohne Sprachaufnahme)
+           aether
+               ("AETHER TARIFF-04", "Unbekanntes Schiff an der Eigentumsgrenze Nordergrund. Konzessionsvermerk prüfen.", "nm_00")
+               ("AETHER AUDIT-11", "Kein Eintrag im Grundbuch. Warnstufe setzen, Zollanteil zwanzig Prozent.", "nm_01")
+               "aether-nm-concession" 1 3 [| "nordermuend" |] None
+           aether
+               ("AETHER STAMMGARDE-01", "Zulauf über Morgenlicht ruhig. Sturmflut-Sektortore für Flutwechsel auf Bereitschaft.", "nm_02")
+               ("AETHER TARIFF-09", "Verstanden. Hauptfahrrinne bleibt für akkreditierte Linien offen.", "nm_03")
+               "aether-nm-floodgate" 1 3 [| "nordermuend" |] None
+           single Civilian "LOTSENVERBAND NORDERSTROM" "Verband an alle im Hauptstrom: Wir halten Kurs auf den Außenkai. Nachlauf ist frei, Abstand halten." "nm_04" -0.28 false 1 3 [| "nordermuend" |] false (Some false)
+           single Civilian "REEDER-YACHT HANSA IV" "Hansa IV an Hauptkai Kronwerk. Akkreditierung bestätigt, erbitten Anlegefenster an der Kaispitze." "nm_05" 0.24 false 1 3 [| "nordermuend" |] false (Some false)
+           single Civilian "ZOLLAMT PEGELHAUS" "Stauwasser in fünf Minuten. Fluttore Speicher vier öffnen zum Tidenwechsel. Nur angemeldete Fracht." "nm_06" -0.18 false 1 3 [| "nordermuend" |] false (Some false)
+           single Civilian "SCHLEUSER REIHERSTIEG" "Bucht drei im Überhang. Konzessionsschlepper haben Vorrang an der Hebeanlage." "nm_07" 0.30 false 1 3 [| "nordermuend" |] false (Some false)
+
+           single Aether "AETHER GRACE PERIOD" "Flugkontrolle Grace Period. Alle nicht angemeldeten Schiffe räumen den Korridor. Keine zweite Warnung." "faction_27" 0.0 true 1 3 [| "slag-refinery"; "morgenlicht-bastion"; "kepler-yard"; "nordermuend" |] true None |]
 
     let matches (ctx: RadioContext) (ex: RadioExchange) =
         ctx.Act >= ex.MinAct

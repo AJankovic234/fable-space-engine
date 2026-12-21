@@ -586,6 +586,27 @@ module GpuParticles =
     /// Das angemeldete System (None in Tests ohne Partikelsystem).
     let current () = sink
 
+    /// Für die heißen Teilchen ist Rot der stärkste Kanal. Diesen Helligkeitsverlauf
+    /// auf die Waffenfarbe übertragen, mit einem Rest der ursprünglichen Kerntemperatur.
+    let tintHeat (tint: Vec3) (data: JS.Float32Array) offset =
+        let energy = data.[offset]
+        data.[offset] <- energy * float32 tint.X
+        data.[offset+1] <- energy * float32 tint.Y + 0.12f * data.[offset+1]
+        data.[offset+2] <- energy * float32 tint.Z + 0.18f * data.[offset+2]
+
+    /// Nur die neu geschriebenen Plätze im Ring umfärben, auch wenn der Kopf
+    /// bei vielen gleichzeitigen Abschüssen über das Pufferende läuft.
+    let withHeatTint (tint: Vec3) emitBurst =
+        match sink with
+        | Some p when tint.X > 0.0 ->
+            let before = p.Spawned
+            emitBurst ()
+            for i = 1 to min p.Count (p.Spawned - before) do
+                let o = ((p.Head + p.Capacity - i) % p.Capacity) * Stride
+                tintHeat tint p.Data (o + 12)
+                tintHeat tint p.Data (o + 16)
+        | _ -> emitBurst ()
+
     // ---------------------------------------------------------------------------------
     //  GL
     // ---------------------------------------------------------------------------------

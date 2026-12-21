@@ -200,7 +200,8 @@ module DockContact =
             title.textContent <- "Logbuch · Akt " + string (StoryRadio.act pilot) + " von 3"
             heading.appendChild title |> ignore
             log.appendChild heading |> ignore
-            for place, note in StoryRadio.logbook pilot do
+            let origin = KestrelWake.current () |> Option.map KestrelWake.logEntries |> Option.defaultValue Array.empty
+            for place, note in Array.append origin (StoryRadio.logbook pilot) do
                 let p = document.createElement "p"
                 p.className <- "logbook-entry"
                 let label = document.createElement "strong"
@@ -246,6 +247,12 @@ module DockContact =
         ui.Heard <- heard
 
     let heard ui = ui.Heard
+
+    /// Keine automatische Begrüßung im Bordcomputer. Am Dock bleibt der lokale Außenfund im Archiv.
+    let openArchive ui dockPort pilot outerFinds =
+        leave ui
+        ui.Port <- defaultArg dockPort ""
+        refreshArchive ui pilot outerFinds
 
     let dock ui port pilot outerFinds =
         leave ui

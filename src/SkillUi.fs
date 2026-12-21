@@ -46,11 +46,12 @@ module SkillUi =
         ui.Buttons |> Array.iteri (fun i b -> b.addEventListener ("click", fun _ -> ui.Request <- Some (i/3, i%3+1)))
         ui
 
-    let refresh ui pilot =
+    let refresh ui pilot docked =
         let available = PilotSkills.points pilot
         (document.getElementById "skill-points").textContent <- string available + (if available = 1 then " Stack-Punkt frei" else " Stack-Punkte frei")
         let tab = document.getElementById "skills-balance"
         tab.textContent <- if available > 0 then string available else ""
+        (document.getElementById "chart-points").textContent <- tab.textContent
         ui.Buttons |> Array.iteri (fun i b ->
             let branch, rank = i/3, i%3+1
             let current, cost = PilotSkills.level pilot branch, PilotSkills.cost rank
@@ -58,6 +59,7 @@ module SkillUi =
                 if rank <= current then "learned", "Gelernt"
                 elif rank > current + 1 then "locked", "Benötigt Stufe " + string (rank-1)
                 elif available < cost then "locked", string cost + (if cost = 1 then " Punkt nötig" else " Punkte nötig")
+                elif not docked then "locked", "Am Dock lernen"
                 else "ready", "Lernen · " + string cost + (if cost = 1 then " Punkt" else " Punkte")
             b.disabled <- state <> "ready"
             b.textContent <- label

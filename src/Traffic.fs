@@ -37,23 +37,30 @@ module Traffic =
         b.Box(starboardLight, v 0.15 0.19 0.49, MeshColor.glow 0.06 1.0 0.37 1.0)
         b.Build()
 
+    type Platform = { Center: Vec3; Up: Vec3; Hatch: Vec3 }
+
     type Route =
         { Points: Vec3[]
           Tangents: Vec3[]
           Ends: float[]
+          Stops: float[]
+          Platform: Platform option
           Period: float
           Offset: float }
 
-    let private timetable (points: Vec3[]) speed phase =
+    let private schedule (points: Vec3[]) speed phase (stops: float[]) =
         let n = points.Length
         let tangents = points |> Array.mapi (fun i p ->
             let a,b = points.[(i+n-1)%n], points.[(i+1)%n]
             Vec3.normalize (b-a) * min (Vec3.distance a p) (Vec3.distance p b))
         let mutable duration = 0.0
         let ends = points |> Array.mapi (fun i p ->
-            duration <- duration + Vec3.distance p points.[(i+1)%n] / speed
+            let wait = if stops.Length=0 then 0. else stops.[i]
+            duration <- duration + wait + Vec3.distance p points.[(i+1)%n] / speed
             duration)
-        { Points=points; Tangents=tangents; Ends=ends; Period=duration; Offset=phase*duration }
+        { Points=points; Tangents=tangents; Ends=ends; Stops=stops; Platform=None; Period=duration; Offset=phase*duration }
+
+    let private timetable points speed phase = schedule points speed phase [||]
 
     let routes (sector: SectorDef) =
         let port = sector.Outpost.Position
@@ -65,14 +72,18 @@ module Traffic =
             let rise =
                 if sector.Id = "slag-refinery" && gate.TargetSectorId = "kepler-yard" then CapitalFlight.crown + 26.0
                 else 0.0
-            let nearGate = gate.Position - Vec3.normalize delta * (gate.TriggerRadius+12.0) + v 0.0 rise 0.0
+            let nearGate =
+                if rise > 0. then gate.Position + v 0. rise 145.
+                else gate.Position - Vec3.normalize delta * (gate.TriggerRadius+12.0)
             let across = Vec3.normalize (Vec3.cross Vec3.up delta) * 52.0
             let points =
                 [| yield at 70.0 6.0 49.0
                    yield at 235.0 36.0 57.0
+                   if rise > 0. then yield nearGate + v 135. 0. 400.
                    yield nearGate+across
                    yield nearGate+v 0.0 40.0 0.0
                    yield nearGate-across
+                   if rise > 0. then yield nearGate + v -135. 0. 400.
                    // The return leg from Morgenlicht passes outside Kepler's construction gantry.
                    if sector.Id = "kepler-yard" && gate.TargetSectorId = "morgenlicht-bastion" then
                        yield port + v 218.0 76.0 -262.0
@@ -85,7 +96,26 @@ module Traffic =
             [| v -84.0 8.0 63.0; v -147.0 19.0 127.0; v -92.0 51.0 209.0
                v 66.0 48.0 169.0; v 82.0 32.0 70.0; v -28.0 43.0 93.0 |]
             |> Array.map ((+) port)
-        Array.append feeders [|timetable local 11.0 0.31|]
+        let shuttle =
+            if sector.Id = "frontier-drift" then
+                // Die Barkasse kehrt vor der unteren Brücke um. Der Mittelgang
+                // bleibt für den Spieler offen.
+                let at p = EchoLayout.lippemund + p
+                let route =
+                    [|local.[0];local.[1];port + v -260. 450. 690.;at (v -430. 80. -510.)
+                      at (v -185. 20. -340.);at (v -46. -34. -262.)
+                      at (v 208. -62. -395.);port + v 790. 540. 900.;local.[3];local.[5]|]
+                schedule route 40. 0.31 (Array.init route.Length (function 0 -> 9. | 5 -> 10. | _ -> 0.))
+            elif sector.Id <> "slag-refinery" then timetable local 11.0 0.31
+            else
+                // Henkelmann wendet vor dem Südsteg und hält die Werksgasse frei.
+                let at p = Kupferblock.site.Position + Quat.rotateVec3 Kupferblock.site.Rotation p
+                let route =
+                    [|local.[0];local.[1];port + v -410. 340. 60.;v 20. 860. -1720.
+                      at (v -196. 15. 363.);at Kupferblock.bargeStop;at (v 10. -12. 340.)
+                      v 1190. 852. -1770.;port + v 450. 310. 320.;local.[3];local.[5]|]
+                schedule route 46. 0.31 (Array.init route.Length (function 0 -> 9. | 5 -> 12. | _ -> 0.))
+        Array.append feeders [|shuttle|]
 
     /// Cubic Hermite interpolation with an analytic tangent, including the wrap
     /// through the first stop. No integration or changing a waypoint on a frame.
@@ -93,14 +123,29 @@ module Traffic =
         let t = (time + route.Offset) % route.Period
         let i = route.Ends |> Array.findIndex (fun finish -> t < finish)
         let start = if i = 0 then 0.0 else route.Ends.[i-1]
-        let u = (t-start) / (route.Ends.[i]-start)
-        let u2 = u*u
         let j = (i+1) % route.Points.Length
+        let u =
+            if route.Stops.Length=0 then (t-start) / (route.Ends.[i]-start)
+            else
+                // Die Richtung bleibt beim Halt erhalten. Vor und nach einem
+                // Bahnsteig die Fahrt entlang derselben Kurve weich abbremsen.
+                let leave = start+route.Stops.[i]
+                let x = max 0. (t-leave) / (route.Ends.[i]-leave)
+                let rise = if route.Stops.[i]>0. then x*(1.-x)*(1.-x) else 0.
+                let fall = if route.Stops.[j]>0. then x*x*(1.-x) else 0.
+                x-rise+fall
+        let u2 = u*u
         let a,b = route.Points.[i], route.Points.[j]
         let m,n = route.Tangents.[i], route.Tangents.[j]
         let position = a + (b-a)*(u2*(3.0-2.0*u)) + m*(u*(1.0-u)*(1.0-u)) + n*(u2*(u-1.0))
         let heading = (b-a)*(6.0*u*(1.0-u)) + m*(3.0*u2-4.0*u+1.0) + n*(3.0*u2-2.0*u)
-        position, Quat.lookRotation heading Vec3.up
+        let up =
+            match route.Platform with
+            | None -> Vec3.up
+            | Some dock ->
+                let proximity = max 0. (min 1. ((230.-Vec3.distance position dock.Center)/140.))
+                Vec3.lerp Vec3.up dock.Up (proximity*proximity*(3.-2.*proximity))
+        position, Quat.lookRotation heading up
 
     type ShipClass =
         | Shuttle = 0 | Tug = 1 | Liner = 2 | Frigate = 3 | Escort = 4 | Registrar = 5
@@ -112,6 +157,11 @@ module Traffic =
         | Hornisse = 29 | Wespe = 30 | Zikade = 31 | Moskito = 32 | Termite = 33 | Muecke = 34
         | Phantom = 35 | Mirage = 36 | Spectre = 37 | Nightshade = 38 | Revenant = 39
         | Void = 40 | Wraith = 41 | Eclipse = 42 | Ghost = 43 | Nexus = 44
+        | Hephaistos = 45 | Vulcanus = 46 | Bergmesser = 47 | TitanGas = 48
+        | Scrav = 49 | Fabrica = 50 | Kraken = 51 | MantisIV = 52
+        | Aesculap = 53 | OrbitalSan = 54 | Justitia = 55 | Arkona = 56
+        | Aquapura = 57 | Nothelfer = 58 | IgnisIV = 59 | Rescue3 = 60
+        | Taxi = 61 | Sozialraupe = 62
 
     type ShipModel =
         { Name: string; Aether: bool; Corsair: bool; Stealth: bool; FleetRole: string; Radius: float; Mesh: unit -> MeshData
@@ -140,6 +190,9 @@ module Traffic =
         let conversion = combatant false false false
         let raider = combatant false true false
         let shadow = combatant false false true
+        // Zivile Industrieschiffe haben keine Flottenrolle: Positionslichter und HUD wie der übrige Linienverkehr.
+        let civil name radius mesh drives lamps =
+            { Name=name; Aether=false; Corsair=false; Stealth=false; FleetRole=""; Radius=radius; Mesh=mesh; Drives=drives; Lamps=lamps }
         [| { Name="Hafenshuttle"; Aether=false; Corsair=false; Stealth=false; FleetRole=""; Radius=7.2; Mesh=launch
              Drives=[|engine,0.85|]; Lamps=[|portLight;starboardLight|] }
            { Name="Bergungsschlepper"; Aether=false; Corsair=false; Stealth=false; FleetRole=""; Radius=18.9; Mesh=CivilTrafficMeshes.tug
@@ -230,7 +283,43 @@ module Traffic =
            shadow "Spähjäger »Ghost«" "Zielerfassung und verdeckte Aufklärung" 7.3
                StealthWingMeshes.ghost StealthWingMeshes.ghostDrives StealthWingMeshes.ghostLights
            shadow "Autonome Tarndrohne »Nexus«" "Unsichtbare Sensornetze und Sabotage" 3.0
-               StealthWingMeshes.nexus StealthWingMeshes.nexusDrives StealthWingMeshes.nexusLights |]
+               StealthWingMeshes.nexus StealthWingMeshes.nexusDrives StealthWingMeshes.nexusLights
+           civil "Schwerlast-Erzfrachter »Hephaistos«" 131.5
+               IndustryMeshes.hephaistos IndustryMeshes.hephaistosDrives IndustryMeshes.hephaistosLights
+           civil "Raffinerieschiff »Vulcanus«" 151.9
+               IndustryMeshes.vulcanus IndustryMeshes.vulcanusDrives IndustryMeshes.vulcanusLights
+           civil "Bergbauschiff »Bergmesser«" 90.7
+               IndustryMeshes.bergmesser IndustryMeshes.bergmesserDrives IndustryMeshes.bergmesserLights
+           civil "Gastanker »Titan-Gas«" 101.4
+               IndustryMeshes.titanGas IndustryMeshes.titanGasDrives IndustryMeshes.titanGasLights
+           civil "Demontageschiff »Scrav-8«" 72.0
+               IndustryMeshes.scrav IndustryMeshes.scravDrives IndustryMeshes.scravLights
+           civil "Orbital-Bauschiff »Fabrica«" 76.5
+               IndustryMeshes.fabrica IndustryMeshes.fabricaDrives IndustryMeshes.fabricaLights
+           civil "Schwerlast-Schlepper »Kraken«" 45.0
+               IndustryMeshes.kraken IndustryMeshes.krakenDrives IndustryMeshes.krakenLights
+           civil "Wartungsdrohne »Mantis-IV«" 4.2
+               IndustryMeshes.mantis IndustryMeshes.mantisDrives IndustryMeshes.mantisLights
+           civil "Hospitalschiff »Aesculap«" 113.9
+               CivicMeshes.aesculap CivicMeshes.aesculapDrives CivicMeshes.aesculapLights
+           civil "Recyclingkomplex »Orbital-San«" 101.2
+               CivicMeshes.orbitalSan CivicMeshes.orbitalSanDrives CivicMeshes.orbitalSanLights
+           civil "Inspektionsschiff »Justitia«" 72.6
+               CivicMeshes.justitia CivicMeshes.justitiaDrives CivicMeshes.justitiaLights
+           civil "Rettungskreuzer »Arkona«" 60.4
+               CivicMeshes.arkona CivicMeshes.arkonaDrives CivicMeshes.arkonaLights
+           civil "Filterschiff »Aquapura«" 51.2
+               CivicMeshes.aquapura CivicMeshes.aquapuraDrives CivicMeshes.aquapuraLights
+           civil "Schnellretter »Nothelfer«" 25.0
+               CivicMeshes.nothelfer CivicMeshes.nothelferDrives CivicMeshes.nothelferLights
+           civil "Feuerwehrschiff »Ignis-IV«" 21.2
+               CivicMeshes.ignis CivicMeshes.ignisDrives CivicMeshes.ignisLights
+           civil "Rettungsdrohne »Rescue-3«" 4.2
+               CivicMeshes.rescue3 CivicMeshes.rescue3Drives CivicMeshes.rescue3Lights
+           civil "Raumtaxi »Goldkäfer«" NeighbourhoodMeshes.taxiRadius
+               NeighbourhoodMeshes.taxi NeighbourhoodMeshes.taxiDrives NeighbourhoodMeshes.taxiLights
+           civil "Linienbus »Sozialraupe«" NeighbourhoodMeshes.sozialraupeRadius
+               NeighbourhoodMeshes.sozialraupe NeighbourhoodMeshes.sozialraupeDrives NeighbourhoodMeshes.sozialraupeLights |]
 
     /// Callsign and Duty name a single ship on the contact marker; empty means the model's generic name.
     type Flight = { Class: ShipClass; Lane: Route; WingOffset: Vec3; Callsign: string; Duty: string }
@@ -284,28 +373,41 @@ module Traffic =
                "Schwerschlepper »Dicke Lippe«", "Schwerzug · Bertas Schürze ⇄ Depot"
                "Bergungstender »Kehraus«", "Wrackdienst · Stille Schicht ⇄ Zeche Null"
                "Vermesser »Lot und Lage«", "Vermessung · Alte Hoffnung ⇄ Grubenlampe ⇄ Letzte Schicht"
-               "AETHER AUDIT-07", "AETHER · Gürtelstreife" |]
+               "AETHER AUDIT-07", "AETHER · Gürtelstreife"
+               "Erzfrachter »Zollverein«", "Hephaistos · nimmt Erz auf der Außenreede über"
+               "Bergbauschiff »Glück auf«", "Bergmesser · bricht Brocken am Gürtelrand"
+               "Wartungsdrohne »Kumpel Vier«", "Mantis-IV · flickt die Außenhaut von Kestrel"
+               "Rettungskreuzer »Ruhralarm«", "Arkona · Havariebereitschaft am Gürtelrand"
+               "Rettungsdrohne »Grubenhelfer«", "Rescue-3 · Wracksuche rund um Kestrel" |]
         | "slag-refinery" ->
             // The same shift shuttle flies the Kestrel line on both ends.
             [| "Pendel »Rußkehle«", "Schichtpendel · Helios-IV ⇄ Kestrel"
                "Brammenfrachter »Gasometer«", "Stahlbrammen · Helios-IV ⇄ Kepler-07"
                "Zellenpendel »Kalter Kaffee«", "Kühlzellen · Raureif ⇄ Helios-IV"
-               "Werksbarkasse »Henkelmann«", "Schichtbrote und Ersatzfilter · Hütte"
+               "Werksbarkasse »Henkelmann«", "Schichtbrote und Ersatzfilter · Hütte ⇄ Kupferblock"
                "Schlackeschlepper »Abstich«", "Zieht Schlackekuchen vom Ofen"
                "AETHER CLAIM-11", "AETHER · Quotenaufsicht Helios"
                "AETHER CLAIM-14", "AETHER · Begleitschutz"
                "Schlackezug »Glutkuchen«", "Kippt Glut · Hütte ⇄ Schlackenzunge"
-               "Erzzug »Kühle Blonde«", "Erzzug · Kühlhalde ⇄ Hütte" |]
+               "Erzzug »Kühle Blonde«", "Erzzug · Kühlhalde ⇄ Hütte"
+               "Raffinerie »Hochofen Fünf«", "Vulcanus · schmilzt Erz auf der Außenreede"
+               "Erzfrachter »Kokerei«", "Hephaistos · bringt Rohstahl von der Raffinerie"
+               "Recycler »Schlackefresser«", "Orbital-San · kompaktiert Schlacke und Trümmer"
+               "Werkfeuerwehr »Löschzug Neun«", "Ignis-IV · Brandschutz an den Öfen" |]
         | "frontier-drift" ->
             // The Kestrel post launch is the same ship as on the Gütsel side.
             [| "Postbarkasse »Flaschenpost«", "Post und Ersatzteile · Drift-9 ⇄ Kestrel"
                "Datenkurier »Bandsalat«", "NavData und Archivbänder · Drift-9 ⇄ Theta"
                "Teilependel »Zweite Hand«", "Gebrauchtteile · Drift-9 ⇄ Kepler-07"
                "Bergungspendel »Strandgut«", "Bergegut · Letzte Leine ⇄ Drift-9"
-               "Hafenbarkasse »Ohne Fragen«", "Liegeplatzdienst · Freihafen Drift-9"
+               "Hafenbarkasse »Ohne Fragen«", "Wohnschiffe ⇄ Freihafen Drift-9"
                "Liner »Hansekogge«", "Fernlinie ohne Kennungsprüfung"
                "Bojenwart »Nachhall«", "Bojendienst · Stimmennest ⇄ Freihafen"
-               "Schürfkutter »Eselsohr«", "Erzzug · Schürfergrab ⇄ Freihafen" |]
+               "Schürfkutter »Eselsohr«", "Erzzug · Schürfergrab ⇄ Freihafen"
+               "Schrotter »Ohne Quittung«", "Scrav-8 · zerlegt, was keiner vermisst"
+               "Tanker »Kanister Kalle«", "Titan-Gas · Treibstoff für den Freihafen"
+               "Filtertanker »Klärwerk West«", "Aquapura · Frischwasser für den Freihafen"
+               "Schnellretter »Notarzt Zwei«", "Nothelfer · Erstkontakt bei Havarien" |]
         | "kepler-yard" ->
             // Helios and Drift-9 shuttles are the same ships that fly those lines from the other side.
             [| "Brammenfrachter »Gasometer«", "Stahlbrammen · Kepler-07 ⇄ Helios-IV"
@@ -316,7 +418,12 @@ module Traffic =
                "Liner »Rheinorange«", "Werkslinie · Schichtwechsel der Werft"
                "AETHER UNDERWRITER-04", "AETHER · Schleusenaufsicht Werft"
                "Schleppverband »Langer Kerl«", "Rumpfsegment · Kai Ost ⇄ Rumpf Jahrnull"
-               "Montageschlepper »Nietenlotte«", "Spanten · Kai Ost ⇄ Kiellegung 0412" |]
+               "Montageschlepper »Nietenlotte«", "Spanten · Kai Ost ⇄ Kiellegung 0412"
+               "Bauschiff »Helling Drei«", "Fabrica · Bau-Rundkurs 0412 ⇄ Nullmaß ⇄ Jahrnull"
+               "Schubschlepper »Langer Heinrich«", "Kraken · Schwerzug Kepler-07 ⇄ Materialprahm Marga"
+               "Wartungsdrohne »Schweißperle«", "Mantis-IV · schweißt an der Werftkante"
+               "Zollkreuzer »Prüfbericht«", "Justitia · Hochpatrouille Trockendock B ⇄ Zählhof 412"
+               "Rettungsdrohne »Nietenarzt«", "Rescue-3 · Erste Hilfe an den Trockendocks" |]
         | "aether-relay" ->
             [| "Datenkurier »Bandsalat«", "NavData und Archivbänder · Theta ⇄ Drift-9"
                "Registerpendel »Schreibschutz«", "Versiegelte Akten für Morgenlicht"
@@ -326,19 +433,26 @@ module Traffic =
                "AETHER CENSOR-01", "AETHER · Frequenzaufsicht"
                "AETHER CENSOR-02", "AETHER · Begleitschutz"
                "Messfähre »Planetarium«", "Eicht die Schüsseln · Relais ⇄ Antennenwald"
-               "Bandkurier »Tief im Westen«", "Holt Bänder · Relais ⇄ Bermudadreieck" |]
+               "Bandkurier »Tief im Westen«", "Holt Bänder · Relais ⇄ Bermudadreieck"
+               "Wartungsdrohne »Lötzinn«", "Mantis-IV · flickt die Relaisschüsseln"
+               "Lazarett »St. Barbara Med«", "Aesculap · Evakuierung und Seuchenschutz"
+               "Registerkreuzer »Aktenzeichen«", "Justitia · prüft Frequenzen und Frachtlisten" |]
         | "morgenlicht-bastion" ->
             // The Kepler and Theta shuttles are the same ships as on the far side of those gates.
             [| "Lieferpendel »Vorkasse«", "Neubauteile aus Kepler-07 · nur gegen Platin-Kennung"
                "Registerpendel »Schreibschutz«", "Versiegelte Akten aus Theta"
                "Gefangenenfähre »Bewährung«", "Sperrkorridor · Letzte Leine ⇄ Bastion"
+               "Kontorpendel »Nordermünd«", "Hauptlinie · Morgenlicht ⇄ Hauptkai Kronwerk"
                "Bastionsbarkasse »Jawohl«", "Dockdienst · nur mit Platin-Kennung"
                "Liner »Warm-Sleeve«", "Orbital-Linie · Platin-Kennungen erste Klasse"
                "AETHER GRACE-07", "AETHER · Sperrzonenstreife"
                "AETHER GRACE-08", "AETHER · Flankenschutz backbord"
                "AETHER GRACE-09", "AETHER · Flankenschutz steuerbord"
                "Erzzug »Zehnter«", "Abgabe · Wallader ⇄ Bastion"
-               "Munitionsleichter »Nachschub«", "Munition · Bastion ⇄ Plattform Herrschaftszeiten" |]
+               "Munitionsleichter »Nachschub«", "Munition · Bastion ⇄ Plattform Herrschaftszeiten"
+               "Erzfrachter »Zehntscheune«", "Hephaistos · liefert den Zehnten ab"
+               "Grenzkreuzer »Passkontrolle«", "Justitia · Registrierung an der Sperrzone"
+               "Katastrophenschutz »Hitzeschutz«", "Ignis-IV · Havariebereitschaft der Bastion" |]
         | "kaltstrom" ->
             // The Helios and Theta shuttles are the same ships as on the far side of those gates.
             [| "Zellenpendel »Kalter Kaffee«", "Kühlzellen · Raureif ⇄ Helios-IV"
@@ -348,7 +462,11 @@ module Traffic =
                "Eisschlepper »Grubenkälte«", "Schleppt Eisblöcke zur Destille"
                "AETHER LEDGER-06", "AETHER · Zellenzählung"
                "Eisernter »Spaghettieis«", "Eisernte · Reifnest ⇄ Destille"
-               "Eisernter »Stracciatella«", "Eisernte · Glasbruch ⇄ Destille" |]
+               "Eisernter »Stracciatella«", "Eisernte · Glasbruch ⇄ Destille"
+               "Tanker »Kühlturm«", "Titan-Gas · füllt Gas an der Destille"
+               "Schubschlepper »Eisbrecher«", "Kraken · schiebt Eisblöcke zur Destille"
+               "Klärschiff »Eisquelle«", "Aquapura · bereitet Schmelzwasser auf"
+               "Schnellretter »Kältedienst«", "Nothelfer · Rettung bei Druckverlust" |]
         | "wracksaum" ->
             // The Drift-9 and Morgenlicht shuttles are the same ships as on the far side of those gates.
             [| "Bergungspendel »Strandgut«", "Bergegut · Letzte Leine ⇄ Drift-9"
@@ -357,7 +475,12 @@ module Traffic =
                "Dockbarkasse »Borsigplatz«", "Dockdienst · Schlepperdock Letzte Leine"
                "Schlepper »Gelbe Wand«", "Zieht Wrackteile zur Netzwinde"
                "Bergungsschlepper »Phoenix«", "Bergung · Lange Leine ⇄ Schlepperdock"
-               "Erzschlepper »U-Turm«", "Erzzug · Konvoierz ⇄ Schlepperdock" |]
+               "Erzschlepper »U-Turm«", "Erzzug · Konvoierz ⇄ Schlepperdock"
+               "Demontageschiff »Rote Erde«", "Scrav-8 · zerlegt die Lange Leine"
+               "Schubschlepper »Borussia«", "Kraken · zieht Wracks aus dem Strom"
+               "Recycler »Presse Vier«", "Orbital-San · räumt Trümmer im Wracksaum"
+               "Rettungskreuzer »Leinenwacht«", "Arkona · Großbergung an der Langen Leine"
+               "Rettungsdrohne »Suchhund«", "Rescue-3 · durchkämmt Wrackspanten" |]
         | "schleierpass" ->
             // The Raureif and Letzte Leine shuttles are the same ships as on the far side of those gates.
             [| "Nebelpendel »Frostbeule«", "Kryo-Erz · Graue Wacht ⇄ Raureif"
@@ -365,7 +488,23 @@ module Traffic =
                "Lotsenbarkasse »Wackelpudding«", "Lotsendienst · Baken eins bis sechs"
                "Bakenschlepper »Leineweber«", "Setzt Baken nach · Zollfeuer ⇄ Bakenreihen"
                "Bakenwart »Kein Anschluss«", "Bakendienst · Zollfeuer ⇄ Sparrenburger Reihe"
-               "Erzschlepper »Arminia«", "Erzzug · Zollschatten ⇄ Zollfeuer" |]
+               "Erzschlepper »Arminia«", "Erzzug · Zollschatten ⇄ Zollfeuer"
+               "Schubschlepper »Gibt es nicht«", "Kraken · schiebt Baken, die keiner kennt"
+               "Wartungsdrohne »Teutoburger«", "Mantis-IV · putzt die Bakenlinsen"
+               "Lazarett »Nebelstation«", "Aesculap · Lazarettdienst am Nebelrand"
+               "Schnellretter »Sirene«", "Nothelfer · Schnellrettung im Schleier" |]
+        | "nordermuend" ->
+            [| "Kontorpendel »Nordermünd«", "Hauptlinie · Kronwerk ⇄ Morgenlicht"
+               "Lotsenbarkasse »Kronwerk«", "Dockdienst · Hauptkai Kronwerk"
+               "Reeder-Yacht »Hansa IV«", "Kontor-Linie · Akkreditierter Verkehr"
+               "AETHER TARIFF-04", "AETHER · Zollstreife Hauptkai"
+               "AETHER TARIFF-09", "AETHER · Flankenschutz backbord"
+               "AETHER AUDIT-11", "AETHER · Flankenschutz steuerbord"
+               "Kontorschlepper »Norderwall«", "Erzzug · Nordergrund ⇄ Kronwerk"
+               "Kontorschlepper »Süderwall«", "Erzzug · Ostplate ⇄ Kronwerk"
+               "Kranschiff »Reiherstieg«", "Fabrica · Wartung der Portalkräne"
+               "Zollkreuzer »Zollamt II«", "Justitia · Konzessionsprüfung Hauptstrom"
+               "Lotsenkreuzer »Lotse Eins«", "Arkona · Bergungsbereitschaft Kronwerk" |]
         | _ -> [||]
 
     let private schedules (sector: SectorDef) =
@@ -384,9 +523,27 @@ module Traffic =
             let across = Vec3.cross along Vec3.up
             let length = sqrt (delta.X*delta.X + delta.Z*delta.Z)
             let at d x y = along*d + across*x + Vec3.up*y
-            local [|at -55.0 88.0 151.0; at 80.0 138.0 161.0; at (length*0.66) 98.0 175.0
-                    at (length*0.78) 8.0 177.0; at (length*0.65) -100.0 188.0
-                    at 55.0 -128.0 173.0; at -98.0 -40.0 159.0|] 26.0 0.05
+            if sector.Id = "nordermuend" then
+                // Reeder-Yacht »Hansa IV« loops wide north of Stromspanne and Nordmark towers.
+                local [|at -60.0 165.0 158.0; at 360.0 420.0 176.0; at (length*0.44) 680.0 210.0
+                        at (length*0.58) 640.0 220.0; at (length*0.50) 420.0 340.0
+                        at 620.0 320.0 230.0; at -95.0 110.0 164.0|] 28.0 0.05
+            else
+                local [|at -55.0 88.0 151.0; at 80.0 138.0 161.0; at (length*0.66) 98.0 175.0
+                        at (length*0.78) 8.0 177.0; at (length*0.65) -100.0 188.0
+                        at 55.0 -128.0 173.0; at -98.0 -40.0 159.0|] 26.0 0.05
+        // Industrieschiffe passen durch kein Sprungtor. Sie ziehen langsame Runden weit draußen,
+        // über oder unter der Anflugachse des Hafens, außerhalb der Geleitverbände, Tore und Erznester
+        // und neben der Hochstraße des Registrars. Zwei Schiffe eines Sektors teilen sich keine Höhe.
+        let circuit radius y wobble speed phase =
+            local [| for k in 0..11 ->
+                       let a = float k * Math.PI / 6.0
+                       v (cos a*radius) (y + sin (2.0*a)*wobble) (sin a*radius) |] speed phase
+        // Wartungsdrohnen umrunden die Außenhaut des Hafens.
+        let hullRound radius y phase =
+            local [| for k in 0..7 ->
+                       let a = float k * Math.PI / 4.0
+                       v (cos a*radius) (y + sin (2.0*a)*8.0) (sin a*radius) |] 7.0 phase
         let patrolLane () =
             local [|v -175.0 256.0 274.0; v -385.0 276.0 45.0; v -297.0 293.0 -223.0
                     v 35.0 310.0 -354.0; v 351.0 287.0 -182.0; v 308.0 264.0 101.0
@@ -396,16 +553,16 @@ module Traffic =
            | MiningDepot | Refinery | OrbitalYard -> yield single ShipClass.Tug (tugLane ())
            | _ -> ()
            match sector.Id with
-           | "outer-belt" | "frontier-drift" | "kepler-yard" | "aether-relay" | "morgenlicht-bastion" ->
+           | "outer-belt" | "frontier-drift" | "kepler-yard" | "aether-relay" | "morgenlicht-bastion" | "nordermuend" ->
                yield single ShipClass.Liner (linerLane ())
            | "schleierpass" -> yield single ShipClass.Tug (tugLane ())
            | _ -> ()
            match sector.Id with
-           | "morgenlicht-bastion" | "aether-relay" | "slag-refinery" ->
+           | "morgenlicht-bastion" | "aether-relay" | "slag-refinery" | "nordermuend" ->
                let patrol = patrolLane ()
                yield single ShipClass.Frigate patrol
                yield flight ShipClass.Escort patrol (v -64.0 8.0 66.0)
-               if sector.Id = "morgenlicht-bastion" then
+               if sector.Id = "morgenlicht-bastion" || sector.Id = "nordermuend" then
                    yield flight ShipClass.Escort patrol (v 64.0 8.0 66.0)
            | "outer-belt" | "kepler-yard" | "kaltstrom" ->
                yield single ShipClass.Escort (patrolLane ())
@@ -433,22 +590,32 @@ module Traffic =
                                      yield port + v (cos a * 3900.0) (sin a * 1350.0 + cos a * 500.0) (sin a * 3900.0) |] 48.0 0.66)
            // Ofenhausen: a slag train to the slag tongue and an ore train from the cooling heap.
            if sector.Id = "slag-refinery" then
-               yield single ShipClass.Tug (oreRun port (v -800.0 -40.0 260.0) 12.0 0.27)
-               yield single ShipClass.Tug (oreRun port (v 420.0 -20.0 -180.0) 13.5 0.74)
+               yield single ShipClass.Tug (oreRun port OfenLayout.schlackenZunge 12.0 0.27)
+               yield single ShipClass.Tug (oreHaul port OfenLayout.kuehlHalde 32.0 0.74)
            // Echo Wesel: the buoy keeper and a prospector cutter work the two drift nests.
            if sector.Id = "frontier-drift" then
                // Both return legs dive under the free sick bay below the port.
-               yield single ShipClass.Tug (oreRunAt 45.0 0.0 port (v -560.0 20.0 -480.0) 12.5 0.43)
-               yield single ShipClass.Tug (oreRunAt 30.0 0.0 port (v 120.0 -60.0 120.0) 13.0 0.88)
+               let driftRun (nest: Vec3) drop speed phase =
+                   let dir = Vec3.normalize (nest-port)
+                   let side = Vec3.normalize (Vec3.cross dir Vec3.up)
+                   let turn = nest - dir*190.
+                   let mid = Vec3.lerp port nest 0.5
+                   timetable [|port + dir*170. + side*45. - Vec3.up*90.
+                               mid + side*80.; turn - dir*60. + side*45.; turn
+                               turn - dir*60. - side*52.; mid - side*85. - Vec3.up*drop
+                               port + dir*160. - side*25. - Vec3.up*210.
+                               port + dir*110. + side*15. - Vec3.up*165.|] speed phase
+               yield single ShipClass.Tug (driftRun EchoLayout.nest 165. 21. 0.43)
+               yield single ShipClass.Tug (driftRun EchoLayout.grave 150. 22. 0.88)
            // Docksburg: two tows haul hull parts out to the slipways (SectorFields hotspots).
            if sector.Id = "kepler-yard" then
                yield single ShipClass.Tug (oreRun port (v 0.0 -40.0 60.0) 10.5 0.19)
                yield single ShipClass.Tug (oreRun port (v -650.0 30.0 -650.0) 11.0 0.66)
            // Bochummen: a survey ferry to the antenna field and a tape courier to the barrier buoys.
            if sector.Id = "aether-relay" then
-               yield single ShipClass.Shuttle (oreRun port (v 100.0 -30.0 -100.0) 15.0 0.35)
+               yield single ShipClass.Shuttle (oreRun port ThetaLayout.array 15.0 0.35)
                // The courier flies its whole run above the far direction finder, which sits right below it.
-               yield single ShipClass.Shuttle (oreRunAt -50.0 120.0 port (v -750.0 40.0 -500.0) 16.0 0.81)
+               yield single ShipClass.Shuttle (oreRunAt -50.0 120.0 port ThetaLayout.bermuda 16.0 0.81)
            // Herrfort: the tithe ore train to the rampart vein and an ammunition lighter to the north platform.
            if sector.Id = "morgenlicht-bastion" then
                yield single ShipClass.Tug (oreRun port (v -760.0 0.0 -560.0) 12.0 0.52)
@@ -464,7 +631,93 @@ module Traffic =
            // Bielefehlt: a beacon tender checks the Sparrenburg row, an ore tug works the toll shadow.
            if sector.Id = "schleierpass" then
                yield single ShipClass.Shuttle (oreRun port (v -600.0 -20.0 -700.0) 13.0 0.24)
-               yield single ShipClass.Tug (oreRun port (v 350.0 -80.0 -950.0) 12.0 0.68) |]
+               yield single ShipClass.Tug (oreRun port (v 350.0 -80.0 -950.0) 12.0 0.68)
+           // Nordermünd: Konzessionsschlepper zu Nordergrund und Ostplate.
+           if sector.Id = "nordermuend" then
+               yield single ShipClass.Tug (oreHaul port NordermuendLayout.nordergrund 36.0 0.25)
+               yield single ShipClass.Tug (oreHaul port NordermuendLayout.ostplate 34.0 0.72)
+           // Zivile Industrieflotte: nicht jede Klasse in jedem Sektor, sondern dort, wo ihre Arbeit liegt.
+           match sector.Id with
+           | "outer-belt" ->
+               // Gütsel ist kilometerweit: beide Rundkurse liegen außerhalb der treibenden Herde.
+               yield single ShipClass.Hephaistos (circuit 2500.0 451.5 40.0 11.0 0.10)
+               yield single ShipClass.Bergmesser (circuit 2650.0 -370.7 40.0 8.0 0.55)
+               yield single ShipClass.MantisIV (hullRound 180.0 120.0 0.30)
+           | "slag-refinery" ->
+               yield single ShipClass.Vulcanus (circuit 1200.0 211.9 40.0 9.0 0.20)
+               yield single ShipClass.Hephaistos (circuit 1200.0 -251.5 40.0 11.0 0.65)
+           | "frontier-drift" ->
+               yield single ShipClass.Scrav (circuit 1200.0 -192.0 40.0 10.0 0.40)
+               yield single ShipClass.TitanGas (circuit 1200.0 261.4 40.0 11.0 0.85)
+           | "kepler-yard" ->
+               // Bauschiff »Helling Drei« zieht eine weite Baustellen-Runde unterhalb von 0412,
+               // Nullmaß und Jahrnull (frei von Dock 00 und allen Verkehrsbahnen).
+               yield single ShipClass.Fabrica
+                   (timetable [| v -1120. -185. -1240.; v -1340. -160. -320.; v -760. -195. 520.
+                                 v 480. -215. 560.; v 1180. -180. -220.; v 920. -170. -1280.
+                                 v 0. -195. -1540. |] 11.5 0.15)
+               // Schubschlepper »Langer Heinrich« pendelt schwer beladen zwischen Werft-Ost
+               // und Materialprahm Marga / Bruchlinie (weit außerhalb von AETHER SPRUNG!).
+               yield single ShipClass.Kraken
+                   (timetable [| v 980. -310. -180.; v 1640. -350. 280.; v 2460. -410. 860.
+                                 v 3060. -425. 1360.; v 2920. -365. 1840.; v 2180. -355. 1280.
+                                 v 1420. -330. 680.; v 960. -310. 240. |] 17.0 0.60)
+               yield single ShipClass.MantisIV (hullRound 160.0 100.0 0.70)
+           | "aether-relay" ->
+               yield single ShipClass.MantisIV (hullRound 160.0 120.0 0.45)
+           | "morgenlicht-bastion" ->
+               yield single ShipClass.Hephaistos (circuit 1200.0 231.5 40.0 11.0 0.35)
+           | "kaltstrom" ->
+               yield single ShipClass.TitanGas (circuit 1200.0 -161.4 40.0 11.0 0.25)
+               yield single ShipClass.Kraken (circuit 1200.0 205.0 40.0 14.0 0.75)
+           | "wracksaum" ->
+               yield single ShipClass.Scrav (circuit 1200.0 -132.0 40.0 10.0 0.05)
+               yield single ShipClass.Kraken (circuit 1200.0 105.0 40.0 14.0 0.50)
+           | "schleierpass" ->
+               yield single ShipClass.Kraken (circuit 1200.0 -105.0 40.0 14.0 0.90)
+               yield single ShipClass.MantisIV (hullRound 340.0 200.0 0.20)
+           | "nordermuend" ->
+               yield single ShipClass.Fabrica (circuit 2100.0 620.0 40.0 11.0 0.35)
+           | _ -> ()
+           // Kommunal-, Medizin-, Verwaltungs- und Rettungsflotte (eigene Höhen und Radien).
+           match sector.Id with
+           | "outer-belt" ->
+               yield single ShipClass.Arkona (circuit 2350.0 520.0 45.0 13.0 0.42)
+               yield single ShipClass.Rescue3 (hullRound 210.0 152.0 0.12)
+           | "slag-refinery" ->
+               yield single ShipClass.OrbitalSan (circuit 1380.0 -355.0 35.0 9.0 0.30)
+               yield single ShipClass.IgnisIV (circuit 480.0 185.0 20.0 18.0 0.80)
+           | "frontier-drift" ->
+               yield single ShipClass.Aquapura (circuit 1360.0 350.0 35.0 11.0 0.18)
+               yield single ShipClass.Nothelfer (circuit 460.0 195.0 20.0 18.0 0.62)
+           | "kepler-yard" ->
+               // Zollkreuzer »Prüfbericht« fliegt eine hohe Inspektionsrunde über Trockendock B,
+               // Zählhof 412, Rissprüfung 06 und nördlich über die Null-Achse zurück.
+               yield single ShipClass.Justitia
+                   (timetable [| v 460. 680. -1480.; v 1860. 700. -2520.; v 3680. 720. -3160.
+                                 v 4620. 710. -2920.; v 3580. 700. -1420.; v 2280. 720. -880.
+                                 v 820. 710. -640.; v -320. 690. -1040. |] 26.0 0.50)
+               yield single ShipClass.Rescue3 (hullRound 195.0 -90.0 0.25)
+           | "aether-relay" ->
+               yield single ShipClass.Aesculap (circuit 1420.0 -260.0 40.0 10.0 0.38)
+               yield single ShipClass.Justitia (circuit 1360.0 365.0 30.0 14.0 0.82)
+           | "morgenlicht-bastion" ->
+               yield single ShipClass.Justitia (circuit 1380.0 -240.0 30.0 14.0 0.15)
+               yield single ShipClass.IgnisIV (hullRound 285.0 155.0 0.72)
+           | "kaltstrom" ->
+               yield single ShipClass.Aquapura (circuit 1360.0 345.0 35.0 11.0 0.55)
+               yield single ShipClass.Nothelfer (circuit 460.0 -230.0 20.0 18.0 0.14)
+           | "wracksaum" ->
+               yield single ShipClass.OrbitalSan (circuit 1400.0 -310.0 35.0 9.0 0.22)
+               yield single ShipClass.Arkona (circuit 1360.0 350.0 35.0 13.0 0.68)
+               yield single ShipClass.Rescue3 (hullRound 170.0 -80.0 0.44)
+           | "schleierpass" ->
+               yield single ShipClass.Aesculap (circuit 1420.0 320.0 40.0 10.0 0.33)
+               yield single ShipClass.Nothelfer (hullRound 265.0 -140.0 0.78)
+           | "nordermuend" ->
+               yield single ShipClass.Justitia (circuit 2200.0 -520.0 30.0 15.0 0.18)
+               yield single ShipClass.Arkona (circuit 2050.0 740.0 35.0 13.0 0.65)
+           | _ -> () |]
         |> Array.mapi (fun i flight ->
             match Array.tryItem i (callsigns sector.Id) with
             | Some (callsign, duty) -> { flight with Callsign=callsign; Duty=duty }
@@ -536,7 +789,7 @@ module Traffic =
                     [ ShipClass.Panther,v -355. 48. 348.; ShipClass.Cougar,v 325. 35. 306.
                       ShipClass.Margay,v -112. -24. -329.; ShipClass.Margay,v 112. -24. -329. ]
             | "frontier-drift" ->
-                formation "KOMPASS" (orbit 446. 425.) 21. ShipClass.Osmium
+                formation "KOMPASS" (orbit 446. 1090.) 21. ShipClass.Osmium
                     [ ShipClass.Iridium,v -202. 19. 158.; ShipClass.Rhodium,v 161. 38. 121.
                       ShipClass.Niob,v -88. -20. -162.; ShipClass.Niob,v 88. -20. -162. ]
             | "kaltstrom" ->
@@ -553,6 +806,15 @@ module Traffic =
                 formation "LOTSE" (orbit 340. 335.) 38. ShipClass.Rhodium
                     [ ShipClass.Beryllium,v -38. 7. 36.; ShipClass.Beryllium,v 38. 7. 36.
                       ShipClass.Tantal,v 0. -11. -43. ]
+            | "nordermuend" ->
+                formation "STAMMGARDE" (orbit 720. -760.) 19. ShipClass.Smilodon
+                    [ ShipClass.Jaguar,v -450. 55. 410.
+                      ShipClass.Panther,v 420. 45. 370.
+                      ShipClass.Cougar,v 0. -50. -470.
+                      ShipClass.Luchs,v -290. -35. -340.
+                      ShipClass.Gepard,v 280. -35. -330.
+                      ShipClass.Ocelot,v -195. 60. 310.
+                      ShipClass.Ocelot,v 195. 60. 310. ]
             | _ -> [||]
         let stealthOrbit =
             match sector.Id with
@@ -580,7 +842,83 @@ module Traffic =
             | _ -> [||]
         Array.concat [| fleetOrbit; corsairOrbit; stealthOrbit |]
 
-    let manifests = Universe.sectors |> Array.map (fun sector -> Array.append (schedules sector) (deployment sector))
+    /// Zwei versetzte Taxen am gelben Steig. Die Sozialraupe hat einen
+    /// eigenen Anflug unterhalb der Taxispur und hält am türkisfarbenen Steig.
+    let private commuters (sector: SectorDef) =
+        let port x y z = sector.Outpost.Position+v x y z
+        let line (site: CivilStations.Site) hatch speed hold (points: Vec3[]) =
+            let stops = Array.zeroCreate points.Length
+            stops.[0] <- hold
+            stops.[6] <- hold
+            let dock = { Center=site.Position; Up=Quat.up site.Rotation
+                         Hatch=site.Position+Quat.rotateVec3 site.Rotation hatch }
+            { schedule points speed 0. stops with Platform=Some dock }
+        let ride kind lane phase name duty =
+            { Class=kind; Lane={lane with Offset=phase*lane.Period}; WingOffset=Vec3.zero
+              Callsign=name; Duty=duty }
+        if sector.Id = "outer-belt" then
+            let home x y z = Habitats.worldPoint (v x y z)
+            let bus = line Habitats.district (Habitats.platform true) 15. 12.
+                          [|Habitats.worldPoint Habitats.busStop;home 5. -26. -93.;home 14. -31. -163.
+                            port 40. -405. -12.;port 17. -221. -17.;port -5. -114. -30.
+                            port -50. -103. -41.;port -86. -212. -66.;port -50. -424. -10.
+                            home -103. 13. -135.;home -54. -26. -93.|]
+            let cab = line Habitats.district (Habitats.platform false) 22. 6.
+                          [|Habitats.worldPoint Habitats.taxiStop;home 6. 23. -81.;home 28. 66. -146.
+                            port 181. -410. 18.;port 155. -172. 26.;port 140. -64. 58.
+                            port 86. -60. 32.;port 72. -190. -23.;port 102. -488. -40.
+                            home 105. 13. -123.;home 43. 23. -81.|]
+            let park x y z = Habitats.seepark.Position+Quat.rotateVec3 Habitats.seepark.Rotation (v x y z)
+            let lake = line Habitats.seepark Habitats.parkPlatform 22. 6.
+                           [|park -NeighbourhoodMeshes.taxiDoor.Z -4. -54.;park -35. 14. -78.;park -86. 29. -129.
+                             port -10. 448. 454.;port -27. 268. 237.;port -27. 122. 146.
+                             port 49. 95. 80.;port 115. 118. 199.;port 188. 306. 395.
+                             park 79. 24. -153.;park 33. 14. -78.|]
+            [|ride ShipClass.Taxi cab 0. "Raumtaxi »Hummel«" "Goldkäfer · Sonnengärten ↔ Kestrel"
+              ride ShipClass.Taxi cab 0.5 "Raumtaxi »Biene«" "Goldkäfer · Sonnengärten ↔ Kestrel"
+              ride ShipClass.Sozialraupe bus 0. "Sozialraupe »Gartenlinie«" "Linie G1 · Sonnengärten ↔ Kestrel"
+              ride ShipClass.Taxi lake 0. "Raumtaxi »Falter«" "Goldkäfer · Seepark ↔ Kestrel"|]
+        elif sector.Id = "aether-relay" then
+            // Durch den Keller des Relais, unterhalb der Registerpatrouille.
+            let home x y z = ThetaLayout.homes + v x y z
+            let night = line ThetaSites.homes ThetaSites.hatch 48. 10.
+                            [|home 0. -55. -175.; home 85. -55. -175.; home 395. -65. -260.
+                              port -1760. -650. 860.; port -650. -488. 136.; port -337. -481. -61.
+                              port -84. -169. -72.; port -47. -388. 178.; port -594. -468. 587.
+                              port -1980. -770. 1170.; home -198. -116. -385.; home -91. -55. -175.|]
+            [|ride ShipClass.Sozialraupe night 0.17 "Nachtbus »Pausenzeichen«" "Horchschicht · Nachtzeile ↔ Theta"|]
+        elif sector.Id = "kepler-yard" then
+            // Docksburg-Nahverkehr mit echten Steighalten und Fluggastbrücken:
+            // 1. Werft-Shuttle »Stempelkarte«: Kepler-07 ↔ Wohnschiff »Nietstadt« (8 s Halt am Pier!)
+            // 2. Schicht-Taxi »Eisläufer«: Kepler-07 ↔ Randstation »Eiswarte« über dem Eiswelt-Abgrund
+            // 3. Werft-Taxi »Klarlack«: Nietstadt → durch die offene Waschanlage »Klarspüler«!
+            let niet x y z = KeplerHabitats.nietstadt.Position + v x y z
+            let warte x y z = KeplerHabitats.eiswarte.Position + v x y z
+            let shuttle =
+                line KeplerHabitats.nietstadt (v 112. -10. 0.) 26. 8.
+                    [| niet 138. -10. 0.; niet 210. 32. -195.; v 1420. 475. -910.
+                       v 660. 390. -720.; port 270. 265. -120.; port 188. 225. -80.
+                       port 148. 220. -35.; port 218. 205. 88.; v 690. 285. -260.
+                       v 1440. 270. -390.; niet 145. -125. 70. |]
+            let iceCab =
+                line KeplerHabitats.eiswarte (v 52. 22. -24.) 34. 6.
+                    [| warte 84. 22. -42.; warte 158. 42. -148.; v -1200. -265. 1240.
+                       v -650. -220. 540.; port -260. -175. 360.; port -185. -155. 210.
+                       port -140. -145. 135.; port -240. -170. 150.; v -800. -235. 410.
+                       v -1360. -290. 1080.; warte 46. 10. -148. |]
+            let washCab =
+                line KeplerHabitats.nietstadt (v 68. 52. -74.) 22. 6.
+                    [| niet 92. 52. -96.; v 1900. 455. -600.; v 1980. 395. -480.
+                       v 1980. 380. -395.; v 1980. 380. -320.; v 1980. 380. -245.
+                       v 1980. 375. -158.; v 2090. 435. -182.; v 2130. 505. -380.
+                       v 2040. 525. -645.; v 1810. 515. -730. |]
+            [| ride ShipClass.Sozialraupe shuttle 0.0 "Werft-Shuttle »Stempelkarte«" "Werkslinie · Nietstadt ↔ Kepler-07"
+               ride ShipClass.Taxi iceCab 0.25 "Schicht-Taxi »Eisläufer«" "Randlinie · Eiswarte ↔ Kepler-07"
+               ride ShipClass.Taxi washCab 0.50 "Werft-Taxi »Klarlack«" "Pendel · Nietstadt → Waschanlage Klarspüler" |]
+        else [||]
+
+    let manifests = Universe.sectors |> Array.map (fun sector ->
+        Array.concat [|schedules sector; deployment sector; commuters sector|])
     let private encounterClass = function
         | Seizure.Liner -> ShipClass.Liner
         | Seizure.Frigate -> ShipClass.Frigate
@@ -595,7 +933,70 @@ module Traffic =
     let capacity = rosterLimits |> Array.map Array.length |> Array.max
     let driveCapacity =
         rosterLimits |> Array.map (Array.sumBy (fun kind -> models.[int kind].Drives.Length)) |> Array.max
-    let lampCapacity = driveCapacity + 2*capacity + 1
+
+    // Die Baugruppen werden pro Typ hochgeladen. Die Bewegung in lokalen
+    // Schiffskoordinaten ist eine Funktion der gespeicherten Sektorzeit.
+    type private Machine =
+        { Batch: int; Size: float; Position: float -> Vec3; Rotation: float -> Quat }
+
+    type private Signal =
+        | NoSignal
+        | LightBar of (Vec3 * float)
+        | Flow of Vec3[]
+        | Furnace
+        | Welding
+        | Probe
+
+    let gearMeshes = Array.append CivicMeshes.heads [|IndustryMeshes.gantry; IndustryMeshes.crane|]
+
+    let private equipment =
+        let mounted (m: CivicMeshes.Mount) =
+            { Batch=int m.Head; Size=m.Size; Position=(fun _ -> m.Pivot); Rotation=(fun t -> CivicMeshes.rotation t m) }
+        let gantry =
+            { Batch=CivicMeshes.heads.Length; Size=1.; Position=IndustryMeshes.gantryPosition; Rotation=(fun _ -> Quat.identity) }
+        let crane pivot size arc =
+            { Batch=CivicMeshes.heads.Length+1; Size=size; Position=(fun _ -> pivot)
+              Rotation=(fun t -> Quat.fromAxisAngle Vec3.up (arc*sin (t*0.29))) }
+        let pair head size pivots =
+            pivots |> Array.map (fun p -> mounted {Head=head; Pivot=p; Size=size})
+        let service mounts bar = Some (Array.map mounted mounts, LightBar bar)
+        models |> Array.mapi (fun i _ ->
+            match enum<ShipClass> i with
+            | ShipClass.Hephaistos -> Some ([|gantry|], NoSignal)
+            | ShipClass.Vulcanus -> Some ([||], Furnace)
+            | ShipClass.Bergmesser ->
+                Some (pair CivicMeshes.Head.Roller IndustryMeshes.bergmesserScale IndustryMeshes.bergmesserRollers, NoSignal)
+            | ShipClass.TitanGas -> Some ([||], Flow IndustryMeshes.titanValves)
+            | ShipClass.Scrav -> Some ([|crane IndustryMeshes.scravCrane 1.16 0.39|], NoSignal)
+            | ShipClass.Fabrica -> Some ([|crane IndustryMeshes.fabricaCrane 1. 0.75|], Welding)
+            | ShipClass.Kraken -> Some (pair CivicMeshes.Head.Lamp 1.31 IndustryMeshes.krakenLamps, NoSignal)
+            | ShipClass.MantisIV -> Some ([||], Probe)
+            | ShipClass.Aesculap -> service CivicMeshes.aesculapGear CivicMeshes.aesculapBar
+            | ShipClass.OrbitalSan -> Some (Array.map mounted CivicMeshes.orbitalSanGear, NoSignal)
+            | ShipClass.Justitia -> Some (Array.map mounted CivicMeshes.justitiaGear, NoSignal)
+            | ShipClass.Arkona -> service CivicMeshes.arkonaGear CivicMeshes.arkonaBar
+            | ShipClass.Aquapura -> Some ([||], Flow CivicMeshes.aquapuraFlow)
+            | ShipClass.Nothelfer -> service CivicMeshes.nothelferGear CivicMeshes.nothelferBar
+            | ShipClass.IgnisIV -> service CivicMeshes.ignisGear CivicMeshes.ignisBar
+            | ShipClass.Rescue3 -> service CivicMeshes.rescue3Gear CivicMeshes.rescue3Bar
+            | _ -> None)
+
+    let private equipmentCapacity count =
+        rosterLimits |> Array.map (Array.sumBy (fun kind ->
+            match equipment.[int kind] with
+            | Some (gear,signal) -> count gear signal
+            | None -> 0)) |> Array.max
+
+    let gearCapacity = gearMeshes |> Array.mapi (fun i _ ->
+        equipmentCapacity (fun gear _ -> gear |> Array.sumBy (fun m -> if m.Batch = i then 1 else 0)))
+
+    let lampCapacity =
+        let workLights = equipmentCapacity (fun _ signal ->
+            match signal with
+            | NoSignal -> 0
+            | Furnace -> IndustryMeshes.vulcanusFurnaces.Length
+            | _ -> 1)
+        driveCapacity + 2*capacity + 1 + workLights
 
     let shipPose flight time =
         let p,q = pose flight.Lane time
@@ -631,9 +1032,108 @@ module Traffic =
         { Class: ShipClass; Position: Vec3; Rotation: Quat; Scale: float; Thrust: float
           Name: string; Detail: string; Claimed: bool; Broadcast: bool }
 
+    /// Torfrachter einer gesperrten Linie (WIRTSCHAFT_2601AE.md, Stufe 4). Er fliegt bis vor sein Tor,
+    /// bremst weich ab und wartet; wird die Linie frei, fährt er weich wieder an. Phase 0 fährt nach Plan
+    /// um Shift versetzt, Phase 1 hält bei der Fahrplanzeit Stop (Mark: Ende des Bremsens), Phase 2
+    /// fährt ab Mark von Stop aus wieder an. Sector nennt den Sektor, für den der Stand gilt.
+    type Holding =
+        { mutable Sector: int; mutable Reason: string; mutable Phase: int
+          mutable Shift: float; mutable Stop: float; mutable Mark: float }
+
+    /// Brems- und Anfahrzeit eines Torfrachters in Sekunden.
+    [<Literal>]
+    let HoldEase = 8.0
+
+    let holdings () =
+        Array.init capacity (fun _ -> { Sector = -1; Reason = ""; Phase = 0; Shift = 0.0; Stop = 0.0; Mark = 0.0 })
+
+    /// Wartepunkt vor dem Tor: der Anflugpunkt der Kehre, deren Scheitel 40 m über der Mitte ihrer
+    /// beiden Nachbarpunkte liegt (siehe routes). -1, wenn die Bahn keine solche Kehre hat.
+    let holdPoint (lane: Route) =
+        let p = lane.Points
+        seq { 1 .. p.Length - 3 }
+        |> Seq.tryFind (fun k -> Vec3.distance ((p.[k] + p.[k+2]) * 0.5 + v 0.0 40.0 0.0) p.[k+1] < 0.01)
+        |> Option.defaultValue -1
+
+    let private laneTime (h: Holding) time =
+        match h.Phase with
+        | 1 ->
+            let rest = h.Mark - time
+            if rest >= HoldEase then time + h.Shift
+            elif rest > 0.0 then h.Stop - rest * rest / (2.0 * HoldEase)
+            else h.Stop
+        | 2 ->
+            let d = time - h.Mark
+            if d <= 0.0 then h.Stop
+            elif d < HoldEase then h.Stop + d * d / (2.0 * HoldEase)
+            else h.Stop + d - HoldEase * 0.5
+        | _ -> time + h.Shift
+
+    let private pace (h: Holding) time =
+        match h.Phase with
+        | 1 -> max 0.0 (min 1.0 ((h.Mark - time) / HoldEase))
+        | 2 -> max 0.0 (min 1.0 ((time - h.Mark) / HoldEase))
+        | _ -> 1.0
+
+    /// Je Tor des Sektors ein Grund, aus dem sein Torfrachter wartet (leer: er fährt). Mit arrived gilt
+    /// der Stand neu, wie beim Sprung in den Sektor: Wartende stehen sofort am Tor, alle anderen fahren
+    /// nach Fahrplan. Sonst bremsen neue Wartende vor dem Tor ab, und freigegebene fahren weich an.
+    let hold (holds: Holding[]) sector time (reasons: string[]) arrived =
+        if arrived || (holds.Length > 0 && holds.[0].Sector <> sector) then
+            for h in holds do
+                h.Sector <- sector
+                h.Reason <- ""
+                h.Phase <- 0
+                h.Shift <- 0.0
+                h.Stop <- 0.0
+                h.Mark <- 0.0
+        let flights = manifests.[sector]
+        for i in 0 .. (min reasons.Length (min holds.Length flights.Length)) - 1 do
+            let h = holds.[i]
+            let lane = flights.[i].Lane
+            let k = holdPoint lane
+            if k < 1 then h.Reason <- ""
+            else
+                if h.Phase = 2 && time - h.Mark >= HoldEase then
+                    h.Phase <- 0
+                    h.Shift <- h.Stop - h.Mark - HoldEase * 0.5
+                let now = laneTime h time
+                let reason = reasons.[i]
+                if reason <> "" && h.Phase <> 1 then
+                    let period = lane.Period
+                    let basis = ((lane.Ends.[k-1] - lane.Offset) % period + period) % period
+                    if arrived then
+                        // Steht schon am Tor, unabhängig von der Uhr, die nach dem Laden neu laufen kann.
+                        h.Stop <- basis
+                        h.Mark <- -1e9
+                    else
+                        // Mitten im Anfahren wieder anhalten: von der jetzigen Fahrplanzeit aus weiter.
+                        if h.Phase = 2 then h.Shift <- now - time
+                        let stop = basis + period * ceil ((now + HoldEase * 0.5 - basis) / period)
+                        h.Stop <- stop
+                        h.Mark <- stop - h.Shift + HoldEase * 0.5
+                    h.Phase <- 1
+                elif reason = "" && h.Phase = 1 then
+                    if h.Mark - time >= HoldEase then h.Phase <- 0
+                    else
+                        h.Phase <- 2
+                        h.Stop <- now
+                        h.Mark <- time
+                h.Reason <- reason
+
+    /// Lage eines Flugs mit Halt am Tor und sein Schub von 0 bis 1.
+    let heldPose (holds: Holding[]) sector i flight time =
+        if i < holds.Length && holds.[i].Sector = sector then
+            let h = holds.[i]
+            let p, q = shipPose flight (laneTime h time)
+            p, q, pace h time
+        else
+            let p, q = shipPose flight time
+            p, q, 1.0
+
     type Fleet =
-        { Hulls: InstanceBatch[]; Bridge: InstanceBatch; Optic: InstanceBatch
-          Scan: InstanceBatch; Contacts: Contact option[] }
+        { Hulls: InstanceBatch[]; Gear: InstanceBatch[]; Bridge: InstanceBatch; Optic: InstanceBatch
+          Scan: InstanceBatch; Contacts: Contact option[]; Holds: Holding[] }
 
     let private scanTrace () =
         let b = MeshBuilder()
@@ -662,10 +1162,25 @@ module Traffic =
             batch.Shininess <- if model.Aether then 50.0 elif isStealth model then 56.0 else 36.0
             batch.Specular <- if model.Aether then 0.39 elif isStealth model then 0.42 else 0.26
             batch)
-        { Hulls=hulls; Bridge=Renderer.createBatch renderer (Renderer.createMesh renderer (bridgeMesh ())) 1 Opaque
+        let gear = gearMeshes |> Array.mapi (fun i mesh ->
+            Renderer.createBatch renderer (Renderer.createMesh renderer (mesh ())) gearCapacity.[i] Opaque)
+        { Hulls=hulls; Gear=gear; Bridge=Renderer.createBatch renderer (Renderer.createMesh renderer (bridgeMesh ())) 3 Opaque
           Optic=Renderer.createBatch renderer (Renderer.createMesh renderer (AttendanceMeshes.head ())) 1 Opaque
           Scan=Renderer.createBatch renderer (Renderer.createMesh renderer (scanTrace ())) 1 Additive
-          Contacts=Array.create capacity None }
+          Contacts=Array.create capacity None; Holds=holdings () }
+
+    /// Die Schleuse folgt dem Fahrplan. Sie ist vor Abfahrt vollständig eingefahren.
+    let private passengerBridge fleet flight (dock: Platform) time position rotation =
+        let lane = flight.Lane
+        let t = (time+lane.Offset)%lane.Period
+        let u = min 1. (min t (lane.Stops.[0]-t)/1.4)
+        if u>0. then
+            let bus = flight.Class=ShipClass.Sozialraupe
+            let door = if bus then NeighbourhoodMeshes.sozialraupeDoor else NeighbourhoodMeshes.taxiDoor
+            let span = position+Quat.rotateVec3 rotation door-dock.Hatch
+            let length = Vec3.length span * (u*u*(3.-2.*u))
+            InstanceBatch.push fleet.Bridge dock.Hatch (Quat.lookRotation -span dock.Up)
+                (v 1.24 1.24 length) 1. 1. 1. 0.
 
     let private stageEncounter fleet slot site t =
         let phase = Seizure.phase t
@@ -731,8 +1246,45 @@ module Traffic =
         let reach = max 1600. (min 2600. (radius*18.))
         Vec3.distanceSq eye ship.Position < reach*reach
 
+    let internal pushEquipment fleet (ship: Contact) time halo =
+        match equipment.[int ship.Class] with
+        | None -> ()
+        | Some (gear,signal) ->
+            let p,q,k = ship.Position,ship.Rotation,ship.Scale
+            for m in gear do
+                let pivot = p + Quat.rotateVec3 q (m.Position time*k)
+                let rotation = q * m.Rotation time
+                InstanceBatch.push fleet.Gear.[m.Batch] pivot rotation (Vec3.one*(k*m.Size)) 1. 1. 1. 0.
+            match signal with
+            | LightBar ((_,size) as lights) ->
+                let phase = time % 1.2
+                let flash = phase % 0.6
+                if flash < 0.11 || (flash > 0.18 && flash < 0.26) then
+                    let red = phase < 0.6
+                    let lens = CivicMeshes.barLens lights (if red then -1. else 1.) + Vec3.up*(size*0.34)
+                    let r,g,b = if red then 1.44,0.10,0.05 else 0.11,0.57,1.52
+                    halo p q (lens*k) (size*k*3.1) r g b
+            | Flow bank ->
+                let active = int (abs time*2.5) % bank.Length
+                halo p q (bank.[active]*k) (k*2.34) 0.12 0.92 1.18
+            | Furnace ->
+                for port in IndustryMeshes.vulcanusFurnaces do
+                    let heat = 1. + 0.13*sin (time*2.4+port.X) + 0.04*sin (time*8.)
+                    halo p q (port*k) (k*14.*heat) 1.32 0.41 0.07
+            | Welding ->
+                let tips = IndustryMeshes.fabricaWelds
+                let t = abs time*0.85
+                if t%1. < 0.64 then
+                    let size = 2.8 + 0.65*sin (t*43.) + 0.41*sin (t*73.)
+                    halo p q (tips.[int t%tips.Length]*k) (size*k) 0.52 0.86 1.42
+            | Probe ->
+                let pulse = 0.5 + 0.5*sin (time*3.1)
+                halo p q (IndustryMeshes.mantisProbe*k) (k*(0.39+0.29*pulse)) 0.14 0.66 1.28
+            | NoSignal -> ()
+
     let push fleet sector seed time player eye flame halo =
         for hull in fleet.Hulls do InstanceBatch.clear hull
+        for batch in fleet.Gear do InstanceBatch.clear batch
         InstanceBatch.clear fleet.Bridge
         InstanceBatch.clear fleet.Optic
         InstanceBatch.clear fleet.Scan
@@ -741,7 +1293,7 @@ module Traffic =
             let flights = manifests.[sector]
             for i in 0..flights.Length-1 do
                 let flight = flights.[i]
-                let p,q = shipPose flight time
+                let p,q,pace = heldPose fleet.Holds sector i flight time
                 let model = models.[int flight.Class]
                 let name, detail =
                     if carriesArcLance flight.Class then
@@ -750,7 +1302,19 @@ module Traffic =
                         model.Name, flight.Callsign + " · " + flight.Duty
                     elif flight.Callsign <> "" then flight.Callsign, flight.Duty
                     else model.Name, (if model.Aether then "AETHER" else "Zivil")
-                fleet.Contacts.[i] <- Some { Class=flight.Class; Position=p; Rotation=q; Scale=1.; Thrust=1.
+                let thrust =
+                    match flight.Lane.Platform with
+                    | None -> pace
+                    | Some dock ->
+                        passengerBridge fleet flight dock time p q
+                        let next,_ = shipPose flight (time+0.1)
+                        min 1. (Vec3.distance p next/1.5)
+                let waiting = if i < fleet.Holds.Length && fleet.Holds.[i].Sector = sector then fleet.Holds.[i].Reason else ""
+                let detail =
+                    if waiting = "" then (if thrust<0.03 then detail+" · Halt" else detail)
+                    elif thrust<0.03 then detail + " · wartet am Tor · " + waiting
+                    else detail + " · fliegt ans Tor · " + waiting
+                fleet.Contacts.[i] <- Some { Class=flight.Class; Position=p; Rotation=q; Scale=1.; Thrust=thrust
                                              Name=name; Detail=detail
                                              Claimed=false; Broadcast=false }
             match Seizure.sites.[sector] with
@@ -764,13 +1328,15 @@ module Traffic =
                     let p,q = ship.Position,ship.Rotation
                     let model = models.[int ship.Class]
                     InstanceBatch.push fleet.Hulls.[int ship.Class] p q (Vec3.one*ship.Scale) 1.0 1.0 1.0 0.0
+                    pushEquipment fleet ship (time + float i*0.37) halo
                     let flare = 1.0 + 0.08*sin (time*3.2 + float i)
-                    let lampLimit = if model.FleetRole <> "" then min 2.8 (model.Radius*0.18) else 2.8
+                    let lampLimit = if model.FleetRole <> "" || equipment.[int ship.Class].IsSome then min 2.8 (model.Radius*0.18) else 2.8
                     let lamp = min lampLimit (1.1 + Vec3.distance eye p*0.002) * ship.Scale
                     let red,green,blue =
                         if isStealth model then 0.18,0.85,1.42
                         elif isNox model then 1.38,0.36,0.08
                         elif isFta model then 1.38,0.61,0.23
+                        elif equipment.[int ship.Class].IsSome && ship.Class <> ShipClass.Aquapura then 1.32,0.64,0.19
                         elif model.FleetRole <> "" then 0.71,0.29,1.3
                         elif model.Aether then 1.2,0.53,0.16 else 0.20,0.64,1.15
                     if ship.Thrust > 0.03 then

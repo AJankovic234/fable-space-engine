@@ -167,16 +167,21 @@ module SectorFields =
                             "Brocken Dicke Berta"; "Schiffsfriedhof Stille Schicht"; "Kometenkern Grubenlampe"
                             "Förderturm Zeche Null"; "Totfeld Stummer Hund" |]
             | "slag-refinery" ->
-                plan SlagStream "Schlackestrom · Erz an der Schlackenzunge und der Kühlhalde, Schlackezüge kippen frische Glut ab" (v 1.0 0.70 0.56) 0.26 0.46
-                    [| nest "Schlackenzunge" (v -800.0 -40.0 260.0) 75.0 36 0.45
-                       nest "Kühlhalde" (v 420.0 -20.0 -180.0) 60.0 26 0.4 |]
-                    [| v -520.0 0.0 -900.0; v 150.0 -30.0 80.0 |]
-                |> named [| "Abstichfeld"; "Schlackebohrer Glück auf" |]
+                plan SlagStream "Schlackestrom · vertikaler Schmelztrichter über der Lavawelt: oben kühl am Gasometer, unten Glut an Hephaistos und in der Brennkammer" (v 1.0 0.70 0.56) 0.26 0.46
+                    [| nest "Schlackenzunge" OfenLayout.schlackenZunge 75.0 36 0.45
+                       nest "Kühlhalde" OfenLayout.kuehlHalde 85.0 32 0.4 |]
+                    // Reihenfolge der Einsatzorte bleibt für Spielstände stabil.
+                    [| OfenLayout.abstichFeld; OfenLayout.glueckAuf
+                       OfenLayout.brennkammer; OfenLayout.alteKrone
+                       OfenLayout.dritteLunge; OfenLayout.kupferblock |]
+                |> named [| "Abstichfeld"; "Schlackebohrer Glück auf"
+                            "Brennkammer"; "Gasometer Alte Krone"
+                            "Filterbank Dritte Lunge"; "Schichtkessel Kupferblock" |]
             | "frontier-drift" ->
                 plan Pockets "Freihafen · Erz im Stimmennest und im Schürfergrab, dazwischen freier Raum für Schmuggler" (v 0.98 0.88 0.76) 0.34 0.58
-                    [| nest "Stimmennest" (v -560.0 20.0 -480.0) 70.0 32 0.5
-                       nest "Schürfergrab" (v 120.0 -60.0 120.0) 65.0 30 0.5 |]
-                    [| v -300.0 40.0 -140.0; v 620.0 10.0 -200.0; v -700.0 -30.0 160.0; v 760.0 -40.0 -720.0; v 750.0 -40.0 150.0 |]
+                    [| nest "Stimmennest" EchoLayout.nest 105.0 45 0.5
+                       nest "Schürfergrab" EchoLayout.grave 98.0 42 0.5 |]
+                    [| EchoLayout.ring; EchoLayout.rig; EchoLayout.passage; EchoLayout.hole; EchoLayout.quay |]
                 |> named [| "Notbojenring"; "Bohrdeck Eselsbrücke"; "Schmugglerwinkel"; "Echoloch"; "Kipperkai" |]
             | "kepler-yard" ->
                 plan Swept "Werftraum · größte Werft im Gürtel, Schleppverbände ziehen Rumpfteile zu den Hellingen" (v 0.92 0.93 0.96) 0.38 0.6
@@ -186,8 +191,8 @@ module SectorFields =
             | "aether-relay" ->
                 plan Swept "Horchraum · freie Peilung vom Antennenwald bis zum Pulsar, im Bermudadreieck verschwinden Kennungen" (v 0.9 0.92 1.0) 0.4 0.62
                     [||]
-                    [| v 100.0 -30.0 -100.0; v -750.0 40.0 -500.0 |]
-                |> named [| "Antennenwald"; "Bermudadreieck" |]
+                    [| ThetaLayout.array; ThetaLayout.bermuda; ThetaLayout.dish; ThetaLayout.delay; ThetaLayout.lens |]
+                |> named [| "Antennenwald"; "Bermudadreieck"; "Ohr des Westens"; "Laufzeitstrecke"; "Fallsaite" |]
             | "morgenlicht-bastion" ->
                 plan Rampart "Felswall · offene Mitte unter den Kanonen des Herrn Vance, Erz nur in der Wallader" (v 0.86 0.87 0.94) 0.3 0.5
                     [| nest "Wallader" (v -760.0 0.0 -560.0) 70.0 32 0.5 |]
@@ -205,6 +210,14 @@ module SectorFields =
                     [| nest "Konvoierz" (v -620.0 -30.0 -850.0) 60.0 24 0.4 |]
                     [| v -300.0 -20.0 80.0; v 300.0 40.0 -600.0 |]
                 |> named [| "Bug der Langen Leine"; "Bergungsbohrer Export" |]
+            | "nordermuend" ->
+                plan Belt "Tiefenstrom · zwei ungewöhnlich reiche Erz- und Titanfelder unter AETHER-Eigentumsgrenze" (v 0.90 0.94 1.0) 0.36 0.62
+                    [| nest "Nordergrund" NordermuendLayout.nordergrund 165.0 46 0.72
+                       nest "Ostplate" NordermuendLayout.ostplate 140.0 38 0.68 |]
+                    [| NordermuendLayout.speicherIV; NordermuendLayout.sperrwerk; NordermuendLayout.reiherstieg
+                       NordermuendLayout.fruehkai; NordermuendLayout.seilerbahn; NordermuendLayout.altona |]
+                |> named [| "Speicherblock IV"; "Sperrwerk Sturmflut"; "Containerterminal Reiherstieg"
+                            "Frühkai Morgentaxe"; "Seilerbahn"; "Altonaer Reede" |]
             | _ ->
                 plan Boulders "Nebelbrocken · wenige Riesen, Erz im Zollschatten, auf keiner AETHER-Karte verzeichnet" (v 0.86 0.82 0.96) 0.3 0.48
                     [| nest "Zollschatten" (v 350.0 -80.0 -950.0) 70.0 28 0.5 |]
@@ -272,6 +285,34 @@ module SectorFields =
             for _ in 1 .. n.Count do
                 rock field rng sector p (around rng n.Center n.Spread) (2.5 + 15.0 * Math.Pow(rng.NextFloat(), 1.8)) n.OreChance
 
+    /// Nachschub der Schürfer: ein frischer Fels im Nest `nest` des Sektors `index`, mit Erz nach
+    /// `oreChance`. Liefert den Index des neuen Felsens oder -1 (Feld voll, Platz gesperrt).
+    let nestRock (field: AsteroidField) (rng: Rng) (index: int) (nest: int) (oreChance: float) =
+        let p = planFor index
+        if nest < 0 || nest >= p.Nests.Length then -1
+        else
+            let n = p.Nests.[nest]
+            let before = field.Count
+            rock field rng (Universe.sectorByIndex index) p (around rng n.Center n.Spread) (2.5 + 15.0 * Math.Pow(rng.NextFloat(), 1.8)) oreChance
+            if field.Count > before then field.Count - 1 else -1
+
+    /// Eisscholle wie in der Herde: hell, bläulich, Schollen- oder Nadelform. Liefert den Index oder -1.
+    let iceRock (field: AsteroidField) (rng: Rng) (index: int) (position: Vec3) (size: float) (oreChance: float) =
+        let before = field.Count
+        rock field rng (Universe.sectorByIndex index) (planFor index) position size oreChance
+        if field.Count > before then
+            // Die Herde besteht aus Eis: Schollen und Nadeln, hell und bläulich, im Gürtel sofort zu erkennen.
+            let k = before * AsteroidField.Stride
+            if field.Data.[k + 7] < 0.0f then
+                for j in 7 .. 9 do field.Data.[k + j] <- -field.Data.[k + j]
+            field.Variant.[before] <- (if rng.NextFloat() < 0.5 then 6uy else 7uy)
+            let frost = rng.Range(0.78, 1.0)
+            field.Data.[k + 12] <- float32 (frost * 0.86)
+            field.Data.[k + 13] <- float32 (frost * 0.96)
+            field.Data.[k + 14] <- float32 (frost * 1.06)
+            before
+        else -1
+
     /// Erzeugt die Landschaft des Sektors neu (nur beim Betreten oder Neustart).
     let generate (field: AsteroidField) (rng: Rng) (index: int) =
         let sector = Universe.sectorByIndex index
@@ -279,6 +320,22 @@ module SectorFields =
         field.Count <- 0
         let ring = ring field rng sector p
         let stream = stream field rng sector p
+        if index = NordermuendLayout.sector then
+            // Nordermünd: offene kaiserliche Hauptfahrrinne; reiches Erz & Titan konzentriert
+            // in den Eigentums-Feldern Nordergrund (eingezäunt) und Ostplate, flankiert von
+            // wenigen großen Leitbrocken am Außenrand.
+            nests field rng sector p
+            let outer = Rng(26019)
+            for _ in 1 .. 48 do
+                let a = outer.Range(0.0, 2.0 * Math.PI)
+                let dist = outer.Range(3800.0, 5600.0)
+                let h = outer.Range(-650.0, 650.0)
+                rock field outer sector p (sector.Outpost.Position + v (cos a * dist) h (sin a * dist)) (mixedRadius outer) 0.0
+            for _ in 1 .. 36 do
+                rock field outer sector p (around outer (NordermuendLayout.nordergrund + v 220. 40. -180.) 340.0) (smallRadius outer) 0.35
+            for _ in 1 .. 28 do
+                rock field outer sector p (around outer (NordermuendLayout.ostplate + v -140. -30. 180.) 300.0) (smallRadius outer) 0.30
+        else
         match p.Shape with
         | Belt ->
             // Drei Startbrocken zwischen Ankunft und Kestrel erklären das Aufbrechen.
@@ -353,25 +410,63 @@ module SectorFields =
                 for _ in 1 .. 34 do
                     let d = rng.UnitVector()
                     let at = DriftStream.point o (0.9 + rng.Range(-0.16, 0.16)) + d * (o.Tube * 0.75 * rng.NextFloat())
-                    let before = field.Count
                     let size = if rng.NextFloat() < 0.12 then rng.Range(42.0, 68.0) else 6.0 + 26.0 * Math.Pow(rng.NextFloat(), 1.7)
-                    rock field rng sector p at size 0.05
-                    if field.Count > before then
-                        // Die Herde besteht aus Eis: Schollen und Nadeln, hell und bläulich, im Gürtel sofort zu erkennen.
-                        let k = before * AsteroidField.Stride
-                        if field.Data.[k + 7] < 0.0f then
-                            for j in 7 .. 9 do field.Data.[k + j] <- -field.Data.[k + j]
-                        field.Variant.[before] <- (if rng.NextFloat() < 0.5 then 6uy else 7uy)
-                        let frost = rng.Range(0.78, 1.0)
-                        field.Data.[k + 12] <- float32 (frost * 0.86)
-                        field.Data.[k + 13] <- float32 (frost * 0.96)
-                        field.Data.[k + 14] <- float32 (frost * 1.06)
+                    iceRock field rng index at size 0.05 |> ignore
             | None -> ()
         | SlagStream ->
-            stream (v -340.0 10.0 -330.0) (v -860.0 -50.0 330.0) 90.0 200 mixedRadius
+            stream (v -340.0 10.0 -330.0) (v -860.0 -50.0 330.0) 90.0 118 mixedRadius
+            // Kalte Schlackenkruste auf der Seite der Halde. Hinter der Reserve
+            // steigen poröse, hellere Schlackeflocken zum Wasserwerk auf.
+            stream (v 750. 50. 620.) (v 2500. 265. 1700.) 158. 74 mixedRadius
+            let frost = field.Count
+            stream (v 3000. 670. 1710.) (OfenLayout.taukranz + v -440. -480. 240.) 210. 66 smallRadius
+            for i in frost .. field.Count - 1 do
+                let k = i * AsteroidField.Stride
+                let shade = rng.Range(0.42, 0.68)
+                field.Data.[k + 12] <- float32 (shade * 0.68)
+                field.Data.[k + 13] <- float32 (shade * 0.92)
+                field.Data.[k + 14] <- float32 shade
+            // Brennkammer: dunkle, erzfreie Basaltschlacke im Ruß für den Instrumentenflug.
+            let chamber = p.Hotspots.[2]
+            let first = field.Count
+            for _ in 1 .. 42 do
+                rock field rng sector p (around rng chamber 420.0) (mixedRadius rng) 0.0
+            // Zwei abfallende Basaltgrate flankieren den Weg in den Glockengrund.
+            // Über der Rinne bleiben die Mittellinie und der letzte Anflug offen.
+            for side in [-1.;1.] do
+                for j in 0..55 do
+                    let t = float j/55.
+                    let ridge = Vec3.lerp (v -2510. -380. 710.) OfenLayout.glockengrund t
+                    let offset = v 0. (-170. + 120. * sin (t * 13.)) (side * (465. + 105. * sin (t * 9.)))
+                    let radius = if j%7=0 then rng.Range(56.,95.) else mixedRadius rng
+                    let pos = around rng (ridge + offset) 95.
+                    if Vec3.distance pos OfenLayout.glockengrund > 330. + radius then
+                        rock field rng sector p pos radius 0.0
+            for i in first .. field.Count - 1 do
+                let k = i * AsteroidField.Stride
+                let shade = rng.Range(0.11, 0.19)
+                field.Data.[k + 12] <- float32 (shade * 0.96)
+                field.Data.[k + 13] <- float32 (shade * 0.62)
+                field.Data.[k + 14] <- float32 (shade * 0.48)
         | Pockets ->
-            for center in Array.skip 2 p.Hotspots do
-                for _ in 1 .. 12 do rock field rng sector p (around rng center 60.0) (smallRadius rng) StrayOreChance
+            // Zwei ausgewaschene Steilwände an der Schleuse. Die gebogene
+            // Schicht über dem Echoloch lässt die Mitte und beide Pole frei.
+            let strand centre offset radius =
+                rock field rng sector p (centre + offset) radius StrayOreChance
+            for side in [-1.;1.] do
+                for j in -43..43 do
+                    let z = float j * 23.
+                    let x = 285. + 0.00042*z*z + 52.*sin (z*0.011) + rng.Range(0.,135.)
+                    let y = rng.Range(-224.,230.) + z*0.17
+                    let r = if j%5=0 then rng.Range(47.,105.) else mixedRadius rng
+                    strand EchoLayout.passage (v (side*x) y z) r
+                for j in 0..87 do
+                    let a = float j * 0.072
+                    let r = rng.Range(472.,730.)
+                    let y = side*(310.+sin (a*3.)*120.) + rng.Range(-55.,55.)
+                    strand EchoLayout.hole (v (cos a*r) y (sin a*r)) (mixedRadius rng)
+            // Steinkette zwischen den abgerissenen Pontons und dem Außenrand.
+            stream (EchoLayout.ferry + v -420. 40. -60.) (v -4350. 1810. -2140.) 115. 58 mixedRadius
         | Swept -> ()
         | Rampart ->
             ring (v 0.0 0.0 -250.0) 1410.0 1590.0 60.0 230
@@ -386,3 +481,66 @@ module SectorFields =
                 let point = v (rng.Range(-900.0, 900.0)) (rng.Range(-120.0, 170.0)) (rng.Range(-1100.0, 400.0))
                 rock field rng sector p point (rng.Range(38.0, 85.0)) 0.0
         nests field rng sector p
+        if index = OfenTerrain.sector then
+            // Echter, abbaubarer Auswurf um die festen Großformen. Eigener
+            // Zufallsstrom, damit sich die Erznester und der Verkehr nicht ändern.
+            let debris = Rng(83172)
+            let scatter site tint count place =
+                let plan = { p with Tint=tint }
+                for j in 0..count-1 do
+                    let offset = place j
+                    let size = if j%11=0 then debris.Range(17.,31.) else smallRadius debris
+                    let pos = OfenTerrain.world site offset
+                    if OfenTerrain.hotRocks |> Array.forall (fun (c,r) -> Vec3.distance pos c > r*1.17+size) then
+                        rock field debris sector plan pos size StrayOreChance
+            scatter OfenTerrain.fire (v 1. 0.47 0.28) 84 (fun j ->
+                let z = debris.Range(-720.,720.)
+                let x = (if j%2=0 then -1. else 1.) * (488.+85.*sin (z/130.))
+                v (x+debris.Range(-59.,59.)) (debris.Range(-197.,197.)) z)
+            scatter OfenTerrain.arch (v 0.72 0.53 0.38) 60 (fun _ ->
+                let a = debris.Range(-3.2,-0.5)
+                let r = debris.Range(487.,686.)
+                v (r*cos a) (r*sin a) (debris.Range(-251.,243.)))
+            scatter OfenTerrain.reef (v 0.36 0.9 1.) 56 (fun j ->
+                let s = if j%2=0 then 1. else -1.
+                v (s*debris.Range(146.,438.)) (-s*debris.Range(342.,436.)) (debris.Range(-603.,624.)))
+        elif index = ThetaLayout.sector then
+            // Erzarme Trümmer folgen zwei geneigten Bahnen. Die Messgabeln
+            // liegen im freien Innenraum, zwischen den Ringen bleibt ein Spalt.
+            let debris = Rng(2034)
+            for side in [-1.;1.] do
+                for i in 0..103 do
+                    let a = (float i + debris.NextFloat()) * 2. * Math.PI / 104.
+                    let r = 690. + side*122. + debris.Range(-44.,44.)
+                    let h = side * (174. + 155.*sin a) + debris.Range(-26.,26.)
+                    let pos = ThetaLayout.lens + v (r*cos a) h (r*sin a)
+                    let size = if i%11=0 then debris.Range(27.,52.) else mixedRadius debris
+                    rock field debris sector p pos size 0.
+        elif index = KeplerLayout.sector then
+            // Leer gefegtes Zentrum; die Eis-Geologie bildet einen scharfen Außenrahmen:
+            // Eiskante (flache Platten vor der Eiswelt), Spaltenfeld (2,4 km Canyon),
+            // Bruchlinie (Eis-Stahl-Wall) und Frost-Krater.
+            let iceRng = Rng(30719)
+            let icePlan = { p with Tint = v 0.74 0.89 1.0; ShadeMin = 0.52; ShadeMax = 0.88 }
+            // 1. Eiskante im SSW (flache Ebene vor der Eiswelt)
+            for _ in 1 .. 64 do
+                let pos = KeplerLayout.eiskante + v (iceRng.Range(-1450., 1450.)) (iceRng.Range(-85., 85.)) (iceRng.Range(-560., 560.))
+                rock field iceRng sector icePlan pos (iceRng.Range(24., 78.)) 0.0
+            // 2. Spaltenfeld im Westen (zwei schnurgerade 180 m Eiswände entlang -X)
+            for side in [ -1.; 1. ] do
+                for j in 0 .. 26 do
+                    let x = -2720. - float j * 88.
+                    let z = KeplerLayout.spaltenfeld.Z + side * 245.
+                    let y = KeplerLayout.spaltenfeld.Y + iceRng.Range(-95., 95.)
+                    rock field iceRng sector icePlan (v x y z) (iceRng.Range(32., 70.)) 0.0
+            // 3. Bruchlinie im OSO (bereifte Fehlversuchs-Rümpfe & Eisnadeln)
+            let ridgePlan = { p with Tint = v 0.62 0.70 0.80; ShadeMin = 0.30; ShadeMax = 0.56 }
+            for j in 0 .. 34 do
+                let t = float j / 34.
+                let curve = KeplerLayout.bruchlinie + v (cos (t * 2.4) * 340. - 120.) (sin (t * 3.1) * 160.) (t * 1120. - 560.)
+                rock field iceRng sector ridgePlan (curve + v (iceRng.Range(-80., 80.)) (iceRng.Range(-70., 70.)) 0.) (iceRng.Range(18., 52.)) 0.0
+            // 4. Frost-Krater im NO (markanter schneeweißer Eiskörper mit Randbrocken)
+            rock field iceRng sector { icePlan with Tint = v 0.88 0.96 1.0; ShadeMin = 0.78; ShadeMax = 0.95 } KeplerLayout.frostKrater 128.0 0.0
+            for k in 0 .. 11 do
+                let a = float k * Math.PI / 6.
+                rock field iceRng sector icePlan (KeplerLayout.frostKrater + v (cos a * 185.) (iceRng.Range(-45., 45.)) (sin a * 185.)) (iceRng.Range(18., 36.)) 0.0

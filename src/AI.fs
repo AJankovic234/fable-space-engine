@@ -52,11 +52,21 @@ type AiManeuver =
     | Jink = 5
     /// Sitzt im Heck des Spielers und hält dort den Abstand.
     | Tail = 6
+    | Guard = 7
+    | Shelter = 8
+    | Advance = 9
+    | Regroup = 10
+    | Breakaway = 11
+    | Extend = 12
 
 type AiBrain =
     { mutable Role: EnemyRole
       mutable State: AiState
       mutable Maneuver: AiManeuver
+      mutable AvoidingShip: bool
+      mutable Defense: SystemDefense.Plan option
+      Morale: CombatMorale.State
+      Personality: PilotPersonality.State
       /// Sekunden seit Eintritt in den aktuellen Zustand.
       mutable StateTime: float
       /// Zeit bis zur naechsten Entscheidung.
@@ -94,19 +104,40 @@ type AiBrain =
       // ---- Kurvenkampf. Steht ebenfalls nicht im Spielstand. ----
       /// Können des Piloten, 0 (Neuling) bis 1 (Ass): Reaktionszeit, Zielfehler, Ausdauer im Heck.
       Skill: float
+      Style: PilotTactics.Style
+      Tactics: PilotTactics.State
+      Contact: PilotFlight.Contact
+      Pair: TeamTactics.State
+      mutable EscortPost: Vec3 option
+      /// Im Simulator kommt ein Späher schon vor dem ersten Vorbeiflug unter Feuer.
+      mutable AlertRange: float
+      mutable Jettisoned: bool
       /// Sekunden im Visier des Spielers. Negativ: Er hat gerade reagiert und fliegt sein
       /// Programm weiter, ohne erneut auszubrechen - das Schussfenster des Spielers.
       mutable Sighted: float
       /// Restzeit des laufenden Ausbruchs aus der Schusslinie.
       mutable Jink: float
+      ThreatWatch: CombatThreat.Watch
+      /// Bei einem erkannten Geschoss quer zu dessen Relativgeschwindigkeit ausbrechen.
+      mutable DodgeAxis: Vec3
       /// +1/-1: Seite des Ausbruchs, wechselt jedes Mal.
       mutable JinkTurn: float }
 
 [<RequireQualifiedAccess>]
 module AI =
 
-    type private Doctrine = Aether | Nox of prize: float
+    type private Doctrine = Aether | Nox of prize: float | Ambush
     let private fleetOrder = Aether
+
+    /// Ein Trainingsstil schlägt einen Flug vor. Nur die KI erteilt den
+    /// Steuerbefehl und prüft anschließend Nachbarn und Kollisionskurs.
+    type StyleOrder =
+        | Course of direction: Vec3 * throttle: float * boost: bool * brake: bool
+        | Attitude of pitch: float * yaw: float * roll: float * throttle: float * boost: bool
+        | Speed of throttle: float * boost: bool
+        | Withdraw of duration: float
+
+    type StyleDecision = int -> AiBrain -> Ship -> bool -> StyleOrder option
 
     /// Nox sieht die Ladung, nicht das Konto oder den Einkaufspreis des Piloten.
     let prizeValue (cargo: CargoHold) =
@@ -146,24 +177,25 @@ module AI =
 
     /// Ab diesem Können bricht ein Pilot schon aus, wenn er nur anvisiert wird.
     [<Literal>]
-    let AceSkill = 0.8
+    let AceSkill = PilotSkill.Ace
 
     /// Hinter dem Spieler: mehr als 110 Grad neben seiner Nase.
     [<Literal>]
     let TailBearing = -0.35
 
     /// Neulinge reagieren nach gut einer halben Sekunde im Feuer, Asse nach einer Fünftelsekunde.
-    let reactionTime (brain: AiBrain) = 0.55 - 0.35 * brain.Skill
+    let reactionTime (brain: AiBrain) = CombatThreat.reactionTime brain.Skill
 
     /// Dauer eines Ausbruchs und die Pause danach, in der der Pilot nicht erneut reagiert.
-    let jinkTime (brain: AiBrain) = 0.6 + 0.4 * brain.Skill
-    let jinkWindow (brain: AiBrain) = 3.8 - 1.6 * brain.Skill
+    let jinkTime (brain: AiBrain) = CombatThreat.jinkTime brain.Skill
+    let jinkWindow (brain: AiBrain) = CombatThreat.jinkWindow brain.Skill
 
     /// So lange bleibt ein Späher über seine Angriffszeit hinaus im Heck des Spielers.
     let tailPatience (brain: AiBrain) = 3.0 + 4.0 * brain.Skill
 
     /// Wendige Rümpfe führen Kurvenkämpfe; schwere Schiffe halten ihre Linie.
-    let nimble (role: EnemyRole) = role = EnemyRole.Scout || role = EnemyRole.Blocker
+    let nimble (role: EnemyRole) =
+        role = EnemyRole.Scout || role = EnemyRole.Blocker || role = EnemyRole.Splinter
 
     /// Abstand zwischen zwei Batteriefaechern der Korvette.
     [<Literal>]
@@ -183,6 +215,10 @@ module AI =
         { Role = EnemyRole.Drone
           State = patrol
           Maneuver = AiManeuver.Standard
+          AvoidingShip = false
+          Defense = None
+          Morale = CombatMorale.create ()
+          Personality = PilotPersonality.create ()
           StateTime = 0.0
           // Versetzte Entscheidungszeitpunkte verteilen die Last ueber die Frames
           ThinkTimer = float index * ThinkInterval * 0.37
@@ -207,18 +243,51 @@ module AI =
           PhaseShift = 0.0
           // Goldener Schnitt: jede Staffel mischt Neulinge, Erfahrene und Asse; Slot 0 liegt in der Mitte.
           Skill = (0.5 + float index * 0.6180339887) % 1.0
+          // Feste Zuordnung pro Staffelplatz, unabhängig von Rang und Ausrüstung.
+          Style = match (index + index / 3) % 3 with
+                  | 1 -> PilotTactics.Style.Offensive
+                  | 2 -> PilotTactics.Style.Defensive
+                  | _ -> PilotTactics.Style.Adaptive
+          Tactics = PilotTactics.create ()
+          Contact = PilotFlight.create ()
+          Pair = TeamTactics.create ()
+          EscortPost = None
+          AlertRange = SightRange
+          Jettisoned = false
           Sighted = 0.0
           Jink = 0.0
+          ThreatWatch = CombatThreat.create ()
+          DodgeAxis = Vec3.zero
           JinkTurn = (if index % 2 = 0 then 1.0 else -1.0) }
 
     let private enter (brain: AiBrain) (ship: Ship) (state: AiState) =
         brain.State <- state
+        PilotPersonality.cancel brain.Personality
+        brain.Defense <- None
+        brain.Morale.Rally <- -1
         brain.Maneuver <- AiManeuver.Standard
         brain.StateTime <- 0.0
         brain.HealthAtEntry <- ship.Hull + ship.Shield
 
+    let private resetDanger (brain: AiBrain) =
+        brain.Defense <- None
+        PilotTactics.reset brain.Tactics
+        PilotFlight.clear brain.Contact
+        TeamTactics.clear brain.Pair
+        brain.EscortPost <- None
+        brain.Sighted <- 0.0
+        brain.Jink <- 0.0
+        brain.DodgeAxis <- Vec3.zero
+        brain.ThreatWatch.Exposure <- 0.0
+
     /// Nach dem (Re-)Spawn sofort aufschliessen; die konfigurierte Rolle bleibt erhalten.
     let reset (brain: AiBrain) (ship: Ship) (home: Vec3) =
+        brain.AvoidingShip <- false
+        ship.Systems.Breach <- None
+        brain.ThreatWatch.Salvo <- CombatThreat.Watching
+        PilotPersonality.set brain.Personality PilotPersonality.Kind.Standard
+        CombatMorale.reset brain.Morale
+        brain.Jettisoned <- false
         brain.Home <- home
         brain.Waypoint <- home
         brain.AimPoint <- home
@@ -229,8 +298,7 @@ module AI =
         brain.EscortCall <- false
         brain.BatteryTimer <- 0.0
         brain.PhaseShift <- 0.0
-        brain.Sighted <- 0.0
-        brain.Jink <- 0.0
+        resetDanger brain
         brain.ThinkTimer <- (brain.Phase % 1.0) * ThinkInterval
         enter brain ship chase
 
@@ -239,13 +307,18 @@ module AI =
     let resync (world: World) (brains: AiBrain[]) =
         for i in 0 .. brains.Length - 1 do
             let brain = brains.[i]
-            brain.Maneuver <- AiManeuver.Standard
+            brain.AvoidingShip <- false
+            world.Enemies.[i].Systems.Breach <- None
+            CombatMorale.reset brain.Morale
+            PilotPersonality.campaign brain.Personality brain.Role world.SectorIndex i
+            let breaking = brain.State = evade && brain.Maneuver = AiManeuver.Breakaway
+            if not breaking then brain.Maneuver <- AiManeuver.Standard
             brain.Locked <- false
             brain.EscortCall <- false
             brain.BatteryTimer <- 0.0
             brain.PhaseShift <- 0.0
-            brain.Sighted <- 0.0
-            brain.Jink <- 0.0
+            resetDanger brain
+            if breaking then brain.Sighted <- -(max 0.0 (brain.EvadeDuration - brain.StateTime) + jinkWindow brain)
             brain.Side <- if sin brain.Phase >= 0.0 then 1.0 else -1.0
             brain.BossPhase <-
                 if brain.Role = EnemyRole.Commander && world.Enemies.[i].Alive then bossPhase world.Enemies.[i] else 1
@@ -282,6 +355,81 @@ module AI =
         let rollError = Math.Atan2((if y >= 0.0 then -x else x), abs y)
         c.Roll <- clampUnit (rollError * 2.0) * Math.Min(1.0, abs x * 5.0)
 
+    // Driftzeit plus die Zeit, um mit der Querbeschleunigung v * Drehrate
+    // einen eigenen Radius zur Seite zu kommen.
+    let private passTime (ship: Ship) =
+        let drag = if Flight.assistedPilot ship then ship.DriftDamping else Flight.Drag
+        let lateral = ship.CruiseSpeed * ship.MaxPitchRate * FlightSystems.turn ship.Systems
+        max 1.0 (1.0 / drag + sqrt (2.0 * ship.Radius / max 1.0 lateral))
+
+    let private avoidExcept (world: World) (ship: Ship) ramTarget =
+        let horizon = passTime ship
+        // Im Labor liegen bis zu 0,1 s zwischen zwei Kurskorrekturen.
+        let margin = if ship.PilotProfile then 8.0 else 2.0
+        let exempt = defaultArg ramTarget ship
+        let mutable soonest = infinity
+        let mutable hazard = ship
+        let mutable inside = false
+        let check (other: Ship) =
+            if other.Alive && not (obj.ReferenceEquals(ship, other)) && not (obj.ReferenceEquals(exempt, other)) then
+                // Beim Auflaufen auf einen langen Rumpf kann der Bug schon
+                // die Reserve unterschreiten, obwohl die Mittelpunkte erst
+                // viel später auf gleicher Höhe wären. Wegflug bleibt frei.
+                let clearance = ship.Radius + other.Radius + margin
+                let close = ship.PilotProfile && Vec3.distanceSq ship.Position other.Position < clearance * clearance
+                let time = CombatThreat.shipTime ship.Position ship.Velocity other.Position other.Velocity
+                               clearance (if close then infinity else horizon)
+                if time < soonest then
+                    soonest <- time
+                    hazard <- other
+                    inside <- close
+        check world.Player
+        match world.Wingman with Some wing -> check wing | None -> ()
+        for other in world.Enemies do check other
+        if soonest < infinity then
+            let delta = hazard.Position - ship.Position
+            let away = CombatThreat.passDirection delta (hazard.Velocity - ship.Velocity) soonest
+            let forward = Quat.forward ship.Rotation
+            let c = ship.Controls
+            c.Fire <- false
+            // Bei kreuzenden Flügelpartnern nimmt nur das auf dem gemeinsamen
+            // Kurs hintere Schiff Fahrt heraus. So bremsen nicht beide synchron.
+            let yieldToPartner =
+                (ship.Team = Team.Enemy) = (hazard.Team = Team.Enemy) &&
+                Vec3.dot ship.Velocity hazard.Velocity > 0.0 &&
+                Vec3.dot delta (ship.Velocity + hazard.Velocity) > 0.0
+            let overtaking = Vec3.dot delta hazard.Velocity >= 0.0 &&
+                             Vec3.dot forward delta > 0.9 * Vec3.length delta
+            // Bei einem späten Kurswechsel im Boost reicht die Drehzeit
+            // manchmal nicht. Nur das schnellere Schiff bremst zusätzlich,
+            // und nur wenn sich die Hüllkugeln tatsächlich schneiden würden.
+            let speedSq = Vec3.lengthSq ship.Velocity
+            let emergency =
+                soonest < 0.5 && speedSq > ship.CruiseSpeed * ship.CruiseSpeed &&
+                speedSq > Vec3.lengthSq hazard.Velocity &&
+                CombatThreat.shipTime ship.Position ship.Velocity hazard.Position hazard.Velocity
+                    (ship.Radius + hazard.Radius) horizon < infinity
+            c.Brake <- emergency || ((inside || soonest < horizon * 0.75) && (yieldToPartner || overtaking))
+            if c.Brake || not (Flight.assistedPilot ship) then c.Boost <- false
+            c.Throttle <- if c.Brake then 0.0 else 1.0
+            steerTowards ship (Vec3.normalize (away + forward * 0.2)) 2.0
+        soonest < infinity
+
+    let avoidShips world ship = avoidExcept world ship None |> ignore
+
+    // Nur schwere Nox-Schiffe ziehen einen bereits passenden Anflug durch.
+    // Selbst ohne eigenen Schild muss mindestens der halbe Rumpf bleiben.
+    let private canRam raiding (brain: AiBrain) (ship: Ship) (target: Ship) =
+        raiding && (brain.Role = EnemyRole.Gunship || brain.Role = EnemyRole.Bomber) &&
+        (brain.State = chase || brain.State = attack) && not brain.Morale.Shaken &&
+        brain.EscortPost.IsNone && brain.Jink <= 0.0 && target.Alive && target.Shield <= 0.0 &&
+        Vec3.dot (Quat.forward ship.Rotation) (Vec3.normalize (target.Position - ship.Position)) > 0.94 &&
+        CombatThreat.shipTime ship.Position ship.Velocity target.Position target.Velocity
+            (ship.Radius + target.Radius) (passTime ship) < infinity &&
+        // Auch die Beschleunigung bis zum Aufprall einrechnen.
+        ship.Hull - Collision.shipImpactDamage (max ship.CruiseSpeed (Vec3.length ship.Velocity) + Vec3.length target.Velocity)
+            >= ship.MaxHull * 0.5
+
     let private startEvade (world: World) (brain: AiBrain) (ship: Ship) (toPlayer: Vec3) (distance: float) =
         let rng = world.Rng
         let side = if rng.NextFloat() < 0.5 then -1.0 else 1.0
@@ -296,12 +444,12 @@ module AI =
                 forward
 
         match brain.Role with
-        | EnemyRole.Scout ->
+        | EnemyRole.Scout | EnemyRole.Splinter ->
             // Loesen: mit voller Fahrt am Spieler vorbei und geradeaus weiter (keine Kehre im Nahbereich),
             // damit der naechste Anflug wieder aus der Distanz und von der Flanke kommt
             brain.EvadeDirection <- Vec3.normalize (forward + right * (side * 0.45) + up * rng.Range(-0.3, 0.3) + away * 0.2)
             brain.EvadeDuration <- rng.Range(4.0, 5.0)
-        | EnemyRole.Gunship ->
+        | EnemyRole.Gunship | EnemyRole.Clamp ->
             // Abstand zurueckgewinnen statt Kurvenkampf
             brain.EvadeDirection <- Vec3.normalize (away + right * (side * 0.35) + up * rng.Range(-0.2, 0.2))
             brain.EvadeDuration <- rng.Range(4.0, 5.0)
@@ -383,9 +531,14 @@ module AI =
     /// Ein abgebrochener Anflug bleibt ein normales, speicherbares Ausweichmanöver.
     /// Kein Abschuss, kein Despawn und kein Verlust eines Kopfgeldziels.
     let breakContact (brain: AiBrain) (ship: Ship) (player: Ship) duration =
+        PilotTactics.forget brain.Tactics
+        TeamTactics.clear brain.Pair
         let away = Vec3.normalize (ship.Position - player.Position)
         brain.EvadeDirection <- Vec3.normalize (away + Quat.right ship.Rotation * (brain.Side * 0.48))
         brain.EvadeDuration <- duration
+        brain.Jink <- 0.0
+        brain.DodgeAxis <- Vec3.zero
+        brain.ThreatWatch.Exposure <- 0.0
         brain.Locked <- false
         brain.FiringBurst <- false
         brain.WeaponCharge <- 0.0
@@ -396,23 +549,47 @@ module AI =
 
     /// Das stärkste einsatzbereite Schiff im örtlichen Verband gibt die Linie vor.
     /// Gleiche Stärke wird stabil nach Slot entschieden, auch nach einem Ladevorgang.
-    let private formation (world: World) (brains: AiBrain[]) (ship: Ship) =
+    let private formation (world: World) (brains: AiBrain[]) slot (ship: Ship) =
+        let brain = brains.[slot]
+        let morale = brain.Morale
+        let active = ship.Systems.Enabled && world.DamageEnabled && CombatMorale.piloted brain.Role
         let mutable leader = -1
         let mutable strength = 0.0
         let mutable count = 0
         let mutable engaged = 0
         let mutable harried = false
+        let mutable together = false
+        let mutable nearby, losses, support = 0, 0, 0
+        let mutable rally, closest = -1, 560.0 * 560.0
         for i in 0 .. world.Enemies.Length - 1 do
             let other = world.Enemies.[i]
-            if other.Alive && brains.[i].State = attack then engaged <- engaged + 1
-            // Ein Kamerad bricht gerade unter Feuer aus.
-            if other.Alive && brains.[i].Jink > 0.0 && not (obj.ReferenceEquals(ship, other)) then harried <- true
-            if other.Alive && brains.[i].State <> evade && Vec3.distanceSq ship.Position other.Position < 560.0 * 560.0 then
+            let gap = Vec3.distanceSq ship.Position other.Position
+            // Die Korvette bindet mit ihren Batterien zwei Plätze der ersten
+            // Linie. Ihre Begleiter rücken bei einer Lücke oder einem Durchbruch nach.
+            if other.Alive && brains.[i].State = attack then
+                engaged <- engaged + (if brains.[i].Role = EnemyRole.Commander then 2 else 1)
+            if i <> slot && gap < 560.0 * 560.0 then
+                // Ein Bit pro Platz der 16er-Staffel. Nur zuvor anwesende,
+                // zerstörte Schiffe zählen. Wegflug und Aufgabe sind kein Verlust.
+                let bit = 1 <<< i
+                if other.Alive then
+                    nearby <- nearby ||| bit
+                    if gap < 550.0 * 550.0 then together <- true
+                    if brains.[i].Jink > 0.0 && gap < 550.0 * 550.0 then harried <- true
+                    elif brains.[i].State <> evade && other.Hull > other.MaxHull * 0.42 then
+                        support <- support + 1
+                        if gap < closest then
+                            closest <- gap
+                            rally <- i
+                elif other.Hull <= 0.0 && (morale.Nearby &&& bit) <> 0 then losses <- losses + 1
+            if other.Alive && brains.[i].State <> evade && gap < 560.0 * 560.0 then
                 count <- count + 1
                 if other.MaxHull > strength then
                     strength <- other.MaxHull
                     leader <- i
-        struct (leader, count, engaged, harried)
+        if active then CombatMorale.assess morale world ship brain.Skill nearby losses support ThinkInterval
+        else CombatMorale.reset morale
+        struct (leader, count, engaged, harried, rally, together)
 
     /// Bei einer Ablösung entscheidet der tatsächliche Schütze über das neue Ziel.
     /// Ohne Ablösung teilen Gegnerpaare die erste Attacke auf. Ein einzelner verbliebener
@@ -428,8 +605,7 @@ module AI =
     let private retask (brain: AiBrain) (ship: Ship) =
         enter brain ship chase
         brain.ThinkTimer <- 0.0
-        brain.Sighted <- 0.0
-        brain.Jink <- 0.0
+        resetDanger brain
         brain.Locked <- false
         brain.WeaponCharge <- 0.0
         brain.FiringBurst <- false
@@ -461,8 +637,184 @@ module AI =
                 retask brains.[run.Responder] ship
         | _ -> ()
 
-    /// Eine Entscheidung: Zustandswechsel pruefen, dann Steuerbefehle setzen.
-    let private think doctrine (world: World) (brains: AiBrain[]) (slot: int) (ship: Ship) =
+    let avoidingFire (brain: AiBrain) =
+        brain.Defense.IsSome || brain.Maneuver = AiManeuver.Jink || brain.Jink > 0.0
+        || (brain.State = evade && (brain.Maneuver = AiManeuver.Withdrawal || brain.Maneuver = AiManeuver.Regroup ||
+                                   brain.Maneuver = AiManeuver.Breakaway || brain.Maneuver = AiManeuver.Extend))
+
+    let private tactical (world: World) (brain: AiBrain) (ship: Ship) =
+        ship.Systems.Enabled && world.DamageEnabled && nimble brain.Role
+
+    let updatePower (world: World) (brain: AiBrain) (ship: Ship) =
+        if tactical world brain ship && brain.State <> patrol && not brain.FiringBurst && brain.WeaponCharge <= 0.0 then
+            CombatThreat.distributePower ship (brain.State = evade || brain.Jink > 0.0)
+        elif nimble brain.Role then
+            ship.Systems.Power <- CombatCore.Priority.Balanced
+
+    let private defendSystem (world: World) (brain: AiBrain) (ship: Ship) =
+        let sys = ship.Systems
+        match sys.Breach with
+        | None -> ()
+        | Some hit ->
+            let age = world.Time - hit.Time
+            // Keine Manöverkette durch Dauerfeuer. Rollen mit eigenen Phasen
+            // und laufende Ablösungen behalten ihre Befehle.
+            if not sys.Enabled || not world.DamageEnabled || not (FlightSystems.down sys hit.Part) ||
+               brain.Role = EnemyRole.Drone || brain.Role = EnemyRole.Commander ||
+               brain.Defense.IsSome || brain.State = patrol || brain.Maneuver = AiManeuver.Withdrawal ||
+               world.Counterattack.IsSome || age > 2.5 then
+                sys.Breach <- None
+            elif age >= reactionTime brain && brain.Jink <= 0.0 &&
+                 not brain.FiringBurst && brain.WeaponCharge <= 0.0 &&
+                 not (ship.Beam |> Option.exists (fun beam -> beam.Firing || beam.Charge > 0.0)) then
+                sys.Breach <- None
+                TeamTactics.clear brain.Pair
+                PilotTactics.forget brain.Tactics
+                brain.Locked <- false
+                enter brain ship evade
+                brain.Defense <- Some (SystemDefense.beginMove world ship hit)
+                brain.Maneuver <- AiManeuver.Guard
+                brain.EvadeDuration <- if hit.Part = FlightSystems.Part.Engine then 3.8 else 2.1
+                brain.EvadeDirection <- Quat.forward ship.Rotation
+
+    /// Nur ein Ausbruch je Krise. Wer schon den Rückzug angetreten hat,
+    /// bekommt nach Ablauf seines Manövers wieder ein Angriffsfenster.
+    let private regroup (world: World) (brain: AiBrain) (ship: Ship) (player: Ship) rally =
+        let morale = brain.Morale
+        if morale.Shaken && not morale.Reacted then
+            if brain.Maneuver = AiManeuver.Withdrawal then morale.Reacted <- true
+            elif (brain.State = chase || brain.State = attack) && player.Alive &&
+                 brain.EscortPost.IsNone && world.Counterattack.IsNone && brain.Jink <= 0.0 &&
+                 ship.Systems.Breach.IsNone && not brain.FiringBurst && brain.WeaponCharge <= 0.0 &&
+                 not (ship.Beam |> Option.exists (fun beam -> beam.Firing || beam.Charge > 0.0)) then
+                morale.Reacted <- true
+                breakContact brain ship player (4.0 - 1.4 * brain.Skill)
+                if rally >= 0 && not morale.Broken then
+                    morale.Rally <- rally
+                    brain.Maneuver <- AiManeuver.Regroup
+
+    let private coordinate doctrine (world: World) (brains: AiBrain[]) =
+        let ships = world.Enemies
+        let reach = 550.0 * 550.0
+        let gap i j = Vec3.distanceSq ships.[i].Position ships.[j].Position
+        let pressured (b: AiBrain) = b.Jink > 0.0 || b.Defense.IsSome || b.Maneuver = AiManeuver.Withdrawal
+        let available i =
+            let b = brains.[i]
+            let ship = ships.[i]
+            ship.Alive && b.Role = EnemyRole.Scout && b.Jink <= 0.0 && not b.Morale.Shaken &&
+            (ship.Shield > 0.0 || ship.Hull >= ship.MaxHull * 0.7) &&
+            b.EscortPost.IsNone && b.Maneuver <> AiManeuver.Reserve && world.Counterattack.IsNone &&
+            (b.State = chase || (b.State = attack && b.Pair.Move = TeamTactics.Strike))
+        let approach i j =
+            TeamTactics.approach world.Time (EnemyProfiles.profile EnemyRole.Scout).AttackRange
+                i brains.[i].Skill brains.[i].Pair ships.[i] (opponent world i)
+                j brains.[j].Skill brains.[j].Pair ships.[j] (opponent world j)
+        // Zuerst auflösen. Eine Ausweichrolle, ein Notruf oder Sichtverlust
+        // darf den anderen Späher nicht im Wartezustand zurücklassen.
+        for i in 0 .. ships.Length - 1 do
+            let p = brains.[i].Pair
+            let j = p.Partner
+            if j >= 0 && (p.Move = TeamTactics.Support || not (available i && available j && gap i j < reach) ||
+                          brains.[j].Pair.Partner <> i || not (TeamTactics.tracks p (opponent world i)) ||
+                          not (TeamTactics.visible world ships.[i] (opponent world i))) then
+                TeamTactics.clear p
+                if brains.[j].Pair.Partner = i then TeamTactics.clear brains.[j].Pair
+        for i in 0 .. ships.Length - 1 do
+            if available i then
+                let p = brains.[i].Pair
+                let target = opponent world i
+                if p.Partner < 0 && TeamTactics.visible world ships.[i] target then
+                    // Nox behält die lose Zange. Beide Fraktionen helfen einem
+                    // ausbrechenden Kameraden gegen den gemeinsamen Verfolger.
+                    let mutable nearest = reach
+                    let mutable partner = -1
+                    for j in 0 .. ships.Length - 1 do
+                        let mate = brains.[j]
+                        if i <> j && ships.[j].Alive && mate.Role = EnemyRole.Scout then
+                            let distance = gap i j
+                            if distance < nearest then
+                                let help = pressured mate && obj.ReferenceEquals(target, opponent world j)
+                                if help || (doctrine = Aether && j > i && available j && mate.Pair.Partner < 0 &&
+                                            TeamTactics.visible world ships.[j] (opponent world j)) then
+                                    nearest <- distance
+                                    partner <- j
+                    if partner >= 0 then
+                        if pressured brains.[partner] then TeamTactics.support p partner target
+                        else approach i partner
+                elif p.Partner > i then approach i p.Partner
+
+    /// Kurswahl vor der Kollisionsprüfung. Die Beobachtung darf auch bei
+    /// gebundenen Rudern weiterlaufen. Höhere Befehle sperren die unteren.
+    let private flightOrder (world: World) slot (brain: AiBrain) (ship: Ship) (target: Ship)
+                            (profile: EnemyProfile) reserve (hook: Vec3 option) (style: StyleDecision option) =
+        let engaged = brain.State = chase || brain.State = attack
+        let defending = hook.IsSome || avoidingFire brain
+        let committed = brain.FiringBurst || brain.WeaponCharge > 0.0
+        let free = not reserve && not defending && not committed && target.Alive
+        let independent = brain.Pair.Move = TeamTactics.Free && brain.EscortPost.IsNone && world.Counterattack.IsNone
+        let scout = brain.Role = EnemyRole.Scout
+        let plan = brain.Tactics
+        let campaignStyle = scout && brain.Style <> PilotTactics.Style.Classic && style.IsNone
+        if campaignStyle then
+            if reserve || not independent then PilotTactics.forget plan
+            elif defending || not engaged then
+                if brain.Style = PilotTactics.Style.Adaptive then
+                    PilotTactics.watch plan world ship target ThinkInterval brain.Skill
+                else PilotTactics.forget plan
+            else PilotTactics.observe plan brain.Style world ship target brain.Side ThinkInterval brain.Skill
+
+        // Ein loyaler Pilot darf beim Unterstützen selbst den Deckungspunkt wählen.
+        let pilot = brain.Personality
+        let personal =
+            if pilot.Kind = PilotPersonality.Kind.Standard then None
+            elif free && engaged && tactical world brain ship && not brain.Morale.Shaken &&
+                 brain.Maneuver <> AiManeuver.Line && not (PilotTactics.countering plan) &&
+                 brain.EscortPost.IsNone && world.Counterattack.IsNone && not ship.Controls.Fire &&
+                 (brain.Pair.Move = TeamTactics.Free ||
+                  (pilot.Kind = PilotPersonality.Kind.Loyal && brain.Pair.Move = TeamTactics.Support)) then
+                PilotPersonality.course pilot world ship target brain.Side brain.Skill ThinkInterval
+            else
+                PilotPersonality.cancel pilot
+                None
+
+        let training =
+            match style with
+            | Some decide when scout ->
+                let available = independent && not reserve && not brain.Morale.Shaken && not defending &&
+                                personal.IsNone && target.Alive
+                // Auch bei gebundenen Rudern den Stil aktualisieren, damit er
+                // Zielwechsel bemerkt und unterbrochene Manöver beendet.
+                match decide slot brain target available with
+                | Some order when available && not committed -> Some order
+                | _ -> None
+            | _ -> None
+
+        match hook with
+        | Some course ->
+            brain.Maneuver <- AiManeuver.Jink
+            Some (Course(course, 1.0, false, false))
+        | None when not free -> None
+        | None ->
+            match brain.EscortPost, personal with
+            | Some post, _ when engaged && Vec3.distanceSq ship.Position post > 40.0 * 40.0 &&
+                                Turret.clearShot world ship.Position post ->
+                Some (Course(post - ship.Position, 1.0, ship.Controls.Boost, false))
+            | None, Some (course, throttle, boost) ->
+                Some (Course(course, throttle, boost && profile.BoostSpeed > 0.0, false))
+            | None, None when brain.State = chase && brain.Pair.Move <> TeamTactics.Free ->
+                TeamTactics.course brain.Pair ship target profile.AttackRange
+                |> Option.map (fun course ->
+                    let throttle = if brain.Pair.Move = TeamTactics.Wait then 0.45 else 1.0
+                    Course(course, throttle, brain.Pair.Move = TeamTactics.Support, false))
+            | None, None when independent && engaged && campaignStyle &&
+                              (plan.Move <> PilotTactics.Free || brain.Maneuver = AiManeuver.Tail) ->
+                match PilotTactics.order plan brain.Style ship target with
+                | Some (PilotTactics.Turn direction) -> Some (Course(direction, 1.0, true, false))
+                | Some (PilotTactics.Pace(throttle, boost)) -> Some (Speed(throttle, boost))
+                | None -> None
+            | _ -> training
+
+    let private think doctrine rack (style: StyleDecision option) (world: World) (brains: AiBrain[]) (slot: int) (ship: Ship) =
         let brain = brains.[slot]
         let player = opponent world slot
         let rng = world.Rng
@@ -472,22 +824,29 @@ module AI =
         let playerAlive = player.Alive
         let role = brain.Role
         let profile = EnemyProfiles.profile role
-        let struct (leader, count, engaged, harried) = formation world brains ship
+        let struct (leader, count, engaged, harried, rally, together) = formation world brains slot ship
         let supported = count > 1
+        let morale = brain.Morale
+        let pushing =
+            morale.Bold && brain.EscortPost.IsNone && world.Counterattack.IsNone &&
+            brain.Pair.Move = TeamTactics.Free && brain.Jink <= 0.0
         let raiding, appetite =
             match doctrine with
             | Aether -> false, 0.0
+            // Fraktionslose schätzen nur ihre örtliche Überzahl ein. Die Ladung ist ihnen unbekannt.
+            | Ambush -> true, (if supported then 0.68 else 0.12)
             | Nox prize ->
                 // Eine Bresche lockt auch bei wenig Fracht. Der Phasenversatz ist
                 // reproduzierbar und verbraucht keinen Zufall aus der Spielwelt.
                 let opening = if player.Shield <= 0.0 then 0.36 elif player.Hull < player.MaxHull * 0.5 then 0.18 else 0.0
                 let risk = if player.Overdrive > 0.0 then 0.55 elif not supported then 0.16 else 0.0
                 true, clampUnit (prize * 0.8 + opening - risk + 0.16 * sin (brain.Phase + world.Time * 0.45))
-        let preferred =
+        let usualRange =
             if role = EnemyRole.Gunship && ship.Beam.IsSome then 150.0
             elif role = EnemyRole.Commander && brain.BossPhase >= 3 then EnemyProfiles.EnragedRange
             elif raiding then profile.PreferredRange * (1.08 - appetite * 0.24)
             else profile.PreferredRange
+        let preferred = if pushing then usualRange * 0.85 else usualRange
 
         let cycle = profile.ChargeTime + profile.BurstTime + restTime brain profile
         // AETHER taktet Drohnen und die Kanonenboote der Linie jeweils gemeinsam.
@@ -496,14 +855,19 @@ module AI =
 
         // Spaeher: noch auf dem Weg zur Flanke? Sonst (seitlich des Spielers oder schon nah) eindrehen.
         let flanking =
-            role = EnemyRole.Scout && not (world.Counterattack |> Option.exists (fun run -> run.Responder = slot))
+            role = EnemyRole.Scout && brain.Pair.Move = TeamTactics.Free && brain.EscortPost.IsNone
+            && not (world.Counterattack |> Option.exists (fun run -> run.Responder = slot))
             && brain.StateTime < EnemyProfiles.FlankPatience && distance > EnemyProfiles.FlankCommit
             && -(Vec3.dot (Quat.forward player.Rotation) toPlayer) / distance >= EnemyProfiles.FlankBearing
 
         // ---- Kurvenkampf: im Visier des Spielers, in seinem Heck ----
         // Kosinus des Winkels zwischen der Nase des Spielers und der Richtung zu diesem Schiff.
         let bearing = if distance > 1e-3 then -(Vec3.dot (Quat.forward player.Rotation) toPlayer) / distance else 1.0
-        let aimedAt = playerAlive && nimble role && distance < SightRange && bearing > SightCone
+        let facing = Vec3.dot (Quat.forward ship.Rotation) toPlayer / max 0.01 distance
+        let duel = not together && not (world.Wingman |> Option.exists (fun wing -> wing.Alive && world.Player.Alive))
+        let aimedAt =
+            playerAlive && nimble role && distance < brain.AlertRange * FlightSystems.range ship.Systems && bearing > SightCone &&
+            Turret.clearShot world ship.Position player.Position
         // Die meisten Piloten reagieren erst auf Feuer, Asse schon auf das Visier.
         let alert = aimedAt && (brain.Skill >= AceSkill || player.Controls.Fire || player.FireCooldown > 0.0)
         brain.Sighted <-
@@ -512,12 +876,29 @@ module AI =
             else max 0.0 (brain.Sighted - ThinkInterval * 2.0)
         // Eine angekündigte Salve wird zu Ende geflogen; nur der Späher bricht jederzeit aus.
         let salvoBound = role <> EnemyRole.Scout && (brain.FiringBurst || brain.WeaponCharge > 0.0)
-        if brain.Jink <= 0.0 && brain.Sighted >= reactionTime brain && brain.State <> patrol && not salvoBound then
+        let withdrawing = brain.State = evade && brain.Maneuver = AiManeuver.Withdrawal
+        let risk =
+            if nimble role && not withdrawing && brain.State <> patrol then
+                CombatThreat.assess brain.ThreatWatch world ship slot rack brain.Skill ThinkInterval
+            else
+                brain.ThreatWatch.Exposure <- 0.0
+                CombatThreat.Continue
+        let dodge axis =
             brain.Jink <- jinkTime brain
+            brain.DodgeAxis <- axis
             brain.JinkTurn <- -brain.JinkTurn
             brain.Sighted <- -(jinkTime brain + jinkWindow brain)
+        if not salvoBound && not withdrawing && brain.State <> patrol then
+            match risk with
+            | CombatThreat.Withdraw axis ->
+                breakContact brain ship player (ship.ShieldRechargeDelay + 1.0)
+                brain.EvadeDirection <- Vec3.normalize (brain.EvadeDirection + axis * brain.Side)
+            | CombatThreat.Dodge axis when brain.Jink <= 0.0 && brain.Sighted >= 0.0 -> dodge axis
+            | _ when brain.Defense.IsNone && brain.Jink <= 0.0 && brain.Sighted >= reactionTime brain -> dodge Vec3.zero
+            | _ -> ()
         // Ein Späher, der hinter dem Spieler in Schussweite sitzt, bleibt dort.
-        let tailing = role = EnemyRole.Scout && playerAlive && bearing < TailBearing && distance < profile.AttackRange
+        let tailing = role = EnemyRole.Scout && playerAlive && bearing < TailBearing && distance < profile.AttackRange &&
+                      PilotFlight.behind bearing facing
 
         // Ein neuer Treffer löst höchstens einen Rückzug aus. AETHER hält selbst
         // angeschlagen die Linie, solange der Verband noch Deckung gibt.
@@ -526,7 +907,8 @@ module AI =
         // gegen einen Durchbruch oder direkten Beschuss.
         let reserve =
             not raiding && brain.State = chase && role <> EnemyRole.Commander && engaged >= 3
-            && distance > 200.0 && damage <= 0.0 && brain.StateTime < 8.0
+            && distance > 200.0 && damage <= 0.0 && brain.StateTime < 8.0 && brain.EscortPost.IsNone
+        if reserve || brain.Jink > 0.0 then TeamTactics.clear brain.Pair
         let hull = ship.Hull / max 1.0 ship.MaxHull
         if playerAlive && (brain.State = attack || brain.State = chase) && damage > 0.0 then
             if raiding && (hull < 0.46 - 0.18 * appetite ||
@@ -534,6 +916,11 @@ module AI =
                 breakContact brain ship player (4.4 - 1.4 * appetite + 0.6 * sin brain.Phase)
             elif not raiding && not supported && hull < 0.25 && role <> EnemyRole.Commander && role <> EnemyRole.Drone then
                 breakContact brain ship player 2.8
+
+        if playerAlive then defendSystem world brain ship
+        else ship.Systems.Breach <- None
+        regroup world brain ship player rally
+        let ram = canRam raiding brain ship player
 
         // ---- 1. Zustandswechsel ----
         match brain.State with
@@ -559,13 +946,14 @@ module AI =
         | Chase ->
             let ready =
                 if reserve || distance >= profile.AttackRange then false
-                elif (role = EnemyRole.Bomber || role = EnemyRole.Blocker) && distance > 1e-3 then
+                elif (role = EnemyRole.Bomber || role = EnemyRole.Blocker || role = EnemyRole.Splinter) && distance > 1e-3 then
                     // Der Anlauf beginnt erst, wenn die Nase auf dem Spieler liegt.
-                    Vec3.dot (Quat.forward ship.Rotation) toPlayer / distance > 0.94
+                    facing > 0.94
                 elif role = EnemyRole.Scout && distance > 1e-3 then
                     // Spaeher greifen erst an, wenn sie neben oder hinter dem Spieler stehen
                     // und die eigene Nase schon grob auf ihm liegt (kein Angriff aus der Kehre).
-                    not flanking && Vec3.dot (Quat.forward ship.Rotation) toPlayer / distance > 0.8
+                    not flanking && brain.Pair.Move <> TeamTactics.Wait && brain.Pair.Move <> TeamTactics.Flank &&
+                    facing > 0.8
                 else true
 
             if not playerAlive then
@@ -578,16 +966,17 @@ module AI =
                     | _ -> rng.Range(18.0, 25.0)
                 brain.Locked <- false
                 enter brain ship attack
+        | Attack when ram -> ()
         | Attack ->
             let cycleTime = (if sharedClock then world.Time else brain.StateTime) % cycle
             let committed = cycleTime > profile.ChargeTime * 0.5 && cycleTime < profile.ChargeTime + profile.BurstTime
 
             if not playerAlive then
                 enter brain ship patrol
-            elif (role = EnemyRole.Bomber || role = EnemyRole.Blocker) && brain.StateTime > profile.ChargeTime + profile.BurstTime then
+            elif (role = EnemyRole.Bomber || role = EnemyRole.Blocker || role = EnemyRole.Splinter) && brain.StateTime > profile.ChargeTime + profile.BurstTime then
                 // Ein Anlauf, eine Salve: danach abdrehen
                 startEvade world brain ship toPlayer distance
-            elif role = EnemyRole.Gunship && distance < preferred * 0.5 && not committed then
+            elif (role = EnemyRole.Gunship || role = EnemyRole.Clamp) && distance < preferred * 0.5 && not committed then
                 startEvade world brain ship toPlayer distance
             elif distance < profile.BreakDistance
                  || brain.StateTime > brain.AttackDuration + (if tailing then tailPatience brain else 0.0)
@@ -595,8 +984,34 @@ module AI =
                 startEvade world brain ship toPlayer distance
             elif distance > profile.AttackRange * 1.25 then
                 enter brain ship chase
+        | Evade when brain.Defense.IsSome ->
+            let plan = brain.Defense.Value
+            if not playerAlive then enter brain ship patrol
+            elif not ship.Systems.Enabled || not (FlightSystems.down ship.Systems plan.Hit.Part) ||
+                 brain.StateTime >= brain.EvadeDuration || brain.Jink > 0.0 || world.Counterattack.IsSome then
+                enter brain ship chase
+        | Evade when brain.Maneuver = AiManeuver.Regroup ->
+            if not playerAlive then enter brain ship patrol
+            elif morale.Rally < 0 || brain.StateTime >= brain.EvadeDuration || brain.Jink > 0.0 || world.Counterattack.IsSome then
+                enter brain ship chase
+            else
+                let ally = world.Enemies.[morale.Rally]
+                if not ally.Alive || ally.Hull <= ally.MaxHull * 0.42 || brains.[morale.Rally].State = evade ||
+                   Vec3.distanceSq ship.Position ally.Position > 560.0 * 560.0 then
+                    // Den ursprünglichen Rückzug ohne neue Frist zu Ende fliegen.
+                    morale.Rally <- -1
+                    brain.Maneuver <- AiManeuver.Withdrawal
+        | Evade when brain.Maneuver = AiManeuver.Extend ->
+            if not playerAlive then enter brain ship patrol
+            elif brain.StateTime >= brain.EvadeDuration ||
+                 distance > PilotFlight.extendDistance brain.Phase brain.Contact.Extends ||
+                 not (brain.Contact.Target |> Option.exists (fun target -> obj.ReferenceEquals(target, player))) then
+                brain.Side <- -brain.Side
+                enter brain ship chase
         | Evade ->
-            let clear = role = EnemyRole.Scout && brain.StateTime > 1.2 && distance > EnemyProfiles.ScoutBreakAway
+            let clear = role = EnemyRole.Scout && brain.Maneuver <> AiManeuver.Withdrawal &&
+                        brain.Maneuver <> AiManeuver.Breakaway &&
+                        brain.StateTime > 1.2 && distance > EnemyProfiles.ScoutBreakAway
             // Bomber holen erst Anlauf, bevor sie wieder eindrehen (hoechstens doppelt so lange).
             let cramped = role = EnemyRole.Bomber && distance < EnemyProfiles.BomberRunUp && brain.StateTime < brain.EvadeDuration * 2.0
             if (brain.StateTime > brain.EvadeDuration && not cramped) || clear then
@@ -605,6 +1020,48 @@ module AI =
                     enter brain ship chase
                 else
                     enter brain ship patrol
+
+        // Erst nach Rückzug, Systemabwehr und regulärem Vorbeiflug entscheiden.
+        // Eine bereits beantwortete Salve wird bei einem Zielwechsel nicht nachgeholt.
+        if tactical world brain ship && CombatThreat.respondToHit brain.ThreatWatch ship world.Time brain.Skill &&
+           playerAlive && not together && not reserve && not salvoBound &&
+           (brain.State = chase || brain.State = attack) && brain.Sighted >= 0.0 && brain.Jink <= 0.0 &&
+           brain.Pair.Move = TeamTactics.Free && brain.EscortPost.IsNone && world.Counterattack.IsNone &&
+           ship.Systems.Breach.IsNone then
+            PilotTactics.forget brain.Tactics
+            enter brain ship evade
+            brain.Maneuver <- AiManeuver.Breakaway
+            brain.EvadeDirection <- Vec3.normalize (CombatThreat.breakDirection ship brain.Side)
+            brain.EvadeDuration <- CombatThreat.breakDuration
+            brain.Sighted <- -(brain.EvadeDuration + jinkWindow brain)
+            brain.ThreatWatch.Exposure <- 0.0
+            brain.Locked <- false
+
+        // Beim freien Eindrehen darf ein Späher Haken schlagen oder einen
+        // festgefahrenen Kurvenkampf lösen. Staffelbefehle und Abwehr bleiben bestehen.
+        let contact = brain.Contact
+        let mutable hook = None
+        if role = EnemyRole.Scout && brain.State = chase && not reserve && brain.Jink <= 0.0 &&
+           brain.Pair.Move = TeamTactics.Free && brain.EscortPost.IsNone &&
+           world.Counterattack.IsNone && ship.Systems.Breach.IsNone && TeamTactics.visible world ship player then
+            // In der Pause nach einem Ausweichmanöver bleibt das Schussfenster
+            // offen. Die Zeit im engen Kreis läuft trotzdem weiter.
+            let underFire = player.Controls.Fire || player.FireCooldown > 0.0 || brain.Skill >= AceSkill
+            let threat = if underFire && brain.Sighted >= 0.0 then bearing else 0.0
+            PilotFlight.observe contact player ThinkInterval threat facing distance (brain.AlertRange * FlightSystems.range ship.Systems)
+            if PilotFlight.shouldExtend duel (contact.Circling >= 2.0) contact.ExposedFor threat facing distance then
+                contact.Extends <- contact.Extends + 1
+                contact.Circling <- 0.0
+                contact.ExposedFor <- 0.0
+                enter brain ship evade
+                brain.Maneuver <- AiManeuver.Extend
+                brain.EvadeDuration <- PilotFlight.extendTime
+            elif contact.ExposedFor > 0.0 then
+                hook <- PilotFlight.jink duel facing contact.ExposedFor (PilotFlight.rank brain.Skill)
+                            ship toPlayer distance world.Time brain.Phase (Vec3.normalize toPlayer)
+        elif brain.Maneuver <> AiManeuver.Extend then
+            contact.Circling <- 0.0
+            contact.ExposedFor <- 0.0
 
         // ---- 2. Verhalten des (ggf. neuen) Zustands ----
         c.Fire <- false
@@ -624,11 +1081,15 @@ module AI =
             | None -> false
         let mutable desired = Quat.forward ship.Rotation
         let mutable aimGain = 1.0
+        let mutable guardAxis = Vec3.zero
 
         match brain.State with
         | Patrol ->
             desired <- brain.Waypoint - ship.Position
             c.Throttle <- 0.45
+        | Chase | Attack when ram ->
+            desired <- toPlayer
+            c.Throttle <- 1.0
         | Chase ->
             // Auf die vorausberechnete Spielerposition zuhalten statt hinterherzufliegen
             brain.Maneuver <- AiManeuver.Standard
@@ -683,6 +1144,19 @@ module AI =
                 c.Throttle <- 0.0
                 c.Boost <- false
                 c.Brake <- true
+            elif doctrine = Ambush && distance > profile.AttackRange then
+                // Der Splitter schneidet den Fluchtweg, die beiden Umbauten folgen aus der Deckung.
+                if role = EnemyRole.Splinter then
+                    desired <- Vec3.mulAdd toPlayer player.Velocity (min 3.0 (distance / 115.0))
+                    c.Boost <- true
+                elif role = EnemyRole.Mule then
+                    c.Boost <- distance > 340.0
+            elif pushing && brain.Jink <= 0.0 && distance > profile.AttackRange then
+                // Bei lokaler Überzahl die Flanke enger nehmen. Die Grenzen
+                // für Feuerfreigabe, Salventakt und Höchsttempo bleiben gleich.
+                desired <- Vec3.normalize desired + Vec3.normalize toPlayer
+                c.Boost <- profile.BoostSpeed > 0.0
+                brain.Maneuver <- AiManeuver.Advance
             elif raiding && distance > profile.AttackRange then
                 if supported then brain.Maneuver <- AiManeuver.Pincer
                 // Lose Zange: die einzelnen Plünderer wählen ihre eigene Seite
@@ -723,11 +1197,13 @@ module AI =
                     relative.Z
                     Combat.LaserSpeed
 
-            let lead =
+            let linear =
                 if time > 0.0 then
                     Vec3.mulAdd toPlayer relative time
                 else
                     toPlayer
+            let tracking = role = EnemyRole.Scout && PilotFlight.track world ship player time brain.Skill
+            let lead = if tracking then PilotTactics.driftingLead player linear time brain.Skill else linear
 
             brain.AimPoint <- ship.Position + lead
 
@@ -780,7 +1256,7 @@ module AI =
                 else
                     aim <- lead
 
-            desired <- aim
+            desired <- if tracking then PilotTactics.trackingCourse (Vec3.normalize aim) relative distance brain.Skill else aim
 
             // Abstand halten: aufschliessen, wenn weit weg; Schub raus, wenn nah
             let holdRange =
@@ -801,15 +1277,16 @@ module AI =
 
             match role with
             | EnemyRole.Scout when tailing ->
-                // Im Heck: Fahrt an den Spieler angleichen und den Abstand halten, statt vorbeizuziehen.
-                let pace = Vec3.length player.Velocity
-                let hold = preferred * 0.75
-                c.Throttle <- Math.Max(0.25, Math.Min(1.0, (pace + (distance - hold) * 0.35) / ship.CruiseSpeed))
-                c.Boost <- distance > preferred * 1.25 && pace > ship.CruiseSpeed
+                aimGain <- PilotFlight.pursuitGain
+                c.Throttle <- PilotFlight.pursuitThrottle brain.Style ship player toPlayer distance
+                c.Boost <- distance > preferred * 1.25 && Vec3.dot player.Velocity toPlayer > ship.CruiseSpeed * distance
                 brain.Maneuver <- AiManeuver.Tail
+            | EnemyRole.Splinter ->
+                c.Throttle <- 1.0
+                c.Boost <- true
             | EnemyRole.Scout ->
                 // Vorbeiflug: Fahrt behalten, bis der Abstand zum Loesen zwingt
-                c.Throttle <- 0.8
+                c.Throttle <- if pushing then 1.0 else 0.8
             | EnemyRole.Bomber ->
                 // Anlauf mit Nachbrenner
                 c.Throttle <- 1.0
@@ -826,7 +1303,15 @@ module AI =
                     c.Throttle <- 0.75
                 else
                     c.Throttle <- max holdRange 0.2
-            | EnemyRole.Gunship ->
+            | EnemyRole.Mule ->
+                // Der Frachter bremst zum Feuern und zieht in der Ladepause seitlich weg.
+                if resting && restElapsed < profile.RestTime * 0.5 then
+                    desired <- orbit 0.72
+                    c.Throttle <- 0.85
+                else
+                    c.Throttle <- holdRange
+                    c.Brake <- distance < preferred
+            | EnemyRole.Gunship | EnemyRole.Clamp ->
                 // In der Feuerpause Breitseite zeigen und seitlich versetzen
                 if beaming then
                     // Der Strahl braucht keinen Vorhalt. Beim Abkühlen wieder Breitseite zeigen.
@@ -853,7 +1338,7 @@ module AI =
                 fireSalvo world brain ship slot (ship.Position + aim)
             elif brain.FiringBurst && role <> EnemyRole.Bomber && role <> EnemyRole.Blocker && distance < profile.AttackRange * 1.1 && aimLength > 1e-3 then
                 let cosAngle = Vec3.dot (Quat.forward ship.Rotation) aim / aimLength
-                c.Fire <- cosAngle > FireConeCos
+                c.Fire <- cosAngle > (if tailing then PilotFlight.pursuitCone else FireConeCos)
 
             // Gerichtete Salven: Bomber immer, Korvette ab Phase 2 zusaetzlich zu den Buggeschuetzen.
             if locks && brain.FiringBurst && brain.Locked then
@@ -861,6 +1346,48 @@ module AI =
                 if brain.BatteryTimer <= 0.0 then
                     brain.BatteryTimer <- (if role = EnemyRole.Bomber then profile.FireInterval else BatteryInterval)
                     fireSalvo world brain ship slot (ship.Position + lockedAim world brain ship)
+        | Evade when brain.Maneuver = AiManeuver.Extend ->
+            brain.EvadeDirection <- PilotFlight.extendCourse ship toPlayer distance bearing world.Time brain.Phase
+            desired <- brain.EvadeDirection
+            aimGain <- 1.2
+            c.Throttle <- 1.0
+            c.Boost <- duel
+        | Evade when brain.Maneuver = AiManeuver.Breakaway ->
+            desired <- brain.EvadeDirection
+            aimGain <- 1.5
+            c.Throttle <- 1.0
+            c.Boost <- profile.BoostSpeed > 0.0
+        | Evade when brain.Defense.IsSome ->
+            let plan = brain.Defense.Value
+            let remaining = min ship.Systems.Faults.[int plan.Hit.Part] (brain.EvadeDuration - brain.StateTime)
+            match SystemDefense.shelter world ship plan remaining with
+            | Some point ->
+                brain.Maneuver <- AiManeuver.Shelter
+                let offset = point - ship.Position
+                let gap = Vec3.length offset
+                c.Brake <- gap < 6.0
+                c.Throttle <- if c.Brake then 0.0 else min 1.0 (gap / 24.0)
+                if not c.Brake then desired <- offset
+                aimGain <- 1.4
+            | None ->
+                brain.Maneuver <- AiManeuver.Guard
+                guardAxis <- SystemDefense.turnAxis ship plan
+                c.Throttle <- 0.8
+        | Evade when brain.Maneuver = AiManeuver.Regroup ->
+            // Auf der abgewandten Seite hinter dem Kameraden einordnen.
+            let mate = world.Enemies.[morale.Rally]
+            let post = Vec3.mulAdd mate.Position brain.EvadeDirection 60.0
+            let offset = post - ship.Position
+            if Turret.clearShot world ship.Position post then
+                let gap = Vec3.length offset
+                desired <- if gap > 12.0 then offset else Quat.forward mate.Rotation
+                c.Throttle <- if gap > 48.0 then 1.0 else 0.35
+                c.Boost <- gap > 135.0 && profile.BoostSpeed > 0.0
+            else
+                morale.Rally <- -1
+                brain.Maneuver <- AiManeuver.Withdrawal
+                desired <- brain.EvadeDirection
+                c.Throttle <- 1.0
         | Evade ->
             // Ausweichrichtung mit ueberlagertem Zickzack
             let w = world.Time * 1.6 + brain.Phase
@@ -874,6 +1401,32 @@ module AI =
             // Spaeher loesen sich mit Sprint
             c.Boost <- raiding || role = EnemyRole.Scout || role = EnemyRole.Blocker
 
+        let mutable attitude = None
+        match flightOrder world slot brain ship player profile reserve hook style with
+        | Some (Course(course, throttle, boost, brake)) ->
+            desired <- course
+            aimGain <- 1.4
+            c.Throttle <- throttle
+            c.Boost <- boost
+            c.Brake <- brake
+            c.Fire <- false
+        | Some (Attitude(pitch, yaw, roll, throttle, boost)) ->
+            desired <- Quat.forward ship.Rotation
+            attitude <- Some (Vec3(pitch, yaw, roll))
+            c.Throttle <- throttle
+            c.Boost <- boost
+            c.Brake <- false
+            c.Fire <- false
+        | Some (Speed(throttle, boost)) ->
+            c.Throttle <- max PilotFlight.minThrottle throttle
+            c.Boost <- boost
+        | Some (Withdraw duration) ->
+            breakContact brain ship player duration
+            desired <- brain.EvadeDirection
+            c.Throttle <- 1.0
+            c.Boost <- true
+        | None -> ()
+
         // Ausbruch aus der Schusslinie: mit vollem Schub quer zur Sichtlinie wegziehen, ohne zu feuern.
         // Die Richtung dreht dabei langsam weiter, damit daraus eine Rolle statt einer Geraden wird.
         if brain.Jink > 0.0 then
@@ -885,7 +1438,10 @@ module AI =
             let lift = Vec3.cross side line
             let w = elapsed * 1.5
             let rise = if sin brain.Phase >= 0.0 then 1.0 else -1.0
-            desired <- Vec3.normalize desired * 0.3 + side * (cos w * brain.JinkTurn) + lift * (sin w * rise + 0.25 * rise)
+            let lateral =
+                if Vec3.lengthSq brain.DodgeAxis > 0.0 then brain.DodgeAxis
+                else side
+            desired <- Vec3.normalize desired * 0.3 + lateral * (cos w * brain.JinkTurn) + lift * (sin w * rise + 0.25 * rise)
             aimGain <- 1.5
             c.Throttle <- 1.0
             // Nur Asse zünden dabei den Nachbrenner; die anderen bleiben im Kurvenkampf.
@@ -954,6 +1510,7 @@ module AI =
                 (ship.Radius + 6.0)
                 threat
 
+        brain.AvoidingShip <- avoidExcept world ship (if ram then Some player else None)
         if urgency > 0.0 then
             let away = Vec3(float threat.[0], float threat.[1], float threat.[2])
             let weight = Math.Min(1.0, urgency * 2.5)
@@ -964,8 +1521,17 @@ module AI =
                 c.Fire <- false
                 c.Boost <- false
                 c.Throttle <- min c.Throttle 0.3
+        elif brain.AvoidingShip then ()
+        elif crowding <= 0.0 && (brain.Maneuver = AiManeuver.Guard || attitude.IsSome) then
+            // Die Drehung benutzt die normalen, ggf. beschädigten Steuerdüsen.
+            let axes = defaultArg attitude guardAxis
+            c.Pitch <- axes.X
+            c.Yaw <- axes.Y
+            c.Roll <- axes.Z
         else
             steerTowards ship direction aimGain
+
+        updatePower world brain ship
 
     /// Korvette: Phasen nach Huelle. Jeder Wechsel haelt die Huelle an der Schwelle fest, laedt
     /// den Schild neu, ruft Eskorte und beginnt mit einer frischen, sichtbaren Aufladung.
@@ -988,8 +1554,15 @@ module AI =
 
     /// Fuehrt fuer alle lebenden Gegner faellige Entscheidungen aus.
     /// Einmal pro Physikschritt aufrufen, vor Physics.step.
-    let private updateGroup doctrine (world: World) (brains: AiBrain[]) (dt: float) =
+    let private updateGroup doctrine rack style (world: World) (brains: AiBrain[]) (dt: float) =
         let enemies = world.Enemies
+
+        if enemies.Length > 1 then
+            let mutable plan = false
+            for i in 0 .. enemies.Length - 1 do
+                let b = brains.[i]
+                if enemies.[i].Alive && b.Role = EnemyRole.Scout && b.ThinkTimer <= dt then plan <- true
+            if plan then coordinate doctrine world brains
 
         for i in 0 .. enemies.Length - 1 do
             let ship = enemies.[i]
@@ -1013,9 +1586,13 @@ module AI =
                     if brain.ThinkTimer < 0.0 then
                         brain.ThinkTimer <- 0.0
 
-                    think doctrine world brains i ship
+                    think doctrine rack style world brains i ship
 
     /// Missionsverbände und Zolljäger gehören zu AETHER.
-    let update world brains dt = updateGroup fleetOrder world brains dt
+    let update world brains dt = updateGroup fleetOrder None None world brains dt
+    let updateArmed world brains rack dt = updateGroup fleetOrder (Some rack) None world brains dt
+    let ambushArmed world brains rack dt = updateGroup Ambush (Some rack) None world brains dt
+    let train world brains rack style dt = updateGroup fleetOrder rack style world brains dt
 
-    let raid world brains cargo dt = updateGroup (Nox (prizeValue cargo)) world brains dt
+    let raid world brains cargo dt = updateGroup (Nox (prizeValue cargo)) None None world brains dt
+    let raidArmed world brains cargo rack dt = updateGroup (Nox (prizeValue cargo)) (Some rack) None world brains dt

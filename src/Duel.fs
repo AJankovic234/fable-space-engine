@@ -10,15 +10,40 @@ module Duel =
     [<Literal>]
     let TeamDuration = 180.0
 
+    /// Wählbare Bordwaffen im freien Training, wie im Gefechtslabor ohne Strahlkanone.
+    let kits = [| 0; 2; 4; 5; 6; 10; 11; ShipCatalog.ChenChen |]
+
+    let missileNames = [| "Abfangrakete"; "Abfangrakete Mk II"; "Späherrakete" |]
+
+    /// Zahlen für das Debrief am Rundenende.
+    type Report =
+        { /// Sekunden, in denen ein Späher die Nase auf dich hielt oder dich erfasste.
+          mutable Exposed: float
+          mutable SystemsHit: int
+          /// Bitmaske der getroffenen Gegnersysteme, Bit = FlightSystems.Part.
+          mutable HitParts: int
+          mutable SystemsLost: int
+          mutable LostParts: int
+          /// Störungen am Ende des letzten Schritts, damit jeder Ausfall genau einmal zählt.
+          mutable EnemyFaults: int
+          mutable PlayerFaults: int }
+
     type State =
         { World: World
           Brains: AiBrain[]
           Hull: int
+          Kit: int
+          Missile: int
           Skill: int
           Experimental: bool
           Wing: Wingman.State option
           Weapons: DuelWeapons.State
+          Cues: CombatCues.State
+          Tactics: DuelTactics.State
+          Arena: DuelArena.State
+          Feedback: DuelFeedback.State
           Exercise: DuelExercises.State option
+          Report: Report
           mutable Target: int
           mutable NoAttackerUntil: float
           mutable Phase: Phase
@@ -33,11 +58,21 @@ module Duel =
           mutable FinishDelay: float
           mutable FinishTime: float }
 
-    let shipName hull =
-        match hull with
-        | -1 -> "Wraith"
-        | 2 -> "Sperber"
-        | _ -> "Kutter"
+    let private hullNames = [| "Kutter"; "Lastkahn"; "Sperber"; "Eisvogel"; "Sturmfalke"; "Sozialraupe" |]
+
+    let shipName hull = if hull >= 0 && hull < hullNames.Length then hullNames.[hull] else "Wraith"
+
+    let kitName kit = if kit = 0 then "Bordkanone" else ShipCatalog.kits.[kit].Name.Replace(" (Forschung)", "")
+
+    let missileName missile = missileNames.[max 0 (min 2 missile)]
+
+    /// 0 Abfangrakete, 1 Mk II mit größerem Magazin wie im Hauptspiel, 2 Späherrakete.
+    let private arm (rack: MissileRack) missile =
+        match missile with
+        | 1 -> Missiles.configure rack true false
+        | 2 -> Missiles.setProfile rack MissileProfiles.scout
+        | _ -> ()
+        rack.Ammo <- rack.Capacity
 
     let pilotName skill =
         match skill with
@@ -64,7 +99,8 @@ module Duel =
         let brain =
             { AI.createBrain index with
                 Role = EnemyRole.Scout
-                Skill = match skill with 0 -> 0.08 | 2 -> 0.97 | _ -> 0.5 }
+                Style = PilotTactics.Style.Classic
+                Skill = PilotSkill.proficiency skill }
         EnemyProfiles.configure enemy brain.Role 0
         enemy.MaxHull <- 100.0
         enemy.MaxShield <- 50.0
@@ -72,18 +108,21 @@ module Duel =
         enemy.LaserDamage <- 10.0
         enemy.FireInterval <- 0.22
         enemy.ShieldRechargeDelay <- 6.0
-        let spawn = origin + (if index = 0 then Vec3(36.0, 8.0, -480.0) else Vec3(-98.0, -16.0, -520.0))
+        // Rund neun Sekunden bis zur Laserreichweite bei Startschub. Beide
+        // Anflugachsen liegen neben dem Visier und auf verschiedenen Höhen.
+        let spawn = origin + (if index = 0 then Vec3(330.0, -180.0, -1500.0) else Vec3(-370.0, 185.0, -1610.0))
         Ship.reset enemy spawn (Quat.lookRotation (origin - spawn) Vec3.unitY)
         enemy.Velocity <- Quat.forward enemy.Rotation * 42.0
         AI.reset brain enemy origin
+        brain.AlertRange <- 400.0 + 225.0 * brain.Skill
         brain
 
-    let createMatch hull skill experimental paired =
+    let createLoadout hull kit missile skill experimental paired style belt =
         let world = World.create (if paired then 2 else 1)
         let player = world.Player
         // Abseits der Stationskollision. Ausrichtung und Anflugtempo bleiben reproduzierbar.
         let origin = Vec3(0.0, 8000.0, 0.0)
-        DuelFlight.configure player hull
+        DuelFlight.configureLoadout player hull kit (PilotSkills.create ())
         Ship.reset player origin Quat.identity
         // Im Einzelkampf hat das Schild zwischen zwei Anflügen länger Zeit als im Schwarm.
         player.ShieldRechargeDelay <- 6.0
@@ -93,29 +132,42 @@ module Duel =
         let wing =
             if not paired then None
             else
-                let mate = { Ship.createPlayer () with Team = Team.Wingman }
-                DuelFlight.configure mate 2
-                mate.MaxHull <- 100.0
-                mate.MaxShield <- 50.0
-                mate.LaserDamage <- 8.0
-                mate.FireInterval <- 0.24
-                mate.ShieldRechargeDelay <- 6.0
+                let mate = Wingman.createEscort player
                 mate.BoostSpeed <- 255.0 - mate.CruiseSpeed
-                Ship.reset mate (origin + Vec3(-38.0,7.0,32.0)) Quat.identity
-                mate.Velocity <- player.Velocity
                 world.Wingman <- Some mate
                 Some (Wingman.create mate "FALKE 2")
-        { World = world; Brains = brains; Hull = hull; Skill = skill; Experimental = experimental
-          Wing = wing; Weapons = DuelWeapons.create world.Enemies.Length
+        let weapons = DuelWeapons.create world.Enemies.Length
+        player.Systems.Enabled <- true
+        for enemy in world.Enemies do enemy.Systems.Enabled <- true
+        weapons.Rack.Mounts <- MissileVisuals.mounts hull
+        arm weapons.Rack missile
+        { World = world; Brains = brains; Hull = hull; Kit = kit; Missile = missile; Skill = skill; Experimental = experimental
+          Wing = wing; Weapons = weapons; Cues = CombatCues.create world.Enemies.Length
+          Tactics = DuelTactics.create style world.Enemies.Length
+          Arena = DuelArena.create world belt
+          Feedback = DuelFeedback.create world
           Exercise = None; Target = 0; NoAttackerUntil = 0.0
+          Report = { Exposed = 0.0; SystemsHit = 0; HitParts = 0; SystemsLost = 0; LostParts = 0; EnemyFaults = 0; PlayerFaults = 0 }
           Phase = Briefing; CountdownLeft = 3.0; BoostReserve = 1.0; BoostLocked = false; BoostRest = 0.0
           Drift = false; MatchSpeed = false; Shots = 0; Hits = 0; FinishDelay = 0.0; FinishTime = 0.0 }
+
+    let createScenario hull skill experimental paired style belt =
+        createLoadout hull 0 0 skill experimental paired style belt
+
+    let createMatch hull skill experimental paired = createScenario hull skill experimental paired 0 false
+
+    /// Im freien Training gilt die Auswahl für beide Späher.
+    let setPersonality (s: State) (selection: int) =
+        if s.Exercise.IsNone && s.Phase = Briefing then
+            let kind = if selection >= 1 && selection <= 4 then enum<PilotPersonality.Kind> selection else PilotPersonality.Kind.Standard
+            for brain in s.Brains do PilotPersonality.set brain.Personality kind
 
     let create hull skill experimental = createMatch hull skill experimental false
 
     let createExercise hull lesson =
         let s = createMatch hull 0 true (lesson = DuelExercises.Lesson.Wing || lesson = DuelExercises.Lesson.Counter)
         let exercise = DuelExercises.create s.World s.Brains lesson
+        s.World.Player.Systems.Enabled <- false
         { s with Exercise = Some exercise; Target = if remaining s = 0 then -1 else 0 }
 
     let missilesEnabled s =
@@ -125,6 +177,7 @@ module Duel =
 
     let private select s index =
         if s.Target <> index then
+            s.World.Player.Systems.Focus <- None
             s.Target <- index
             s.MatchSpeed <- false
 
@@ -134,7 +187,7 @@ module Duel =
         for i in 0 .. s.World.Enemies.Length-1 do
             let e = s.World.Enemies.[i]
             let d = Vec3.distanceSq e.Position p
-            if e.Alive && d < distance then
+            if e.Alive && not s.Arena.Hidden.[i] && d < distance then
                 best <- i
                 distance <- d
         best
@@ -145,7 +198,7 @@ module Duel =
         let mutable best, rank, nearestSq = -1, -1, infinity
         for i in 0 .. world.Enemies.Length-1 do
             let e, brain = world.Enemies.[i], s.Brains.[i]
-            if e.Alive && brain.State <> AiState.Evade && brain.State <> AiState.Patrol &&
+            if e.Alive && not s.Arena.Hidden.[i] && brain.State <> AiState.Evade && brain.State <> AiState.Patrol &&
                obj.ReferenceEquals(AI.opponent world i, world.Player) then
                 let danger =
                     if s.Weapons.Launchers.[i].Lock > 0.0 then 5
@@ -178,6 +231,7 @@ module Duel =
 
     let capture s input =
         if (s.Phase = Flying || (s.Phase = Countdown && s.Exercise.IsNone)) && s.World.Player.Alive then
+            if s.Exercise.IsNone then FlightSystems.powerKeys s.World.Player.Systems input
             match s.Wing with
             | Some wing ->
                 let pressed = Input.wasPressed input
@@ -188,26 +242,31 @@ module Duel =
                         s.NoAttackerUntil <- 0.0
                         select s index
                         s.Exercise |> Option.iter DuelExercises.acquiredAttacker
-                elif pressed GameAction.TargetNearest then select s (nearest s)
+                elif pressed GameAction.TargetNearest then
+                    let index = nearest s
+                    if index >= 0 then select s index
                 elif pressed GameAction.CycleTarget then
                     let other = (s.Target + 1) % s.World.Enemies.Length
-                    if s.World.Enemies.[other].Alive then select s other
+                    if s.World.Enemies.[other].Alive && not s.Arena.Hidden.[other] then select s other
                 let issue order = Wingman.command s.World wing order s.Target
                 if pressed GameAction.ToggleHelp then issue Wingman.Order.Cover
                 elif pressed GameAction.StartCombat then issue Wingman.Order.Attack
                 elif pressed GameAction.ToggleStats then issue Wingman.Order.Intercept
                 elif pressed GameAction.ToggleShadows then issue Wingman.Order.FormUp
             | _ -> ()
+            if s.Exercise.IsNone && s.Target >= 0 && not s.Arena.Hidden.[s.Target] &&
+               Input.wasPressed input GameAction.CycleSubsystem then
+                SubsystemTarget.cycle s.World s.Target |> ignore
             if s.Phase = Flying && missilesEnabled s then DuelWeapons.capture s.Weapons input
             let c = s.World.Player.Controls
             let wheel = Input.takeWheelThrottle input
             let full = not s.Experimental && Input.wasPressed input GameAction.ThrottleFull
             let zero = not s.Experimental && Input.wasPressed input GameAction.ThrottleZero
-            let turn = Input.wasPressed input GameAction.BuyTurret
+            let turn = Input.wasPressed input GameAction.TurnThrottle
             let brake = Input.isDown input GameAction.Brake
             if wheel <> 0.0 || throttleAxis s input <> 0.0 || full || zero || turn || brake || Input.isDown input GameAction.Boost then
                 s.MatchSpeed <- false
-            elif s.Target >= 0 && Input.wasPressed input GameAction.MatchSpeed then
+            elif s.Target >= 0 && not s.Arena.Hidden.[s.Target] && Input.wasPressed input GameAction.MatchSpeed then
                 s.MatchSpeed <- not s.MatchSpeed
             if brake || zero then c.Throttle <- 0.0
             elif full then c.Throttle <- 1.0
@@ -242,8 +301,63 @@ module Duel =
         let enemy = s.World.Enemies.[max 0 s.Target]
         let depth = Vec3.dot (enemy.Position - ship.Position) (Quat.forward ship.Rotation)
         // Die weit auseinander liegenden Rohre treffen sich auf Zieltiefe, ohne seitliche Lenkung.
-        ship.Convergence <- if depth > 10.0 then depth else 0.0
+        let visible = s.Target >= 0 && not s.Arena.Hidden.[s.Target]
+        SubsystemTarget.update s.World (if visible then s.Target else -1)
+            (if visible && depth > 10.0 then depth else 0.0)
         DuelFlight.strafeAxes input
+
+    let private faultMask (ship: Ship) =
+        let mutable mask = 0
+        for i in 0 .. ship.Systems.Faults.Length - 1 do
+            if ship.Systems.Faults.[i] > 0.0 then mask <- mask ||| (1 <<< i)
+        mask
+
+    // Acht Bit je Späher, die Teile reichen bis Bit 6.
+    let private enemyMask s =
+        let mutable mask = 0
+        for i in 0 .. s.World.Enemies.Length - 1 do
+            mask <- mask ||| (faultMask s.World.Enemies.[i] <<< (8 * i))
+        mask
+
+    let private bits value =
+        let mutable n, rest = 0, value
+        while rest <> 0 do
+            n <- n + 1
+            rest <- rest &&& (rest - 1)
+        n
+
+    /// Frische Störungen zählen einmal, ein laufender Ausfall nicht bei jedem Folgetreffer.
+    let private recordFaults s =
+        let r = s.Report
+        let enemies, player = enemyMask s, faultMask s.World.Player
+        let fresh = enemies &&& ~~~r.EnemyFaults
+        r.SystemsHit <- r.SystemsHit + bits fresh
+        for i in 0 .. s.World.Enemies.Length - 1 do
+            r.HitParts <- r.HitParts ||| ((fresh >>> (8 * i)) &&& 0xff)
+        let lost = if s.World.Player.Alive then player &&& ~~~r.PlayerFaults else 0
+        r.SystemsLost <- r.SystemsLost + bits lost
+        r.LostParts <- r.LostParts ||| lost
+        r.EnemyFaults <- enemies
+        r.PlayerFaults <- player
+
+    /// Im Visier wie beim Spieler gemessen (AI.SightRange, 7 Grad) oder während einer Raketenerfassung.
+    let inSights s =
+        let world = s.World
+        let p = world.Player
+        let mutable seen = false
+        if p.Alive then
+            for i in 0 .. world.Enemies.Length - 1 do
+                let e = world.Enemies.[i]
+                let l = s.Weapons.Launchers.[i]
+                if e.Alive && not s.Arena.Hidden.[i] then
+                    let delta = p.Position - e.Position
+                    let d = Vec3.length delta
+                    if (d <= AI.SightRange && Vec3.dot delta (Quat.forward e.Rotation) > AI.SightCone * d) ||
+                       (l.Lock > 0.0 && l.Tracking = Team.Player) then seen <- true
+        seen
+
+    let partNames mask =
+        FlightSystems.names |> Array.indexed |> Array.choose (fun (i, name) -> if mask &&& (1 <<< i) <> 0 then Some name else None)
 
     let step s input gain dt =
         let world = s.World
@@ -258,13 +372,19 @@ module Duel =
         | Flying ->
             let struct (x,y) = if world.Player.Alive then controls s input gain dt else struct (0.0,0.0)
             match s.Wing with
-            | Some wing -> Wingman.update world wing s.Target dt
+            | Some wing ->
+                Wingman.update world wing s.Target dt
             | None -> ()
             match s.Exercise with
             | Some exercise -> DuelExercises.flyTargets exercise world s.Brains
-            | None -> AI.update world s.Brains dt
+            | None ->
+                DuelTactics.update s.Tactics world s.Brains (Some s.Weapons.Rack) dt
+                DuelArena.navigate s.Arena world s.Wing s.Brains
             Physics.stepWithPilot world dt (fun p t -> DuelFlight.step p s.Hull s.Experimental s.Drift x y t)
             if missilesEnabled s then DuelWeapons.update s.Weapons world s.Brains s.Target dt
+            recordFaults s
+            if inSights s then s.Report.Exposed <- s.Report.Exposed + dt
+            CombatCues.update s.Cues world s.Brains s.Arena.Hidden
             if world.Counterattack.IsSome then AI.finishCover world s.Brains
             for event in world.Events do
                 match event with
@@ -281,7 +401,13 @@ module Duel =
                     DuelExercises.update exercise world s.Wing s.Weapons s.Target s.MatchSpeed s.Drift (x <> 0.0 || y <> 0.0) dt
                     DuelExercises.completed exercise
                 | None ->
-                    if s.Target < 0 || not world.Enemies.[s.Target].Alive then select s (nearest s)
+                    DuelArena.sense s.Arena world (activePilot s)
+                    DuelFeedback.update s.Feedback world (activePilot s) s.Arena.Hidden s.Weapons dt
+                    if s.Target < 0 || not world.Enemies.[s.Target].Alive then
+                        // Keep a covered survivor as the designated contact until it reappears.
+                        let visible = nearest s
+                        select s (if visible >= 0 then visible else world.Enemies |> Array.tryFindIndex (fun e -> e.Alive) |> Option.defaultValue -1)
+                    if s.Target >= 0 && s.Arena.Hidden.[s.Target] then s.MatchSpeed <- false
                     not (activePilot s).Alive || s.Target < 0 || (s.Wing.IsSome && world.Time >= TeamDuration-1e-8)
             if finished then
                 s.Phase <- Debrief

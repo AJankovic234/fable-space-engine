@@ -28,7 +28,9 @@ module SectorPoi =
            site 14 7 Maintenance "Druckglocke Neun" 1040. 505. -1320. 245 "Die Bergungscrew kann das geflutete Deck wieder über die Druckglocke erreichen."
            site 15 7 (Depot (CommodityId.NavData,3)) "Kurierrahmen Ulla" 3150. -550. 2430. 240 "Drei unversehrte Nav-Kassetten sind aus dem Übergabefach geborgen."
            site 16 8 ReceiverPair "Schattentelegraph" 1220. 405. -1060. 215 "In der Differenz der Signale liegt eine alte Lotsendurchsage für die Graue Wacht."
-           site 17 8 CalibrationRing "Lotsenschleuse Nachtglas" -2310. 640. 3490. 370 "Die Wacht hat die Laufzeit durch den Nebel bestätigt. Das Lotsenfeuer ist geeicht." |]
+           site 17 8 CalibrationRing "Lotsenschleuse Nachtglas" -2310. 640. 3490. 370 "Die Wacht hat die Laufzeit durch den Nebel bestätigt. Das Lotsenfeuer ist geeicht."
+           site 18 9 (Depot (CommodityId.ConsumerGoods,3)) "Zollfreilager »Südkai«" -460. -260. 1420. 220 "Drei versiegelte Kisten Konsumgüter aus dem Südkai-Freilager wurden übernommen."
+           site 19 9 CalibrationRing "Eichring »Kontor-Anflug«" 3480. 940. -1380. 390 "Die Anflugstrecke vor den oberen Kontoren ist sauber eingemessen." |]
 
     let bySector = Universe.sectors |> Array.mapi (fun i _ -> sites |> Array.filter (fun s -> s.Sector = i))
     type Log = { Done: int; WestFix: int; Pinned: int option }
