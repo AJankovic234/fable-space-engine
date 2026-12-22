@@ -1,3 +1,8 @@
+# Local project notes, including README and agent instructions
+*.[mM][dD]
+*.[mM][dD][xX]
+*.[mM][aA][rR][kK][dD][oO][wW][nN]
+
 # Build & dependencies
 node_modules/
 build/
@@ -11,15 +16,33 @@ __pycache__/
 # Environment variables, API keys & credentials
 .env
 .env.*
+.envrc
+*.env
+.npmrc
+.yarnrc.yml
+.netrc
+.git-credentials
+.aws/
+.ssh/
+id_rsa
+id_ed25519
+id_ecdsa
 *.pem
 *.key
+*.p8
 *.p12
 *.pfx
+*.jks
 *.crt
 *.secret
+secret.*
 secrets.*
+credential.*
 credentials.*
+api[_-]key*.*
+apikey*.*
 *service-account*.json
+*service_account*.json
 
 # Local AI agent state, transcripts & caches
 .claude/
@@ -27,13 +50,20 @@ credentials.*
 .gemini/
 .cursor/
 .aider*
+.agenten-tracker/
+.playwright-mcp/
 
 # Logs, local dumps, backups & temporary files
 *.log
 npm-debug.log*
 *.sqlite
+*.sqlite3
 *.db
 *.bak
+*.dump
+*.sql
+*.swp
+*~
 tmp/
 .tmp/
 
