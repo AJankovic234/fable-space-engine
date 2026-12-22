@@ -141,22 +141,38 @@ class Film:
 
     def ball(self, radius, color, strength):
         """A glowing sphere, e.g. for sparks, lamps and flashes."""
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=radius)
-        obj = bpy.context.object
+        # Hundreds of sparks share one mesh and one material, or every frame waits for them.
+        key = ("ball", color, strength)
+        if key not in self.meshes:
+            self.meshes[key] = self._glowing(color, strength)
+        obj = bpy.data.objects.new("ball", self.meshes[key])
+        obj.delta_scale = (radius,) * 3
         obj.rotation_mode = "QUATERNION"
+        self.scene.collection.objects.link(obj)
+        return obj
+
+    def _glowing(self, color, strength):
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1)
+        shape = bpy.context.object
+        data = shape.data
+        bpy.data.objects.remove(shape)
         mat = bpy.data.materials.new("glow")
+        # Lamps light the scene, the visible balls only show where they are.
+        mat.cycles.emission_sampling = "NONE"
         nodes, links = mat.node_tree.nodes, mat.node_tree.links
         nodes.clear()
         glow, out = nodes.new("ShaderNodeEmission"), nodes.new("ShaderNodeOutputMaterial")
         glow.inputs["Color"].default_value = (*color, 1)
         glow.inputs["Strength"].default_value = strength
         links.new(glow.outputs[0], out.inputs["Surface"])
-        obj.data.materials.append(mat)
-        obj["glow"] = strength
-        return obj
+        data.materials.append(mat)
+        return data
 
     def smoke(self, color, density, seed=0.0):
-        """A unit sphere of vapour. Scale it to let it spread, animate with `density`."""
+        """A unit sphere of vapour. Scale it to let it spread, animate with `density`.
+
+        Limit it with `show`: an empty cloud still costs render time.
+        """
         bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1)
         obj = bpy.context.object
         obj.rotation_mode = "QUATERNION"
@@ -172,8 +188,8 @@ class Film:
         links.new(where.outputs["Object"], shift.inputs[0])
         noise = nodes.new("ShaderNodeTexNoise")
         noise.inputs["Scale"].default_value = 2.4
-        noise.inputs["Detail"].default_value = 6
-        noise.inputs["Distortion"].default_value = 1.1
+        noise.inputs["Detail"].default_value = 3
+        noise.inputs["Distortion"].default_value = 0.7
         links.new(shift.outputs[0], noise.inputs["Vector"])
         length = nodes.new("ShaderNodeVectorMath")
         length.operation = "LENGTH"
@@ -301,18 +317,14 @@ class Film:
             obj.scale = (size,) * 3 if isinstance(size, (int, float)) else (size[0], size[2], size[1])
             obj.keyframe_insert("scale", frame=frame)
 
-    def key(self, frame, value, *, light=None, glow=None, density=None, lamps=None):
-        """Key a lamp (watts), the strength of a ball, the density of smoke or a ship's own lights (0 to 1)."""
+    def key(self, frame, value, *, light=None, density=None, lamps=None):
+        """Key a lamp (watts), the density of smoke or a ship's own lights (0 to 1)."""
         if lamps:
             lamps["lamps"] = float(value)
             lamps.keyframe_insert('["lamps"]', frame=frame)
         if light:
             light.data.energy = value
             light.data.keyframe_insert("energy", frame=frame)
-        if glow:
-            socket = next(n for n in glow.data.materials[0].node_tree.nodes if n.type == "EMISSION").inputs["Strength"]
-            socket.default_value = value
-            socket.keyframe_insert("default_value", frame=frame)
         if density:
             socket = density.data.materials[0].node_tree.nodes["density"].inputs[1]
             socket.default_value = value
@@ -479,13 +491,17 @@ def render_setup(scene, draft):
             break
     scene.render.engine = "CYCLES"
     scene.cycles.device = "GPU" if cards else "CPU"
-    scene.cycles.samples = 24 if draft else 96
+    scene.cycles.samples = 24 if draft else 48
     scene.cycles.use_adaptive_sampling = True
     scene.cycles.adaptive_threshold = 0.06 if draft else 0.02
     scene.cycles.use_denoising = True
     scene.cycles.denoising_use_gpu = True
     scene.cycles.max_bounces = 5
-    scene.cycles.volume_bounces = 1
+    # Gas costs ten times the rest of a frame. Coarse steps are enough for soft clouds.
+    scene.cycles.volume_bounces = 0
+    scene.cycles.volume_biased = True
+    scene.cycles.volume_step_rate = 4
+    scene.cycles.volume_max_steps = 24
     scene.cycles.sample_clamp_indirect = 6
     scene.cycles.sample_clamp_direct = 60
     scene.render.use_persistent_data = True

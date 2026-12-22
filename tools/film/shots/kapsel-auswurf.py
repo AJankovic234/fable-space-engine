@@ -42,9 +42,9 @@ def camera(f):
     # Close on the wounded engine, back out for the ejection, then stay with the capsule.
     out = smooth((f - 4) / 40)
     eye = mix((8.6, 5.2, 15.5), (11.5, 6.6, 21.0), out)
-    follow = smooth((f - EJECT - 4) / 42)
+    follow = smooth((f - EJECT + 6) / 22)
     alone = smooth((f - IMPLODE - 4) / 34)
-    target = mix(mix((0.6, 0.7, 1.0), mix(ship_at(f), capsule_at(f), 0.52), follow), capsule_at(f), 0.55 * alone)
+    target = mix(mix((0.6, 0.7, 1.0), mix(ship_at(f), capsule_at(f), 0.62), follow), capsule_at(f), 0.55 * alone)
     eye = mix(eye, (eye[0] - 0.6, eye[1] - 0.5, eye[2] - 2.4), smooth((f - 60) / 84))
     # The blast reaches the camera a moment after it is seen.
     kick = sum(a * math.exp(-(f - at) / 5) for at, a in ((EJECT, 0.10), (IMPLODE + 3, 0.16)) if f >= at)
@@ -99,6 +99,7 @@ def build(film):
         film.key(start, 0, density=puff)
         film.key(start + 10, 1.5, density=puff)
         film.key(start + 74, 0, density=puff)
+        film.show(puff, max(0, start), start + 73)
 
     # --- the ejection: bolts, cold gas, capsule
     bolt = film.lamp((1.0, 0.62, 0.30), 0.3)
@@ -118,6 +119,7 @@ def build(film):
         film.place(gas, EJECT + 52, (sx * 4.4, 4.9, sz * 2.8), (lean, 62), (3.4, 5.6, 3.4))
         for f, d in ((EJECT - 1, 0), (EJECT + 2, 4.0), (EJECT + 14, 0.9), (EJECT + 52, 0)):
             film.key(f, d, density=gas)
+        film.show(gas, EJECT, EJECT + 51)
 
     capsule = film.model("Story/Prologue/PrologueModels.js", "obsidianCapsuleMesh")
     for f in range(EJECT - 2, FRAMES + 2):
@@ -145,12 +147,13 @@ def build(film):
         film.place(veil, IMPLODE - 14, (x, y, z), (lean, n * 120), 10)
         film.place(veil, IMPLODE + 1, turn=(lean, n * 120 + 50), size=3.2)
         film.place(veil, IMPLODE + 8, turn=(lean, n * 120 + 70), size=7.5)
-        film.place(veil, IMPLODE + 44, turn=(lean, n * 120 + 90), size=12)
-        for f, d in ((IMPLODE - 14, 0), (IMPLODE + 1, 0.55), (IMPLODE + 8, 0.16), (IMPLODE + 44, 0)):
+        film.place(veil, IMPLODE + 30, turn=(lean, n * 120 + 90), size=10)
+        for f, d in ((IMPLODE - 14, 0), (IMPLODE + 1, 0.55), (IMPLODE + 8, 0.16), (IMPLODE + 30, 0)):
             film.key(f, d, density=veil)
+        film.show(veil, IMPLODE - 13, IMPLODE + 29)
     flare = film.lamp(CYAN, 1.0)
     film.place(flare, 0, (x, y, z))
-    for f, watts in ((IMPLODE - 9, 0), (IMPLODE - 1, 16000), (IMPLODE + 3, 90000), (IMPLODE + 9, 9000), (IMPLODE + 24, 0)):
+    for f, watts in ((IMPLODE - 9, 0), (IMPLODE - 1, 9000), (IMPLODE + 3, 34000), (IMPLODE + 9, 6000), (IMPLODE + 24, 0)):
         film.key(f, watts, light=flare)
     # What is left: glitter that was pulled in and drifts on.
     for n in range(110):
