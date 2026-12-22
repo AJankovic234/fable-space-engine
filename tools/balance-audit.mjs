@@ -1,7 +1,7 @@
 // Hauptläufe beobachten, für die Reparaturversuche nur die Timer nach einem Treffer ändern.
-import { create, dt, step } from '../build/CombatLab.js';
-import { names } from '../build/FlightSystems.js';
-import { maxTicks, result, seconds, summarize } from '../src/lab-run.js';
+import { create, dt, step } from '../build/Game/Training/CombatLab.js';
+import { names } from '../build/Game/Flight/FlightSystems.js';
+import { maxTicks, result, seconds, summarize } from '../src/UI/lab-run.js';
 
 const all = names.length;
 const twoSeconds = Math.round(2 / dt);

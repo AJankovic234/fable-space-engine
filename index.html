@@ -6,10 +6,10 @@
     <title>Space 2601AE</title>
     <meta name="description" content="Berge Erz, handle zwischen sechs Raumstationen und baue dein Schiff aus. Wähle bezahlten Geleitschutz oder riskiere einen Eigenflug durch Piratengebiete." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="stylesheet" href="/src/hangar.css" />
-    <link rel="stylesheet" href="/src/chart.css" />
-    <link rel="stylesheet" href="/src/talents.css" />
-    <link rel="stylesheet" href="/src/lab.css" />
+    <link rel="stylesheet" href="/src/UI/hangar.css" />
+    <link rel="stylesheet" href="/src/UI/chart.css" />
+    <link rel="stylesheet" href="/src/UI/talents.css" />
+    <link rel="stylesheet" href="/src/UI/lab.css" />
     <style>
       html,
       body {
@@ -516,6 +516,7 @@
           <div class="chart-field">
             <div id="chart-viewport">
               <div id="chart-space">
+                <div id="chart-planned" role="group" aria-label="Geplante Sektoren"></div>
                 <svg id="star-map-links" aria-hidden="true" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg>
                 <div id="star-map-nodes" role="group" aria-label="Sektoren und Sprungtore"></div>
               </div>
@@ -524,17 +525,24 @@
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m12 2 9 19-9-5-9 5z" fill="currentColor"/></svg>
               <span>Standort</span> <strong id="chart-origin"></strong>
             </div>
-            <details class="chart-key">
-              <summary>Legende</summary>
-              <div>
-                <p><b>▲</b> Standort &nbsp; <b>◇</b> Sprungtor</p>
-                <p><b>▣</b> Lieferziel &nbsp; <b>⌁</b> Doppel-A</p>
-                <p><b>⚠</b> Lage oder Gerücht &nbsp; <b>╌</b> Frachtlinie steht</p>
-                <p><b>▮▮▯▯</b> Gefahr von 1 bis 4</p>
-                <p>◆ Bergbau · ▲ Hütte · ✦ Freihafen<br>⬢ Werft · ◎ Relais · ⬟ Flotte</p>
-                <p>Mausrad oder +/− zum Zoomen. Ziehen zum Verschieben. Mit den Pfeiltasten den Sektor wechseln.</p>
-              </div>
-            </details>
+            <div class="chart-layers">
+              <button type="button" id="chart-toggle-planned" aria-controls="chart-planned" aria-pressed="true" title="Geplante Sektoren ein- oder ausblenden">
+                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.5"/><path class="eye-off" d="m3 3 18 18"/></svg>
+                <span></span>
+              </button>
+              <details class="chart-key">
+                <summary>Legende</summary>
+                <div>
+                  <p><b>▲</b> Standort &nbsp; <b>◇</b> Sprungtor</p>
+                  <p class="chart-planned-key"><b>◌ S-11</b> Geplanter Sektor ohne Sprungtor</p>
+                  <p><b>▣</b> Lieferziel &nbsp; <b>⌁</b> Doppel-A</p>
+                  <p><b>⚠</b> Lage oder Gerücht &nbsp; <b>╌</b> Frachtlinie steht</p>
+                  <p><b>▮▮▯▯</b> Gefahr von 1 bis 4</p>
+                  <p>◆ Bergbau · ▲ Hütte · ✦ Freihafen<br>⬢ Werft · ◎ Relais · ⬟ Flotte</p>
+                  <p>Mausrad oder +/− zum Zoomen. Ziehen zum Verschieben. Mit den Pfeiltasten den Sektor wechseln.</p>
+                </div>
+              </details>
+            </div>
             <div class="chart-tools">
               <div class="chart-broadcast">
                 <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 6a8 8 0 0 0 0 12m8-12a8 8 0 0 1 0 12M5 3a12 12 0 0 0 0 18M19 3a12 12 0 0 1 0 18"/><circle cx="12" cy="12" r="2"/></svg>
@@ -576,6 +584,13 @@
           <div class="chart-info">
             <div class="chart-facts"><span id="chart-risk"></span><span id="star-map-summary"></span></div>
             <p id="star-map-lore"></p>
+            <section id="chart-story" aria-labelledby="story-name" hidden>
+              <div class="chart-caption" id="story-status"></div>
+              <h3 id="story-name"></h3>
+              <p id="story-brief"></p>
+              <div id="story-target"></div>
+              <div id="story-actions"></div>
+            </section>
             <section id="chart-situation" hidden>
               <h3 class="chart-caption">Lage</h3>
               <ul id="chart-situation-notes"></ul>
@@ -704,6 +719,7 @@
           <button type="button" id="convoy-market-news" hidden></button>
           <div class="cargo-summary"><div><p class="eyebrow">DEIN FRACHTRAUM</p><strong id="cargo-status">0 / 16 t</strong><progress id="cargo-meter" max="16" value="0" aria-label="Frachtraumbelegung"></progress></div><button id="cargo-upgrade" type="button">+8 t FRACHTRAUM · 110 CR</button><button id="sell-all" type="button">FRACHT VERKAUFEN</button></div>
           <div class="market-scroll"><table class="market-table"><caption>Preise pro Einheit · Bestände verändern den Preis · Restfracht bleibt bei vollem Stationslager an Bord.</caption><thead><tr><th scope="col">WARE</th><th scope="col">STATION</th><th scope="col">AN BORD</th><th scope="col">KAUFEN <small>Du zahlst</small></th><th scope="col">VERKAUFEN <small>Du erhältst</small></th></tr></thead><tbody id="market-rows"></tbody></table></div>
+          <p id="market-duty" class="market-duty" hidden></p>
           <p id="route-hint" class="route-hint"></p>
           <section id="freight-board" aria-labelledby="freight-heading" hidden>
             <div class="freight-art"><img src="/assets/sealed-freight.webp" loading="lazy" alt="Transportkiste mit Frachtplombe"></div>
@@ -718,6 +734,11 @@
                   <h4 id="freight-lines-heading">Linienfracht · Linien, die stehen</h4>
                   <p>Die Ware kommt aus dem Lager dieses Hafens und geht ins Lager des Ziels. Dreifacher Satz je Sprung.</p>
                   <div id="freight-line-offers"></div>
+                </section>
+                <section id="freight-shadow" aria-labelledby="freight-shadow-heading" hidden>
+                  <h4 id="freight-shadow-heading">Schattenfracht · ohne Zollsiegel</h4>
+                  <p>Die Ware kommt aus dem Lager dieses Hafens. Beim Andocken in einem AETHER-Hafen kann der Zoll-Scan sie finden: Dann zieht AETHER sie ein, und die Strafe kostet so viel wie das Honorar. Vierfacher Satz je Sprung.</p>
+                  <div id="freight-shadow-offers"></div>
                 </section>
               </div>
               <div id="freight-active" hidden>
@@ -745,7 +766,7 @@
           <article class="equipment flagship">
             <div class="card-top"><span class="pill">AUTONOME BEWAFFNUNG</span><kbd>1</kbd></div>
             <div class="turret-art"><img src="/assets/auto-turret.webp" alt="Drehbarer automatischer Laserturm mit zwei Rohren und türkisfarbenem Zielsensor" /><span class="art-caption">SENTINEL / AT-01</span></div>
-            <div class="equipment-copy"><h2 id="turret-title">Auto-Turret</h2><p>Der Turm verfolgt den nächsten Gegner in Sichtweite. Verdeckt ein Asteroid die Schussbahn, hält er das Feuer.</p><div class="specs"><span><b>280 m</b> Reichweite</span><span><b>10</b> Schaden je Treffer</span><span><b>2</b> Rohre im Wechsel</span></div></div>
+            <div class="equipment-copy"><h2 id="turret-title">Auto-Turret</h2><p>Der Turm verfolgt den nächsten Gegner in Sichtweite. Verdeckt ein Asteroid die Schussbahn, hält er das Feuer.</p><div class="specs"><span><b>280 m</b> Reichweite</span><span><b id="turret-damage">5</b> Schaden je Treffer</span><span><b>2</b> Rohre im Wechsel</span></div></div>
             <button id="buy-0" class="buy-button" type="button" aria-label="Auto-Turret kaufen"><span>INSTALLIEREN</span><strong id="price-0">350 CR</strong><span aria-hidden="true">↗</span></button>
           </article>
           <div class="module-stack">
@@ -753,7 +774,7 @@
               <img id="module-art-1" src="/assets/upgrades/laser-1.webp" width="420" height="300" alt="Laserverstärker, Stufe 1" />
               <div><p class="eyebrow">OFFENSIVE <kbd>2</kbd></p><h2>Laserverstärker</h2>
                 <p class="module-performance" id="module-stats-1">Schaden je Treffer</p>
-                <button id="buy-1" class="buy-button" type="button" aria-label="Laserverstärker kaufen"><span>AUFRÜSTEN</span><strong id="price-1">120 CR</strong></button>
+                <button id="buy-1" class="buy-button" type="button" aria-label="Laserverstärker kaufen"><span>AUFRÜSTEN</span><strong id="price-1">140 CR</strong></button>
               </div>
             </article>
             <article class="equipment module">
@@ -806,7 +827,7 @@
         <button id="intro-mute" type="button">Ton aus</button>
       </footer>
     </dialog>
-    <!-- Fable kompiliert src/*.fs nach build/*.js; Vite buendelt von dort. -->
+    <!-- Fable bildet die Ordner unter src in build ab. Vite startet bei Main.js. -->
     <template id="ship-emblem-controls">
       <div class="ship-emblem-editor">
         <img alt="Vorschau des Schiffsemblems" hidden />

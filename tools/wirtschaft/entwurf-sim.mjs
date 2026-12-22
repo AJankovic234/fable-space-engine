@@ -1,5 +1,5 @@
 // Entwurfssimulation für Lieferketten, Versorgung und Lagen (WIRTSCHAFT_2601AE.md).
-// Rechnet ohne Spielcode mit derselben Preisformel wie src/TradeSystem.fs, ergänzt um den
+// Rechnet ohne Spielcode mit derselben Preisformel wie src/Game/Economy/TradeSystem.fs, ergänzt um den
 // geplanten Knappheitsknick. Aufruf: node tools/wirtschaft/entwurf-sim.mjs [szenario ...]
 // Ohne Argument laufen alle Szenarien. Die Ausgabe ist die Quelle der Zahlen im Entwurf.
 

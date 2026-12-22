@@ -1,6 +1,6 @@
 // M2.1: Raketen, Täuschkörper, Strahlkanone und Asteroidenfeld im Labor. Je 100 Gefechte pro Zeile.
 // Aufruf nach dem Build: node tools/lab-ordnance.mjs [Startwert] [Teil der Paarung, z. B. Strahl]
-import { simulate, summarize, seedAt } from '../src/lab-run.js';
+import { simulate, summarize, seedAt } from '../src/UI/lab-run.js';
 const start = Number(process.argv[2] ?? 2602);
 const side = (o={}) => ({ Hull:0, Kit:0, Skill:1, Count:1, Style:0, Missile:0, Flares:false, ...o });
 const configs = [

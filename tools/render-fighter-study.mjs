@@ -2,10 +2,10 @@
 // Das Modellarchiv ist in die Vorschau eingebettet. Sie läuft auch über file://.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { studies, comparison } from '../build/FighterStudies.js';
-import { studies as heavyStudies } from '../build/HeavyFighterStudies.js';
-import { studies as freighters } from '../build/FreighterStudies.js';
-import { studies as corvettes } from '../build/CorvetteStudies.js';
+import { studies, comparison } from '../build/Ships/Studies/FighterStudies.js';
+import { studies as heavyStudies } from '../build/Ships/Studies/HeavyFighterStudies.js';
+import { studies as freighters } from '../build/Ships/Studies/FreighterStudies.js';
+import { studies as corvettes } from '../build/Ships/Studies/CorvetteStudies.js';
 
 const xyz = p => [p.X, p.Y, p.Z];
 

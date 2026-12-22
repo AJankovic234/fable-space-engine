@@ -1,13 +1,13 @@
 // Nach dem Fable-Build: node tools/personality-balance.mjs [Startwert] [Seeds] [JSON-Datei]
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { AI_createBrain, AI_reset, AI_update } from '../build/AI.js';
-import { create, dt } from '../build/CombatLab.js';
-import { Physics_step } from '../build/PhysicsAndPool.js';
-import { name, set$ as setPersonality } from '../build/PilotPersonality.js';
-import { proficiency } from '../build/PilotSkill.js';
-import { Rng } from '../build/ProceduralMeshes.js';
-import { maxTicks, seedAt } from '../src/lab-run.js';
+import { AI_createBrain, AI_reset, AI_update } from '../build/Game/Combat/AI.js';
+import { create, dt } from '../build/Game/Training/CombatLab.js';
+import { step as Physics_step } from '../build/Engine/Physics/Physics.js';
+import { name, set$ as setPersonality } from '../build/Game/Combat/PilotPersonality.js';
+import { proficiency } from '../build/Game/Progression/PilotSkill.js';
+import { Rng } from '../build/Engine/Rendering/ProceduralMeshes.js';
+import { maxTicks, seedAt } from '../src/UI/lab-run.js';
 
 const blue = 0, red = 1, scout = 1;
 const kinds = [0, 1, 2, 3, 4];

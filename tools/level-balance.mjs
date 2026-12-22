@@ -3,11 +3,11 @@
 // Fertige Inhalte liest das Modell aus dem Spiel. Was noch fehlt, steht als Platzhalter im Katalog.
 // Ohne Schalter rechnet es den Zielausbau, mit --heute nur die heute vorhandenen Inhalte.
 // --ausbau ergänzt gedachte Sektoren der Gefahrenstufe 5 (Standard 4), ohne eine Regel zu ändern.
-import { Universe_sectors as spielSektoren } from '../build/Universe.js';
-import { Discovery_places as places } from '../build/Discovery.js';
-import { RelicArchive_entries as relics } from '../build/PilotSkills.js';
+import { Universe_sectors as spielSektoren } from '../build/Universe/Shared/Universe.js';
+import { Discovery_places as places } from '../build/Game/Exploration/Discovery.js';
+import { RelicArchive_entries as relics } from '../build/Game/Progression/PilotSkills.js';
 
-import { regeln, wiederholbar, einmal, bedarf, ep } from '../src/experience.js';
+import { regeln, wiederholbar, einmal, bedarf, ep } from '../src/Game/Progression/experience.js';
 export { regeln, wiederholbar, ep };
 
 // Platzhalter für Inhalte, die es noch nicht gibt.

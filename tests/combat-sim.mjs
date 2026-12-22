@@ -1,18 +1,18 @@
 // Headless-Gefechtssimulation gegen die kompilierten Module (kein Test, sondern gemeinsame
-// Grundlage für tests/combat.test.mjs und das Audit tests/combat-audit.mjs).
+// Grundlage für tests/Combat/combat.test.mjs und das Audit tests/combat-audit.mjs).
 // Ein Skript-Pilot fliegt den Spielerkutter: Vorhalt, 1,5°-Feuerkegel, wandernder Zielfehler,
 // optional Ausweichen auf sichtbare Aufladung. Deterministisch über den festen World-Rng.
-import { EnemyProfiles_profile as profile, EnemyProfiles_configureForFaction as configure } from "../build/EnemyProfiles.js";
-import { AI_createBrain as createBrain, AI_reset as resetBrain, AI_update as updateAI } from "../build/AI.js";
+import { EnemyProfiles_profile as profile, EnemyProfiles_configureForFaction as configure } from "../build/Game/Combat/EnemyProfiles.js";
+import { AI_createBrain as createBrain, AI_reset as resetBrain, AI_update as updateAI } from "../build/Game/Combat/AI.js";
+import { ShipModule_reset as resetShip } from '../build/Engine/Physics/ShipState.js';
 import {
-  ShipModule_reset as resetShip,
   WorldModule_create as createWorld,
-  WorldModule_reset as resetWorld,
-  Physics_step as stepPhysics,
-  Ballistics_interceptTime as interceptTime,
-} from "../build/PhysicsAndPool.js";
-import { Rng__NextFloat as nextFloat } from "../build/ProceduralMeshes.js";
-import { Mission_stages as stages, Mission_resetPlayer as resetPlayer, Mission_applyUpgrade as applyUpgrade } from "../build/Mission.js";
+  WorldModule_reset as resetWorld
+} from '../build/Engine/Physics/SimulationWorld.js';
+import { step as stepPhysics } from '../build/Engine/Physics/Physics.js';
+import { Ballistics_interceptTime as interceptTime } from '../build/Engine/Physics/Collisions.js';
+import { Rng__NextFloat as nextFloat } from "../build/Engine/Rendering/ProceduralMeshes.js";
+import { Mission_stages as stages, Mission_resetPlayer as resetPlayer, Mission_applyUpgrade as applyUpgrade } from "../build/Game/Missions/Mission.js";
 import {
   Vec3,
   QuatModule_rotateVec3 as rotate,
@@ -21,10 +21,10 @@ import {
   QuatModule_up as up,
   QuatModule_lookRotation as lookRotation,
   Vec3Module_normalize as normalize,
-} from "../build/Math3D.js";
+} from "../build/Engine/Math/Math3D.js";
 
 // Fehlt das Modul (Audit gegen einen älteren Build), gilt der alte Takt ohne Bossreserve.
-const encounters = await import("../build/Encounters.js").catch(() => null);
+const encounters = await import("../build/Game/Missions/Encounters.js").catch(() => null);
 const rosterLimit = encounters ? encounters.rosterLimit : (roster) => roster.length;
 const takeEscortCall = encounters ? encounters.takeEscortCall : () => false;
 
@@ -69,11 +69,13 @@ export const pilots = {
   ace: { aimError: 0.015, cone: 0.99905, range: 300, gain: 4, reaction: 0.2 },
 };
 
-/// options: pilot ("average" | "ace"), dodge (weicht sichtbar aufgeladenen Salven aus), aimError (rad, wandernd), legacy (alte Trefferflächen)
+/// options: pilot ("average" | "ace"), dodge (weicht sichtbar aufgeladenen Salven aus), aimError (rad, wandernd),
+/// seed (andere Startlage), legacy (alte Trefferflächen)
 export function createSim(options = {}) {
   const world = createWorld(16);
   resetPlayer(world.Player);
   resetWorld(world, 0);
+  for (let i = 0; i < 17 * (options.seed ?? 0); i++) nextFloat(world.Rng);
   const brains = Array.from({ length: 16 }, (_, i) => createBrain(i));
   options = { ...pilots[options.pilot ?? "average"], ...options };
   const sim = {
@@ -140,6 +142,8 @@ function pilot(sim) {
   c.Throttle = distance > 230 ? 1 : distance > 130 ? 0.55 : 0.2;
   sim.reaction -= DT;
   c.Fire = sim.reaction <= 0 && distance < options.range && dot(forward(player.Rotation), aim) / aimLength > options.cone;
+  // Der Stachel des Skir-Uzath bleibt, bis das Gift wirkt. Loslassen würde ihn vorher herausreißen.
+  if (player.Skir?.Stage === 1 || player.Skir?.Stage === 2) c.Fire = player.Skir.Venom < 1;
 
   if (options.dodge) {
     // Eine sichtbare Aufladung jenseits der Hälfte oder eine laufende Salve in Reichweite: quer wegziehen.

@@ -319,6 +319,26 @@ def nordermuend(pic):
     pic.rgb += tone((.94, .78, .48), .18*bloom(opacity*shade, .035))
 
 
+def muensterwall(pic):
+    """Calm olive-ochre moorland and limestone continental world with drifting rain fronts."""
+    warp = noise(3.2, 951, 5)
+    land = noise(4.8, 952, 5, x + .12*warp, y, z + .10*warp)
+    fine = noise(14.0, 953, 4)
+    river = np.exp(-36*np.abs(noise(5.4, 954, 4, x + .18*warp, y, z)))
+    moor = (.17, .23, .15)
+    heath = (.34, .36, .21)
+    lime = (.62, .57, .42)
+    terrain = mix(moor, heath, ramp(-.35, .35, land))
+    terrain = mix(terrain, lime, ramp(.28, .72, land + .18*fine))
+    surface = mix(terrain, (.11, .22, .22), .65*ramp(.42, .92, river))
+    clouds = ramp(.18, .68, noise(7.4, 955, 5, x + .22*warp, y + .06*warp, z))
+    surface = mix(surface, (.78, .80, .75), .62*clouds)
+    night = ramp(.20, -.20, light)
+    towns = ramp(.48, .84, noise(19, 956, 3))*(1 - .65*clouds)
+    emit = tone((.96, .78, .44), towns*night*.48)
+    planet(pic, surface, (.56, .62, .44), rough=1 - .15*clouds, emit=emit)
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     for sector, draw in {
@@ -332,6 +352,7 @@ if __name__ == "__main__":
         "wracksaum": broken,
         "schleierpass": veil,
         "nordermuend": nordermuend,
+        "muensterwall": muensterwall,
     }.items():
         plate = Plate()
         draw(plate)

@@ -2,7 +2,7 @@
 // Zweikämpfe je Rolle (acht Anflugrichtungen) und alle sechs Missionsabschnitte.
 // "legacy" rechnet mit den Trefferflächen vor dem Modellwechsel (alter Abfangjäger, skaliert).
 import { duels, stage, roleNames, createSim, spawn, frontalArea } from "./combat-sim.mjs";
-import { Vec3 } from "../build/Math3D.js";
+import { Vec3 } from "../build/Engine/Math/Math3D.js";
 
 const legacy = process.argv.includes("legacy");
 const f = (v, d = 1) => v.toFixed(d).padStart(6);

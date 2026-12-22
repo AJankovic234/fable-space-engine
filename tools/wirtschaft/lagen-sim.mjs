@@ -2,8 +2,8 @@
 // und prüft die Lagen an den Zahlen des Entwurfs, im Langlauf und mit Händlern.
 // Aufruf nach `dotnet fable src -o build`: node tools/wirtschaft/lagen-sim.mjs [teil ...]
 // Teile: szenarien, langlauf, haendler. Ohne Argument laufen alle. SEEDS=… ändert die Zahl der Läufe.
-import { Universe_sectors as sectors } from "../../build/Universe.js";
-import { TradeRoutes_neighbors as neighbors, TradeRoutes_nextHop as nextHop } from "../../build/TradeRoutes.js";
+import { Universe_sectors as sectors } from "../../build/Universe/Shared/Universe.js";
+import { TradeRoutes_neighbors as neighbors, TradeRoutes_nextHop as nextHop } from "../../build/Game/Economy/TradeRoutes.js";
 import {
   FreightAction,
   Freight_apply as applyFreight,
@@ -12,25 +12,36 @@ import {
   Freight_lineFee as lineFee,
   Freight_hops as hops,
   Freight_units as units,
-} from "../../build/Freight.js";
+  Freight_shadowOffers as shadowOffers,
+  Freight_shadowFits as shadowFits,
+  Freight_shadowFee as shadowFee,
+  Freight_shadowRate as gameShadowRate,
+  Freight_isShadow as isShadow,
+  Freight_confiscate as confiscate,
+  Customs_duties as customsDuties,
+  Customs_scan as gameScan,
+  Customs_audit as customsAudit,
+  Customs_roll as customsRoll,
+  Customs_isPort as isCustomsPort,
+} from "../../build/Game/Economy/Freight.js";
 import {
   TradeSystem_createUniverseMarkets as createMarkets,
   TradeSystem_commodities as commodities,
   TradeSystem_buyPrice as ask,
   TradeSystem_sellPrice as bid,
   TradeSystem_buyGood as buyGood,
-  TradeSystem_sellGood as sellGood,
+  TradeSystem_sellGoodFor as sellGoodFor,
   TradeSystem_createCargo as createCargo,
   TradeSystem_setStock as setMarketStock,
   TradeSystem_restStock as restStock,
-} from "../../build/TradeSystem.js";
+} from "../../build/Game/Economy/TradeSystem.js";
 import {
   SupplyChains_lines as lines,
   SupplyChains_supply as supply,
   SupplyChains_portName as portName,
   MarketKnowledge_note as noteMarket,
   MarketKnowledge_view as knownMarkets,
-} from "../../build/SupplyChains.js";
+} from "../../build/Game/Economy/SupplyChains.js";
 import {
   Situations_catalog as catalog,
   Situations_create as create,
@@ -38,7 +49,8 @@ import {
   Situations_step as step,
   Situations_conditions as conditions,
   Situations_delivered as delivered,
-} from "../../build/Situations.js";
+  Situations_learn as learn,
+} from "../../build/Game/Missions/Situations.js";
 
 // Häfen in der Reihenfolge von Universe.sectors; neue Sektoren erscheinen von selbst.
 const PORT = sectors.map(s => portName(s.Id));
@@ -190,14 +202,26 @@ const HOLD = 16;
 /** Linienfracht im Händlerlauf: 8 t, der Rest des Laderaums bleibt für eigene Ware. */
 const LINE_T = 8;
 const DELIVER = new FreightAction(1, []);
+// Zum Vergleich: SCAN ersetzt den Scan in Morgenlicht (Prozent), SHIELD den Scan im abgeschirmten Fach,
+// FINE die Strafe als Anteil des Honorars. Ohne die Variablen gelten die Werte des Spiels.
+const SCAN = process.env.SCAN, SHIELD = process.env.SHIELD, FINE = Number(process.env.FINE ?? 1);
+function customsScan(economy, share, fixer, port, tonnes) {
+  if (SCAN === undefined && SHIELD === undefined) return gameScan(economy, share, fixer, port, tonnes);
+  const basis = SCAN === undefined ? gameScan(economy, share, 0, port, tonnes) / (customsAudit(economy) ? 2 : 1) : (port === MOR ? Number(SCAN) : 0);
+  if (customsAudit(economy)) return Math.min(90, 2 * basis);
+  if (fixer >= 2 && tonnes <= 8) return SHIELD === undefined ? 0 : Math.min(basis, Number(SHIELD));
+  return basis;
+}
+/** Ohne Zoll: die Konditionen vor dem 21.12.2026. Mit Zoll: Morgenlicht 10 %, Kronwerk offen 20 %. */
+const terms = (duty, fixer = 0) => ({ SignalLevel: 0, FixerLevel: fixer, Duties: duty ? [...customsDuties(0.2)] : [] });
 /** Wert einer Fahrt: kaufen in p, nach einem Sprung in q verkaufen. Die Lager bleiben unverändert. */
-function quoteTrip(markets, p, q, g, cap = HOLD) {
+function quoteTrip(markets, p, q, g, cap, t) {
   const src = markets[p], dst = markets[q], s0 = src.Entries[g].Stock, d0 = dst.Entries[g].Stock;
   const hold = createCargo(cap);
   const buy = buyGood(src, hold, 1e9, g, cap);
   if (!buy.Ok) return null;
   const n = hold.Quantities[g];
-  const sale = sellGood(dst, hold, g, n);
+  const sale = sellGoodFor(t, dst, hold, g, n);
   setMarketStock(src, g, s0);
   setMarketStock(dst, g, d0);
   return sale.Ok ? { n, cost: -buy.CreditsDelta, profit: sale.CreditsDelta + buy.CreditsDelta } : null;
@@ -206,7 +230,7 @@ function quoteTrip(markets, p, q, g, cap = HOLD) {
 function bestTrip(w, p, helper, only = null, cap = HOLD, seen = w.markets) {
   let best = null;
   for (const q of (only === null ? neighbors(p) : [only])) for (let g = 0; g < commodities.length; g++) {
-    const t = quoteTrip(seen, p, q, g, cap);
+    const t = quoteTrip(seen, p, q, g, cap, w.terms);
     if (!t) continue;
     let score = t.profit;
     if (helper) for (const s of w.economy.Situations) {
@@ -222,46 +246,73 @@ function bestTrip(w, p, helper, only = null, cap = HOLD, seen = w.markets) {
 }
 /** Ein Händler fährt je Umschlag einen Sprung: kaufen, springen (Umschlag), verkaufen. Der Planer
  *  fährt auch leer zu einem Nachbarhafen, wenn das Geschäft dort je Sprung mehr bringt. Mit Marktwissen
- *  rechnet er wie der Spieler nur mit den Kursen vom letzten Andocken (Richtpreise, wo er nie war);
+ *  rechnet er wie der Spieler nur mit den Kursen vom letzten Andocken oder vom Kursaushang (Richtpreise sonst);
  *  gekauft und verkauft wird zu den echten Kursen. */
-function trade(seed, cycles, { situations = true, helper = false, planner = false, lineFreight = false, knowledge = false } = {}) {
-  const w = world(seed);
+function trade(seed, cycles, { situations = true, helper = false, planner = false, lineFreight = false, knowledge = false,
+                               duty = true, shadow = false, rate = gameShadowRate, fixer = 0, hold: room = HOLD } = {}) {
+  const w = { ...world(seed), terms: terms(duty, fixer) };
+  // Schattenfracht zu einem anderen Satz als im Spiel: Honorar und Strafe werden im Lauf umgerechnet.
+  const scale = rate / gameShadowRate;
   let p = KES, income = 0, thanks = 0, thanked = 0, strikes = 0, job = null, jobHold = null, lineIncome = 0, lineJobs = 0;
+  let shadowJobs = 0, shadowFound = 0, shadowIncome = 0, fines = 0, intoBastion = 0;
   const profits = [], inLage = [], calm = [], routes = {};
   let misjudged = 0, judged = 0, shortfall = 0, empty = 0;
   for (let c = 0; c < cycles; c++) {
+    // Andocken: eigener Hafen und Kursaushang der Nachbarn, soweit ihre Torfrachter fahren.
+    learn(w.economy, w.markets, p);
     const seen = knowledge ? knownMarkets(w.economy, w.markets, p) : w.markets;
-    let trip = job ? bestTrip(w, p, helper, nextHop(p, job.Destination), HOLD - LINE_T, seen) : bestTrip(w, p, helper, null, HOLD, seen);
+    let trip = job ? bestTrip(w, p, helper, nextHop(p, job.Destination), room - LINE_T, seen) : bestTrip(w, p, helper, null, room, seen);
     let best = trip?.score ?? 0;
     if (planner && !job) {
       let reposition = null;
       for (const a of neighbors(p)) {
-        const there = bestTrip(w, a, helper, null, HOLD, seen);
+        const there = bestTrip(w, a, helper, null, room, seen);
         if (there && there.score / 2 > (trip?.score ?? 0) && there.score / 2 > (reposition?.value ?? 0)) reposition = { a, value: there.score / 2 };
       }
       if (reposition) { trip = { profit: 0, q: reposition.a, empty: true }; best = reposition.value; }
     }
-    // Linienfracht: annehmen, wenn Honorar je Sprung und eigene Ware in den übrigen 8 t mehr bringen.
-    if (lineFreight && !job) {
+    // Linien- und Schattenfracht: annehmen, wenn der Wert je Sprung und eigene Ware in den übrigen Tonnen mehr bringen.
+    // Bei Schattenfracht ist der Wert der Erwartungswert: Honorar, wenn der Scan nichts findet, sonst die Strafe.
+    if ((lineFreight || shadow) && !job) {
       let offer = null;
-      for (const o of list(lineOffers(w.economy, w.markets, p))) {
+      const consider = (take, destination, value) => {
+        const along = bestTrip(w, p, helper, nextHop(p, destination), room - LINE_T, seen);
+        const total = value / hops(p, destination) + Math.max(0, along?.score ?? 0);
+        if (total > best && total > (offer?.value ?? 0)) offer = { take, value: total, along };
+      };
+      if (lineFreight) for (const o of list(lineOffers(w.economy, w.markets, p))) {
         if (o.Stock < units(o.Good, LINE_T)) continue;
-        const along = bestTrip(w, p, helper, nextHop(p, o.Destination), HOLD - LINE_T, seen);
-        const value = lineFee(p, o.Destination, LINE_T) / hops(p, o.Destination) + Math.max(0, along?.score ?? 0);
-        if (value > best && value > (offer?.value ?? 0)) offer = { o, value, along };
+        consider(new FreightAction(3, [o.Line, o.Good, o.Destination, LINE_T]), o.Destination, lineFee(p, o.Destination, LINE_T));
+      }
+      // Schattenfracht endet immer in Morgenlicht, das nichts herstellt. Der Planer schaut deshalb einen Sprung weiter:
+      // Er vergleicht Auftrag und Weiterfahrt ab Morgenlicht mit der besten Fahrt und der Weiterfahrt ab deren Ziel.
+      // Linienfracht geht vor; Schattenfracht prüft er nur, wenn kein Linienauftrag lohnt.
+      if (shadow && !offer) {
+        const onward = q => Math.max(0, bestTrip(w, q, helper, null, room, seen)?.score ?? 0);
+        const plain = (best + onward(trip?.q ?? p)) / 2;
+        let dark = null;
+        for (const o of list(shadowOffers(w.markets, p))) {
+          if (!shadowFits(o, LINE_T)) continue;
+          const risk = customsScan(w.economy, 0.2, fixer, o.Destination, LINE_T) / 100;
+          const fee = shadowFee(p, o.Destination, LINE_T) * scale;
+          const along = bestTrip(w, p, helper, nextHop(p, o.Destination), room - LINE_T, seen);
+          const h = hops(p, o.Destination);
+          const total = (fee * (1 - risk) - FINE * fee * risk + h * Math.max(0, along?.score ?? 0) + onward(o.Destination)) / (h + 1);
+          if (total > plain && total > (dark?.value ?? 0)) dark = { take: new FreightAction(4, [o.Run.Name, LINE_T]), value: total, along };
+        }
+        offer = dark;
       }
       if (offer) {
         jobHold = createCargo(LINE_T);
-        const take = new FreightAction(3, [offer.o.Line, offer.o.Good, offer.o.Destination, LINE_T]);
-        if (applyFreight(jobHold, p, take) === 0) {
+        if (applyFreight(jobHold, p, offer.take) === 0) {
           job = jobHold.Freight;
-          list(settleFreight(w.economy, false, w.markets, job, take));
-          lineJobs++;
+          list(settleFreight(w.economy, false, w.markets, job, offer.take));
+          if (isShadow(job)) shadowJobs++; else lineJobs++;
           trip = offer.along;
         }
       }
     }
-    const cap = job ? HOLD - LINE_T : HOLD;
+    const cap = job ? room - LINE_T : room;
     const hold = createCargo(cap);
     let cost = 0, q = job ? nextHop(p, job.Destination) : trip?.empty ? trip.q : neighbors(p)[c % neighbors(p).length];
     if (!job && !(trip && trip.profit > 0)) empty++;
@@ -277,21 +328,30 @@ function trade(seed, cycles, { situations = true, helper = false, planner = fals
       if (e.name === "Labour" && e.fields[0].name === "StrikeBegan") strikes++;
     p = q;
     let gain = 0;
+    // Zoll-Scan beim Andocken in Morgenlicht oder Kronwerk, vor dem Verkauf.
+    if (job && isShadow(job) && isCustomsPort(p) && customsRoll(w.economy, p) < customsScan(w.economy, 0.2, fixer, p, job.Tonnes)) {
+      const fine = confiscate(w.economy, w.markets, jobHold, p, 1e9) * scale * FINE;
+      gain -= fine; fines += fine; shadowFound++;
+      job = null;
+    }
     if (trip && trip.profit > 0) {
       const n = hold.Quantities[trip.g];
-      gain = sellGood(w.markets[p], hold, trip.g, n).CreditsDelta;
+      const sale = sellGoodFor(w.terms, w.markets[p], hold, trip.g, n).CreditsDelta;
+      gain += sale;
+      if (p === MOR) intoBastion++;
       judged++;
-      if (gain - cost < 0) misjudged++;
-      shortfall += trip.profit - (gain - cost);
+      if (sale - cost < 0) misjudged++;
+      shortfall += trip.profit - (sale - cost);
       for (const e of list(delivered(w.economy, false, w.markets, p, trip.g, n)))
         if (e.name === "Thanked") { thanks += e.fields[1]; thanked++; }
     }
     if (job && p === job.Destination) {
-      const fee = applyFreight(jobHold, p, DELIVER);
+      const dark = isShadow(job);
+      const fee = applyFreight(jobHold, p, DELIVER) * (dark ? scale : 1);
       for (const e of list(settleFreight(w.economy, false, w.markets, job, DELIVER)))
         if (e.name === "Thanked") { thanks += e.fields[1]; thanked++; }
       gain += fee;
-      lineIncome += fee;
+      if (dark) shadowIncome += fee; else lineIncome += fee;
       job = null;
     }
     profits.push(gain - cost);
@@ -303,17 +363,20 @@ function trade(seed, cycles, { situations = true, helper = false, planner = fals
     (live ? inLage : calm).push(gain - cost);
     income += gain - cost;
   }
-  return { income, thanks, thanked, strikes, profits, inLage, calm, routes, lineIncome, lineJobs, misjudged, judged, shortfall, empty };
+  return { income, thanks, thanked, strikes, profits, inLage, calm, routes, lineIncome, lineJobs, misjudged, judged, shortfall, empty,
+           shadowJobs, shadowFound, shadowIncome, fines, intoBastion };
 }
 function haendler() {
   const seeds = SEEDS || 40, cycles = 1500;
   console.log(`\n## Händler: ${seeds} Läufe zu je ${cycles} Sprüngen mit ${HOLD} t, bestes Geschäft zum Nachbarhafen`);
   const runs = {};
+  // Stand vor dem Zoll (WIRTSCHAFT_2601AE.md §12, erste Tabellen); Zoll und Schattenfracht rechnet der Teil `zoll`.
   for (const [label, opts] of [["ohne Lagen", { situations: false }], ["mit Lagen", {}], ["mit Lagen, hilft", { helper: true }],
                                ["Planer ohne Lagen", { situations: false, planner: true }], ["Planer mit Lagen", { planner: true, helper: true }],
                                ["Planer, Linienfracht", { planner: true, helper: true, lineFreight: true }],
                                ["Planer, Marktwissen", { planner: true, helper: true, knowledge: true }],
-                               ["Planer, Linien und Wissen", { planner: true, helper: true, lineFreight: true, knowledge: true }]]) {
+                               ["Planer, Linien und Wissen", { planner: true, helper: true, lineFreight: true, knowledge: true }]]
+                               .map(([label, opts]) => [label, { duty: false, ...opts }])) {
     const all = [];
     for (let seed = 1; seed <= seeds; seed++) all.push(trade(seed * 104729, cycles, opts));
     runs[label] = all;
@@ -345,6 +408,37 @@ function haendler() {
   console.log(`  Marktwissen kostet den Planer ${pct(plan - seenOnly, plan)} seines Ertrags mit Lagen, mit Linienfracht ${pct(lined - both, lined)}.`);
 }
 
-const PARTS = { szenarien, langlauf, haendler };
+// ---------------------------------------------------------------- Zoll und Schattenfracht
+// Der Planer aus dem Spiel (Linienfracht, Marktwissen mit Kursaushang) mit und ohne Zoll, dazu Schattenfracht.
+// RATES=2,3,4 rechnet Schattenfracht zu anderen Sätzen. Fixer 2 hat 24 t: Der Doppel-Transponder bringt 8 t.
+function zoll() {
+  const seeds = SEEDS || 40, cycles = 1500;
+  const base = { planner: true, helper: true, lineFreight: true, knowledge: true };
+  const rates = (process.env.RATES ?? String(gameShadowRate)).split(",").map(Number);
+  const variants = [
+    ["ohne Zoll", { ...base, duty: false }],
+    ["mit Zoll", base],
+    ...rates.map(r => [`Schattenfracht ×${r}`, { ...base, shadow: true, rate: r }]),
+    ["Fixer 2 (24 t), ohne Zoll", { ...base, fixer: 2, hold: 24, duty: false }],
+    ["Fixer 2 (24 t), mit Zoll", { ...base, fixer: 2, hold: 24 }],
+    ...rates.map(r => [`Fixer 2 (24 t), Schatten ×${r}`, { ...base, fixer: 2, hold: 24, shadow: true, rate: r }]),
+  ];
+  console.log(`\n## Zoll und Schattenfracht: ${seeds} Läufe zu je ${cycles} Sprüngen, Planer mit Linienfracht und Marktwissen`);
+  for (const [label, opts] of variants) {
+    const all = [];
+    for (let seed = 1; seed <= seeds; seed++) all.push(trade(seed * 104729, cycles, opts));
+    const perRun = all.map(r => (r.income + r.thanks) / cycles);
+    const inLage = all.flatMap(r => r.inLage), calm = all.flatMap(r => r.calm);
+    console.log(`  ${label.padEnd(30)} ${mean(perRun).toFixed(1)} CR je Sprung (Läufe ${Math.min(...perRun).toFixed(0)} bis ${Math.max(...perRun).toFixed(0)}) · ` +
+                `ruhig ${mean(calm).toFixed(1)}, in Lagen ${mean(inLage).toFixed(1)} · Verkäufe in Morgenlicht ${pct(mean(all.map(r => r.intoBastion)), mean(all.map(r => r.judged)))}`);
+    if (opts.shadow) {
+      const jobs = mean(all.map(r => r.shadowJobs)), found = mean(all.map(r => r.shadowFound));
+      console.log(`  ${"".padEnd(30)} Schattenaufträge ${jobs.toFixed(1)} je Lauf, davon gefunden ${pct(found, jobs)} · Honorare ${mean(all.map(r => r.shadowIncome / cycles)).toFixed(1)}, ` +
+                  `Strafen ${mean(all.map(r => r.fines / cycles)).toFixed(1)} CR je Sprung · Linienaufträge ${mean(all.map(r => r.lineJobs)).toFixed(1)} je Lauf`);
+    }
+  }
+}
+
+const PARTS = { szenarien, langlauf, haendler, zoll };
 const wanted = process.argv.slice(2);
 for (const [key, run] of Object.entries(PARTS)) if (!wanted.length || wanted.includes(key)) run();

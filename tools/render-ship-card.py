@@ -3,7 +3,7 @@ blender --background artifacts/werft/eisvogel.blend --python tools/render-ship-c
         [--ansicht karte|verfolger|beide] [--bilder <folder>] [--save-scene] [--vorschau]
 
 Ships are the catalogue art names, wraith or kepler-bomber (with both mounted torpedoes).
-'alle' selects all eight, no name selects eisvogel. Renders a card from the hull mesh the game draws,
+'alle' selects all twelve, no name selects eisvogel. Renders a card from the hull mesh the game draws,
 including its vertex normals. The camera direction and the positions of the lights come from the
 opened scene; their strength, the surround and the exposure are set below (YARD_LIGHT). Large
 hulls are scaled by their span into that light rig.
@@ -32,19 +32,29 @@ from mathutils import Matrix, Vector
 root = Path(__file__).resolve().parents[1]
 cards = root / "public" / "assets" / "ships"
 archive = root / "artifacts" / "werft" / "vorher"
-SHIPS = ("kutter", "lastkahn", "sperber", "eisvogel", "sturmfalke", "sozialraupe", "kepler-bomber", "wraith")
+SHIPS = ("kutter", "lastkahn", "sperber", "eisvogel", "sturmfalke", "sozialraupe", "khar-vulkath", "zhir-ikath", "mhor-ghalath", "skir-uzath", "kepler-bomber", "wraith")
 VIEWS = ("karte", "verfolger", "beide")
 # The scene's AgX view transform washes out paint. Lit surfaces get this much extra saturation
 # so the weathered hull colours read as they do in the game, without turning back into candy.
 PAINT_SATURATION = 1.15
 WIDTH, HEIGHT = 720, 400
+# Grown surfaces of Materials.fs and the mesh layer that carries their vertex colours.
+CHITIN, PLASMA, TONE = 4, 5, "tone"
+# Emission per unit of glow in the mesh. The lights of the two alien fighters cover large areas
+# and would bleach to white under AgX at the strength of the small lamps on the other hulls.
+LAMP_GAIN, XENO_GAIN, PLASMA_GAIN = 4.0, 1.3, 1.25
 # The light rig is set up for the 4.4 m starter hulls. Anything longer than LARGE_SPAN metres (the
-# 25 m DAA hulls) is shrunk so its span becomes LIGHT_SPAN, which puts every large hull alike into
-# it. LIGHT_SPAN = 4.75 m equals the earlier fixed factor of 0.19 at a span of 25 m.
-LARGE_SPAN, LIGHT_SPAN = 12.0, 4.75
-# Chase camera offsets of src/Camera.fs in game coordinates (Y up, bow towards -Z). Like
-# Camera.framePlayer, the two DAA classes have their own; every other hull uses standardChase.
+# 25 m DAA hulls, the 9 m Khar-Vulkath) is shrunk so its span becomes LIGHT_SPAN, which puts every
+# large hull alike into it. LIGHT_SPAN = 4.75 m equals the earlier fixed factor of 0.19 at 25 m.
+LARGE_SPAN, LIGHT_SPAN = 8.0, 4.75
+# Chase camera offsets of src/Engine/Rendering/Camera.fs in game coordinates (Y up, bow towards -Z). Like
+# Camera.framePlayer, the two DAA classes and the two alien fighters have their own; every other
+# hull uses standardChase.
 STANDARD_CHASE = (0.0, 4.4, 14.0)
+KHAR_CHASE = (0.0, 5.4, 18.0)
+ZHIR_CHASE = (0.0, 4.0, 13.2)
+MHOR_CHASE = (0.0, 11.0, 40.0)
+SKIR_CHASE = (0.0, 4.9, 14.6)
 FRIGATE_CHASE = (0.0, 10.05, 35.5)
 TRANSPORTER_CHASE = (0.0, 11.4, 42.5)
 
@@ -117,23 +127,26 @@ def options(args):
 names, view, images, save_scene, preview, panels = options(
     sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
-for module in ("PlayerMeshes.js", "ShipCatalog.js", "ProceduralMeshes.js", "StealthWingMeshes.js"):
+for module in ("Ships/Models/PlayerMeshes.js", "Ships/ShipCatalog.js", "Engine/Rendering/ProceduralMeshes.js", "Ships/Models/StealthWingMeshes.js", "Ships/Models/ZhirMesh.js", "Ships/Models/MhorMesh.js", "Ships/Models/SkirMesh.js"):
     if not (root / "build" / module).is_file():
         fail(f"build/{module} fehlt, der Spielcode ist noch nicht übersetzt.",
              "Zuerst den Prüfbefehl 'Fable und Tests' (npm test) laufen lassen.")
 
 # Transfer the same triangles, colours and emissions that WebGL draws.
 extract = """
-import { PlayerMeshes_models as models, PlayerMeshes_bomber as bomber, PlayerMeshes_torpedo as torpedo } from './build/PlayerMeshes.js';
-import { StealthWingMeshes_wraith as wraith } from './build/StealthWingMeshes.js';
-import { ShipCatalog_hulls as hulls, ShipCatalog_turretMounts as turretMounts } from './build/ShipCatalog.js';
-import { ShipHardpoints_bomberRails as rails, ShipHardpoints_daaTurrets as mounts, ShipHardpoints_raupeTurrets as roof,
-         ProceduralMeshes_autoTurret as turret, ProceduralMeshes_autoTurretBase as base } from './build/ProceduralMeshes.js';
+import { PlayerMeshes_models as models, PlayerMeshes_bomber as bomber, PlayerMeshes_torpedo as torpedo } from './build/Ships/Models/PlayerMeshes.js';
+import { StealthWingMeshes_wraith as wraith } from './build/Ships/Models/StealthWingMeshes.js';
+import { blade, bladeRest, bladeSlots } from './build/Ships/Models/ZhirMesh.js';
+import { eye, eyeSlots } from './build/Ships/Models/MhorMesh.js';
+import { barb, barbRest } from './build/Ships/Models/SkirMesh.js';
+import { ShipCatalog_hulls as hulls, ShipCatalog_turretMounts as turretMounts } from './build/Ships/ShipCatalog.js';
+import { ShipHardpoints_skirSting as sting, ShipHardpoints_bomberRails as rails, ShipHardpoints_daaTurrets as mounts, ShipHardpoints_raupeTurrets as roof,
+         ProceduralMeshes_autoTurret as turret, ProceduralMeshes_autoTurretBase as base } from './build/Engine/Rendering/ProceduralMeshes.js';
 const pick = JSON.parse(process.argv[1]);
 const byName = new Map(hulls.map((hull, i) => [hull.Art, models[i]]));
 byName.set('wraith', wraith);
 const extract = mesh => [Array.from(mesh.Vertices), Array.from(mesh.Indices)];
-function attach([vertices, indices], part, socket, yaw = 0) {
+function attach([vertices, indices], part, socket, yaw = 0, size = 1) {
     const start = vertices.length / 10;
     const mounted = part.Vertices.slice();
     const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -143,9 +156,9 @@ function attach([vertices, indices], part, socket, yaw = 0) {
             mounted[k] = c*x + s*z;
             mounted[k + 2] = -s*x + c*z;
         }
-        mounted[i] += socket.X;
-        mounted[i + 1] += socket.Y;
-        mounted[i + 2] += socket.Z;
+        mounted[i] = mounted[i] * size + socket.X;
+        mounted[i + 1] = mounted[i + 1] * size + socket.Y;
+        mounted[i + 2] = mounted[i + 2] * size + socket.Z;
     }
     for (const value of mounted) vertices.push(value);
     for (const index of part.Indices) indices.push(start + index);
@@ -166,10 +179,26 @@ function card(name) {
             attach(result, head, mount, yaw);
         }
     }
+    if (name === 'zhir-ikath') {
+        // The game draws the six blades between the jaws as an own model.
+        const sickle = blade();
+        for (const slot of bladeSlots) attach(result, sickle, slot, 0, bladeRest);
+    }
+    if (name === 'mhor-ghalath') {
+        // The four eye turrets are a model of their own because they turn.
+        const ball = eye();
+        for (const slot of eyeSlots) attach(result, ball, slot);
+    }
+    // The stinger leaves the tail, so it is a model of its own.
+    if (name === 'skir-uzath') attach(result, barb(), sting, 0, barbRest);
     return result;
 }
 function shipClass(name) {
     // Like Camera.framePlayer, go by catalogue index: only the two DAA classes have own mounts.
+    if (name === 'khar-vulkath') return 'khar';
+    if (name === 'zhir-ikath') return 'zhir';
+    if (name === 'mhor-ghalath') return 'mhor';
+    if (name === 'skir-uzath') return 'skir';
     const own = turretMounts(hulls.findIndex(hull => hull.Art === name));
     return own === roof ? 'transporter' : own === mounts ? 'frigate' : 'standard';
 }
@@ -202,7 +231,84 @@ if scene.world and scene.world.use_nodes:
             node.inputs[0].default_value, node.inputs[1].default_value = YARD_LIGHT["surround"]
 
 
-def material(key):
+def grown(surface):
+    """Chitin and plasma of the alien fighters, after the two branches in WebGLRenderer.fs.
+
+    Their colours change from vertex to vertex, so both read them from the mesh instead of
+    getting one material per colour.
+    """
+    mat = bpy.data.materials.new("card-chitin" if surface == CHITIN else "card-plasma")
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    tone = nodes.new("ShaderNodeVertexColor")
+    tone.layer_name = TONE
+
+    def mix(mode, factor, a, b):
+        node = nodes.new("ShaderNodeMix")
+        node.data_type, node.blend_type, node.clamp_result = "RGBA", mode, False
+        for socket, value in ((node.inputs[0], factor), (node.inputs[6], a), (node.inputs[7], b)):
+            if isinstance(value, bpy.types.NodeSocket):
+                links.new(value, socket)
+            else:
+                socket.default_value = value
+        return node.outputs[2]
+
+    if surface == PLASMA:
+        glow = nodes.new("ShaderNodeEmission")
+        glow.inputs["Strength"].default_value = PLASMA_GAIN
+        vivid = nodes.new("ShaderNodeHueSaturation")
+        vivid.inputs["Saturation"].default_value = 1.35
+        links.new(tone.outputs["Color"], vivid.inputs["Color"])
+        links.new(vivid.outputs[0], glow.inputs["Color"])
+        links.new(glow.outputs[0], out.inputs["Surface"])
+        return mat
+
+    # Growth clouds in the base tone; the same clouds shift the film from bronze to violet to teal.
+    where = nodes.new("ShaderNodeTexCoord")
+    cloud = nodes.new("ShaderNodeTexNoise")
+    cloud.inputs["Scale"].default_value = 2.6
+    cloud.inputs["Detail"].default_value = 4.0
+    links.new(where.outputs["Object"], cloud.inputs["Vector"])
+    shade = nodes.new("ShaderNodeMapRange")
+    shade.inputs["From Min"].default_value, shade.inputs["From Max"].default_value = 0.25, 0.75
+    shade.inputs["To Min"].default_value, shade.inputs["To Max"].default_value = 0.62, 1.28
+    links.new(cloud.outputs[0], shade.inputs["Value"])
+    grey = nodes.new("ShaderNodeCombineColor")
+    for socket in grey.inputs[:3]:
+        links.new(shade.outputs[0], socket)
+    skin = mix("MULTIPLY", 1.0, tone.outputs["Color"], grey.outputs[0])
+    facing = nodes.new("ShaderNodeLayerWeight")
+    facing.inputs["Blend"].default_value = 0.5
+    turn = nodes.new("ShaderNodeMath")
+    turn.operation = "MULTIPLY_ADD"
+    links.new(cloud.outputs[0], turn.inputs[0])
+    turn.inputs[1].default_value = 1.1
+    links.new(facing.outputs["Facing"], turn.inputs[2])
+    film = nodes.new("ShaderNodeValToRGB")
+    stops = film.color_ramp.elements
+    stops[0].position, stops[0].color = 0.52, (0.52, 0.36, 0.24, 1.0)
+    stops[1].position, stops[1].color = 0.98, (0.18, 0.44, 0.44, 1.0)
+    middle = stops.new(0.74)
+    middle.color = (0.42, 0.28, 0.45, 1.0)
+    links.new(turn.outputs[0], film.inputs["Fac"])
+    body = nodes.new("ShaderNodeBsdfDiffuse")
+    links.new(skin, body.inputs["Color"])
+    gloss = nodes.new("ShaderNodeBsdfAnisotropic")
+    gloss.inputs["Roughness"].default_value = 0.42
+    links.new(mix("ADD", 1.0, mix("MULTIPLY", 1.0, film.outputs["Color"], (0.38, 0.38, 0.38, 1.0)),
+                  mix("MULTIPLY", 1.0, skin, (0.35, 0.35, 0.35, 1.0))), gloss.inputs["Color"])
+    both = nodes.new("ShaderNodeAddShader")
+    links.new(body.outputs[0], both.inputs[0])
+    links.new(gloss.outputs[0], both.inputs[1])
+    links.new(both.outputs[0], out.inputs["Surface"])
+    return mat
+
+
+def material(key, gain):
+    if len(key) == 1:
+        return grown(key[0])
     r, g, b, channel = key
     # PlayerMeshes packs metal, opaque canopy glass and rubber into the negative
     # part of the emissive channel (Materials.fs). Its fraction is still light.
@@ -220,7 +326,7 @@ def material(key):
     if surface == 2:
         shader.inputs["Coat Weight"].default_value = 0.50
     shader.inputs["Emission Color"].default_value = (r, g, b, 1.0)
-    shader.inputs["Emission Strength"].default_value = glow * 4.0
+    shader.inputs["Emission Strength"].default_value = glow * gain
     return mat
 
 
@@ -251,7 +357,8 @@ def render(camera_matrix, points, filepath):
 
 def chase_camera(ship_class):
     """The yard camera moved behind and above the ship, at the chase angle of the game."""
-    chase = {"frigate": FRIGATE_CHASE, "transporter": TRANSPORTER_CHASE}.get(ship_class, STANDARD_CHASE)
+    chase = {"frigate": FRIGATE_CHASE, "transporter": TRANSPORTER_CHASE,
+             "khar": KHAR_CHASE, "zhir": ZHIR_CHASE, "mhor": MHOR_CHASE, "skir": SKIR_CHASE}.get(ship_class, STANDARD_CHASE)
     offset = Vector(blender_axes(*chase))
     location = offset.normalized() * yard_camera.translation.length
     return Matrix.LocRotScale(location, (-location).to_track_quat("-Z", "Y"), None)
@@ -316,14 +423,20 @@ for name, (vertices, indices, ship_class) in zip(names, meshes):
     slots = {}
     for polygon in data.polygons:
         at = polygon.vertices[0] * 10
-        key = tuple(round(value, 3) for value in vertices[at + 6:at + 10])
+        channel = vertices[at + 9]
+        key = ((min(int(-channel), PLASMA),) if channel <= -CHITIN
+               else tuple(round(value, 3) for value in vertices[at + 6:at + 10]))
         if key not in slots:
             slots[key] = len(slots)
-            data.materials.append(material(key))
+            data.materials.append(material(key, XENO_GAIN if ship_class in ("khar", "zhir", "mhor", "skir") else LAMP_GAIN))
         polygon.material_index = slots[key]
     # Shade exactly like the game: its own vertex normals, flat or smooth as the mesh says.
     data.polygons.foreach_set("use_smooth", [True] * len(data.polygons))
     data.normals_split_custom_set([normals[loop.vertex_index] for loop in data.loops])
+    if any(len(key) == 1 for key in slots):
+        tones = data.color_attributes.new(TONE, "FLOAT_COLOR", "POINT")
+        tones.data.foreach_set("color", [value for i in range(0, len(vertices), 10)
+                                         for value in (*vertices[i + 6:i + 9], 1.0)])
     model = bpy.data.objects.new(name + "-card", data)
     scene.collection.objects.link(model)
     span = max(max(axis) - min(axis) for axis in zip(*points))

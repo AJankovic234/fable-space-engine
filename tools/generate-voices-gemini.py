@@ -1,6 +1,6 @@
 """Generate natural, understated German radio voiceovers for Space 2601AE via Gemini 3.8 Flash TTS.
 
-Covers ALL 51 voiced dialogue clips in src/StoryRadio.fs:
+Covers ALL 51 voiced dialogue clips in src/Story/StoryRadio.fs:
   - 23 Dock & Archive Story Beats (Beats 0, 3, 4, 6, 7, 12..29)
   - 28 In-Flight Faction Radio Lines (faction_00..27)
 
@@ -11,7 +11,7 @@ Python packages required.
 Usage:
   1) Set your Gemini API key:
        $env:GEMINI_API_KEY = "AIza..."
-  2) Generate all 51 clips (parallel workers) and switch src/Sound.fs paths to .wav:
+  2) Generate all 51 clips (parallel workers) and switch src/Engine/Audio/Sound.fs paths to .wav:
        python tools/generate-voices-gemini.py --force --update-sound
   3) Preview cast & count offline:
        python tools/generate-voices-gemini.py --dry-run
@@ -33,7 +33,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / "public" / "assets" / "sfx"
-SOUND_FS = ROOT / "src" / "Sound.fs"
+SOUND_FS = ROOT / "src" / "Engine/Audio/Sound.fs"
 DEFAULT_MODEL = "gemini-3.8-flash-tts"
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 
@@ -338,7 +338,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=1, help="Parallel API workers (default: 1 for RPM safety).")
     ap.add_argument("--pace", type=float, default=1.2, help="Seconds to pause after each rendered clip (default: 1.2).")
     ap.add_argument("--force", action="store_true", help="Overwrite existing .wav files.")
-    ap.add_argument("--update-sound", action="store_true", help="Switch generated clips in src/Sound.fs to .wav.")
+    ap.add_argument("--update-sound", action="store_true", help="Switch generated clips in src/Engine/Audio/Sound.fs to .wav.")
     ap.add_argument("--dry-run", action="store_true", help="Show selected clips and exit without calling API.")
     args = ap.parse_args()
 

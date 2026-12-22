@@ -267,7 +267,7 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
     ("prolog_28_voss_dock", ("ref", "story_act1_voss.wav", 0.2, 6.0),
      "[emotion=tense][pace=moderate] Gut. Zieh sie rein, Dock zwei bleibt für dich offen. Und halt den Kanal klein — AETHER dreht heute wieder Runden am Tor.",
      2.7, ""),
-    # --- Übergang ins Spiel: Voss vor Ort an Dock zwei (src/KestrelWake.fs, kein Funkfilter) ---
+    # --- Übergang ins Spiel: Voss vor Ort an Dock zwei (src/Story/KestrelWake.fs, kein Funkfilter) ---
     ("kestrel_wake_01_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
      "[emotion=calm][pace=slow] Langsam. Nicht gleich aufsetzen. Die Kalte Ader hat dich einen ganzen Tag lang von draußen reingeschleppt.",
      2.4, ""),
@@ -289,7 +289,7 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
 ]
 
 # --------------------------------------------------------------------------------------
-#  31 approved German Prologue voiceovers (verbatim match with src/Prologue.fs)
+#  31 approved German Prologue voiceovers (verbatim match with src/Story/Prologue/Prologue.fs)
 # --------------------------------------------------------------------------------------
 PROLOG_CLIPS: list[tuple[str, str, str, str]] = [
     ("prolog_01_wraith_init", "Kore",
@@ -693,7 +693,7 @@ def _ffmpeg_exe() -> str:
 
 
 def _wav_to_mp3(wav: Path, mp3: Path) -> None:
-    """Encode the rendered WAV as MP3 (the format src/Prologue.fs and the tests load) and drop the WAV."""
+    """Encode the rendered WAV as MP3 (the format src/Story/Prologue/Prologue.fs and the tests load) and drop the WAV."""
     import subprocess
 
     r = subprocess.run(
@@ -1812,7 +1812,7 @@ def main() -> int:
     if do_videos:
         run_videos(args, api_key)
 
-    print("\nDone. src/Prologue.fs automatically loads prolog_sfx_*.mp3, prolog_*.mp3, and prolog-0[1-3][ab]-*.mp4.")
+    print("\nDone. src/Story/Prologue/Prologue.fs automatically loads prolog_sfx_*.mp3, prolog_*.mp3, and prolog-0[1-3][ab]-*.mp4.")
     return 0
 
 

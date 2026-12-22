@@ -12,7 +12,7 @@ out.mkdir(parents=True, exist_ok=True)
 
 # Transfer the same indexed triangles, colours and emissions that WebGL draws.
 extract = """
-import { laser, shield, armour, relay } from './build/UpgradeMeshes.js';
+import { laser, shield, armour, relay } from './build/Ships/Equipment/UpgradeMeshes.js';
 const models = new Map([['relay', relay()]]);
 for (const [family, build] of Object.entries({laser, shield, armour})) {
     for (const rank of [1, 2, 3]) models.set(family + '-' + rank, build(rank));

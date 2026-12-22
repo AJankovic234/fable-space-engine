@@ -1,7 +1,7 @@
 // Nach dem Fable-Build: node tools/combat-balance.mjs [Startwert] [Schiffe je Seite] [--styles|--skills|--audit|--m2 [Datei]]
 import { writeFileSync } from 'node:fs';
-import { ShipCatalog_hulls as hulls, ShipCatalog_kits as kits } from '../build/ShipCatalog.js';
-import { accuracy, seedAt, simulate, styles, summarize } from '../src/lab-run.js';
+import { ShipCatalog_hulls as hulls, ShipCatalog_kits as kits } from '../build/Ships/ShipCatalog.js';
+import { accuracy, seedAt, simulate, styles, summarize } from '../src/UI/lab-run.js';
 import { auditSeries, baselineSeries } from './balance-audit.mjs';
 
 const compareStyles = process.argv.includes('--styles');

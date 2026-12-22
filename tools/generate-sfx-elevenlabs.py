@@ -2,7 +2,7 @@
 
 Generates candidate takes from tools/sfx-catalog-elevenlabs.json into
 artifacts/sfx-elevenlabs/takes/<id>/take_XX.mp3 WITHOUT touching any live file
-in public/assets/sfx/ or src/Sound.fs until you explicitly run --promote.
+in public/assets/sfx/ or src/Engine/Audio/Sound.fs until you explicitly run --promote.
 
 Usage examples:
   # List full catalog & staged take status (offline, 0 credits)

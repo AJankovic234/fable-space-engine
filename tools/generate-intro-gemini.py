@@ -28,7 +28,7 @@ Usage:
        python tools/generate-intro-gemini.py --video --resolution 1080p
        python tools/generate-intro-gemini.py --video --resolution 4k
 
-  4) Generate studio Nordic instrumental music & wire into src/Sound.fs:
+  4) Generate studio Nordic instrumental music & wire into src/Engine/Audio/Sound.fs:
        python tools/generate-intro-gemini.py --music --update-sound
 
   5) Run the full maximum-quality pipeline (4K/1080p video + Lyria music + Gemini TTS):
@@ -53,7 +53,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 INTRO_DIR = ROOT / "public" / "assets" / "intro"
 SFX_DIR = ROOT / "public" / "assets" / "sfx"
-SOUND_FS = ROOT / "src" / "Sound.fs"
+SOUND_FS = ROOT / "src" / "Engine/Audio/Sound.fs"
 VOICES_SCRIPT = ROOT / "tools" / "generate-voices-gemini.py"
 
 INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
@@ -452,7 +452,7 @@ def main() -> int:
     parser.add_argument("--video-model", default=DEFAULT_VIDEO_MODEL, help=f"Video model (default: {DEFAULT_VIDEO_MODEL})")
     parser.add_argument("--music-model", default=DEFAULT_MUSIC_MODEL, help=f"Music model (default: {DEFAULT_MUSIC_MODEL})")
     parser.add_argument("--update-sound", action="store_true",
-                        help="Update music and/or voice paths in src/Sound.fs after generation")
+                        help="Update music and/or voice paths in src/Engine/Audio/Sound.fs after generation")
     parser.add_argument("--force", action="store_true", help="Regenerate even if output files already exist")
     parser.add_argument("--dry-run", action="store_true", help="Validate assets and print plan without calling Gemini API")
     args = parser.parse_args()
