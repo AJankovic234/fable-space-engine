@@ -192,7 +192,6 @@ let internal createScene () : Scene =
           SovereignWarningArmed = false
           Prologue = None
           Wake = None
-          PrologueNewGame = false
           PendingOrigin = None
           Training = None
           PrologueBatches = lazy (Prologue.createBatches renderer)

@@ -11,6 +11,25 @@ type private MuensterwallVisuals =
       ArchivePod: InstanceBatch }
 
 let mutable private muensterwallVisuals : MuensterwallVisuals option = None
+let private rainLayers = 4
+
+// Die Schauer kühlen das direkte Licht ab. Der Ton wechselt kontinuierlich
+// und leitet sich immer aus der Sektorfarbe ab, unabhängig von der Bildrate.
+let internal cloudCover t =
+    let ramp x =
+        let u = max 0. (min 1. x)
+        u*u*(3. - 2.*u)
+    if MuensterwallCycle.isLandregen t then 1.
+    elif MuensterwallCycle.isAltweibersommer t then 0.
+    else
+        let p = MuensterwallCycle.localTime t
+        ramp ((p-65.)/40.) * (1. - ramp ((p-172.)/12.))
+
+let internal light (lights: Lights) t =
+    let atmo = Universe.sectors.[MuensterwallLayout.sector].Atmosphere
+    let d = atmo.SunDir
+    let color = Vec3.lerp atmo.SunColor (Vec3(0.52, 0.64, 0.79)) (cloudCover t)
+    Lights.setSun lights d.X d.Y d.Z color.X color.Y color.Z
 
 let private getMuensterwallVisuals (renderer: Renderer) =
     match muensterwallVisuals with
@@ -26,7 +45,7 @@ let private getMuensterwallVisuals (renderer: Renderer) =
         let v =
             { Astrolabe = make (MuensterwallSites.astrolabeMesh ()) 1 Opaque
               GelaeutRing = make (MuensterwallSites.gelaeutRingMesh ()) 1 Additive
-              ShowerCurtain = make (MuensterwallSites.showerCurtainMesh ()) 3 Additive
+              ShowerCurtain = make (MuensterwallSites.showerCurtainMesh ()) (3*rainLayers) Additive
               WestfaliaLead = make (MuensterwallSites.westfaliaLeadMesh ()) 1 Opaque
               WestfaliaFerry = make (MuensterwallSites.westfaliaFerryMesh ()) 2 Opaque
               SailProbe = make (MuensterwallSites.sailProbeMesh ()) 3 Opaque
@@ -55,14 +74,21 @@ let internal draw (renderer: Renderer) t viewer hazeFar frustum =
         InstanceBatch.push mv.GelaeutRing (MuensterwallLayout.uhrwerk + Vec3(0., 102., 0.)) Quat.identity (Vec3(ringR, 1.0, ringR)) alpha alpha alpha alpha
         Renderer.draw renderer mv.GelaeutRing
     // 3. Ziehende vertikale Silikat-Schauer-Vorhänge
-    let ph = MuensterwallCycle.phase t
-    if not (MuensterwallCycle.isAltweibersommer t) && (MuensterwallCycle.isLandregen t || ph = WeatherPhase.Aufzug || ph = WeatherPhase.Schauer) then
+    let cover = cloudCover t
+    if cover > 0. then
         InstanceBatch.clear mv.ShowerCurtain
-        let rainA = if MuensterwallCycle.isLandregen t then 0.55 elif ph = WeatherPhase.Schauer then 0.42 else 0.20
         for i in 0 .. 2 do
             let fp = MuensterwallCycle.showerFrontPos i t
-            if visible fp 600. then
-                InstanceBatch.push mv.ShowerCurtain fp (Quat.fromAxisAngle Vec3.up (float i * 0.65)) Vec3.one rainA rainA rainA rainA
+            if visible fp 1250. then
+                // Ebenen versetzt ein- und ausblenden, damit keine sichtbare
+                // Kante zurückspringt. Alle drei Fronten nutzen dasselbe Mesh.
+                for j in 0 .. rainLayers - 1 do
+                    let u = (t / 5.2 + float j / float rainLayers) % 1.
+                    let fade = sin (System.Math.PI * u)
+                    let intensity = 0.78 * cover * fade * fade
+                    let offset = Vec3(36.*u, 540.*(0.5-u), 0.)
+                    let rot = Quat.fromAxisAngle Vec3.up (float i * 0.65 + float j * 0.19)
+                    InstanceBatch.push mv.ShowerCurtain (fp+offset) rot Vec3.one intensity intensity intensity 1.
         Renderer.draw renderer mv.ShowerCurtain
     // 4. Schlichter-Konvoi »Westfalia« + 2 Begleit-Barkassen
     let wp, wrot, wfwd = MuensterwallCycle.westfaliaPose t
@@ -82,7 +108,7 @@ let internal draw (renderer: Renderer) t viewer hazeFar frustum =
             InstanceBatch.push mv.SailProbe sp srot Vec3.one 1. 1. 1. 0.
         Renderer.draw renderer mv.SailProbe
     // 6. Wechselnde Wander-Händlerbarkassen auf dem Schlossplatz (Klare Stunde)
-    if (ph = WeatherPhase.KlareStunde || MuensterwallCycle.isAltweibersommer t) && visible MuensterwallLayout.sendfeld 320. then
+    if (MuensterwallCycle.phase t = WeatherPhase.KlareStunde || MuensterwallCycle.isAltweibersommer t) && visible MuensterwallLayout.sendfeld 320. then
         InstanceBatch.clear mv.FairBarge
         for i in 0 .. 2 do
             let bx = float (i - 1) * 95.

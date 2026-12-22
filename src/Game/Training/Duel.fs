@@ -58,7 +58,7 @@ module Duel =
           mutable FinishDelay: float
           mutable FinishTime: float }
 
-    let private hullNames = [| "Kutter"; "Lastkahn"; "Sperber"; "Eisvogel"; "Sturmfalke"; "Sozialraupe"; "Khar-Vulkath"; "Zhir-Ikath"; "Mhor-Ghalath"; "Skir-Uzath" |]
+    let private hullNames = [| "Kutter"; "Lastkahn"; "Sperber"; "Eisvogel"; "Sturmfalke"; "Sozialraupe"; "Khar-Vulkath"; "Zhir-Ikath"; "Mhor-Ghalath"; "Skir-Uzath"; "Nesh-Arakath" |]
 
     let shipName hull = if hull >= 0 && hull < hullNames.Length then hullNames.[hull] else "Wraith"
 
@@ -71,6 +71,7 @@ module Duel =
         elif hull = ShipCatalog.Zhir then "Sichelwerfer"
         elif hull = ShipCatalog.Mhor then "Schlund"
         elif hull = ShipCatalog.Skir then "Sehnenstachel"
+        elif hull = ShipCatalog.Nesh then "Giftdornen"
         else kitName kit
 
     let missileName missile = missileNames.[max 0 (min 2 missile)]
@@ -79,7 +80,8 @@ module Duel =
     let spores hull = hull = ShipCatalog.Khar || hull = ShipCatalog.Mhor
 
     let missileFor hull missile =
-        if spores hull && missile = 0 then MissileProfiles.spore.Name else missileName missile
+        if hull = ShipCatalog.Nesh then (if missile = 1 then "Wurfnetz Mk II" else "Wurfnetz")
+        elif spores hull && missile = 0 then MissileProfiles.spore.Name else missileName missile
 
     /// 0 Abfangrakete oder Sporentorpedo, 1 Mk II mit größerem Magazin wie im Hauptspiel, 2 Späherrakete.
     let private arm (rack: MissileRack) hull missile =
@@ -163,6 +165,9 @@ module Duel =
         for enemy in world.Enemies do enemy.Systems.Enabled <- true
         weapons.Rack.Mounts <- MissileVisuals.mounts hull
         arm weapons.Rack hull missile
+        player.Nesh |> Option.iter (fun state ->
+            NeshSystems.provision state (missile = 1) false
+            NeshSystems.reset state)
         { World = world; Brains = brains; Hull = hull; Kit = kit; Missile = missile; Skill = skill; Experimental = experimental
           Wing = wing; Weapons = weapons; Cues = CombatCues.create world.Enemies.Length
           Tactics = DuelTactics.create style world.Enemies.Length
@@ -174,8 +179,9 @@ module Duel =
           Drift = false; MatchSpeed = false; Shots = 0; Hits = 0; FinishDelay = 0.0; FinishTime = 0.0 }
 
     /// Ein Kampf gegen die Fregatte Mhor-Ghalath wäre zu zweit schnell vorbei: Sie bekommt vier Späher.
+    /// Die Nesh-Arakath bekommt zwei, damit ihr Netz etwas zusammenzunähen hat.
     let createLoadout hull kit missile skill experimental paired style belt =
-        let scouts = if hull = ShipCatalog.Mhor then 4 elif paired then 2 else 1
+        let scouts = if hull = ShipCatalog.Mhor then 4 elif paired || hull = ShipCatalog.Nesh then 2 else 1
         createSized scouts hull kit missile skill experimental paired style belt
 
     let createScenario hull skill experimental paired style belt =
@@ -193,7 +199,8 @@ module Duel =
 
     let createExercise hull lesson =
         // Augen und Brut der Fregatte schössen die Übungsziele von selbst ab. Geübt wird im Sperber.
-        let hull = if hull = ShipCatalog.Mhor then 2 else hull
+        // Die Raketenübung braucht eine Aufschaltung, die das Wurfnetz nicht hat.
+        let hull = if hull = ShipCatalog.Mhor || (hull = ShipCatalog.Nesh && lesson = DuelExercises.Lesson.Rockets) then 2 else hull
         let s = createMatch hull 0 true (lesson = DuelExercises.Lesson.Wing || lesson = DuelExercises.Lesson.Counter)
         let exercise = DuelExercises.create s.World s.Brains lesson
         s.World.Player.Systems.Enabled <- false
@@ -414,6 +421,7 @@ module Duel =
                 DuelArena.navigate s.Arena world s.Wing s.Brains
             // Die Brut der Fregatte geht zuerst auf das erfasste Ziel.
             world.Player.Mhor |> Option.iter (fun mother -> mother.Favored <- s.Target)
+            world.Player.Nesh |> Option.iter (fun weaver -> weaver.Favored <- s.Target)
             Physics.stepWithPilot world dt (fun p t -> DuelFlight.step p s.Hull s.Experimental s.Drift x y t)
             if missilesEnabled s then DuelWeapons.update s.Weapons world s.Brains s.Target dt
             recordFaults s
@@ -426,6 +434,9 @@ module Duel =
                 // Strahltakte und Augenschüsse zählen wie Salven, sonst gäbe es mehr Treffer als Schüsse.
                 | LanceTick(Team.Player, _) -> s.Shots <- s.Shots + 1
                 | TurretFired _ when world.Player.Mhor.IsSome -> s.Shots <- s.Shots + 1
+                // Das Bersten des Gifts zählt als eigener Schuss, ein Fang als Treffer des Werfers.
+                | VenomBurst(Team.Player, _) -> s.Shots <- s.Shots + 1
+                | Netted(Team.Player, _, _) -> s.Weapons.Hits <- s.Weapons.Hits + 1
                 | EnemyShieldLost(slot, shooter) -> AI.requestCover world s.Brains slot shooter 5.0
                 | _ -> ()
             s.Hits <- world.PlayerLaserHits

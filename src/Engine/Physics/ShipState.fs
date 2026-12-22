@@ -45,6 +45,14 @@ type GameEvent =
     | Snapped of team: Team * position: Vec3
     /// Der Stachel steckt wieder im Köcher.
     | Sheathed of team: Team
+    /// Die Nesh-Arakath hat ein Netz geworfen oder als Falle gelegt.
+    | NetThrown of team: Team * position: Vec3 * trap: bool
+    /// Ein Netz hat `count` Schiffe gefangen und vernäht.
+    | Netted of team: Team * position: Vec3 * count: int
+    /// Ein Schiff ist aus dem Netz. `torn` heißt: Es hat sich freigerollt.
+    | Unwebbed of victim: Team * position: Vec3 * torn: bool
+    /// Der achte Dorn sitzt, das Gift birst.
+    | VenomBurst of team: Team * position: Vec3
     | CollisionImpact of position: Vec3 * intensity: float * isPlayer: bool
     /// Der Spieler wurde getroffen; Einheitsvektor (Welt) vom Spieler zur Schadensquelle.
     | PlayerHitFrom of direction: Vec3
@@ -132,6 +140,10 @@ type Ship =
       mutable Mhor: MhorSystems.State option
       /// Stachel und Sehne des Zehrers Skir-Uzath. Nur er hat einen Zustand.
       mutable Skir: SkirSystems.State option
+      /// Dornen und Netze der Netzwerferin Nesh-Arakath. Nur sie hat einen Zustand.
+      mutable Nesh: NeshSystems.State option
+      /// Netz und Dornen, die gerade an diesem Schiff hängen.
+      Web: NeshSystems.Web
       mutable FireInterval: float
       /// Schaden pro Bolt (veraenderlich: das Wave-System skaliert die Gegner).
       mutable LaserDamage: float
@@ -281,6 +293,8 @@ module Ship =
           BladeReach = ZhirSystems.reach
           Mhor = None
           Skir = None
+          Nesh = None
+          Web = NeshSystems.createWeb ()
           FireInterval = fireInterval
           LaserDamage = laserDamage
           BaseLaser = laserDamage
@@ -343,6 +357,7 @@ module Ship =
         ship.BladeReach <- ZhirSystems.reach
         ship.Mhor <- None
         ship.Skir <- None
+        ship.Nesh <- None
         ship.TurnResponse <- cutterResponse
         ship.TurnRelease <- cutterRelease
         ship.DriftDamping <- cutterDrift
@@ -372,6 +387,18 @@ module Ship =
         ship.ObbCenter <- ShipHardpoints.skirObbCenter
         ship.ObbHalf <- ShipHardpoints.skirObbHalf
 
+    /// Nach `configureHull` aufrufen: die Netzwerferin Nesh-Arakath mit Dornen und Netzen.
+    let configureWeaver (ship: Ship) =
+        ship.Nesh <- Some (NeshSystems.create ())
+        ship.GunLeft <- ShipHardpoints.neshGunLeft
+        ship.GunRight <- ShipHardpoints.neshGunRight
+        ship.Radius <- ShipHardpoints.neshRadius
+        ship.ObbCenter <- ShipHardpoints.neshObbCenter
+        ship.ObbHalf <- ShipHardpoints.neshObbHalf
+
+    /// Ohne Waffenkit schießt die Nesh-Arakath Dornen aus den Knien, statt Bolzen zu feuern.
+    let bristles (ship: Ship) = ship.Nesh.IsSome && ship.ShotEffect = ShipBreakup.Cause.Thorn
+
     /// Ohne Waffenkit schießt der Skir-Uzath seinen Stachel, statt Bolzen zu feuern.
     let stings (ship: Ship) = ship.Skir.IsSome && ship.ShotEffect = ShipBreakup.Cause.Barb
 
@@ -393,6 +420,7 @@ module Ship =
         if lances ship then { CombatCore.standardLaser with Speed = 1e5; Life = MhorSystems.lanceRange / 1e5 }
         elif throwsBlades ship then { CombatCore.standardLaser with Life = ZhirSystems.reach }
         elif stings ship then { CombatCore.standardLaser with Life = SkirSystems.reach / (CombatCore.standardLaser.Speed * SkirSystems.barbSpeed) }
+        elif bristles ship then { CombatCore.standardLaser with Life = NeshSystems.reach / (CombatCore.standardLaser.Speed * NeshSystems.thornSpeed) }
         else CombatCore.standardLaser
 
     /// Torfreiraum großer Schiffe nach dem Querschnitt bemessen.
@@ -452,6 +480,8 @@ module Ship =
         ZhirSystems.resetDart ship.Dart
         ship.Mhor |> Option.iter (fun state -> MhorSystems.reset state ship.LaserDamage)
         ship.Skir |> Option.iter SkirSystems.reset
+        ship.Nesh |> Option.iter NeshSystems.reset
+        NeshSystems.clearWeb ship.Web
         ship.Hull <- ship.MaxHull
         ship.Shield <- ship.MaxShield
         ship.ShieldDelay <- 0.0

@@ -50,10 +50,12 @@ module internal PrologueUi =
             video.hidden = true;
             return;
         }
-        if (!video.seeking && Math.abs(video.currentTime - at) > 0.35) video.currentTime = at;
-        if (video.paused && time < video.duration - 0.05) video.play().catch(() => { st.failed[file] = true; });
+        if (!video.seeking && Math.abs(video.currentTime - at) > 0.12) video.currentTime = at;
+        if (video.paused && time < video.duration - 0.05) video.play().catch(error => {
+            if (st.file === file && error.name !== "AbortError") st.failed[file] = true;
+        });
         // Erst zeigen, wenn das Bild an der gewünschten Stelle steht.
-        if (!st.shown && (video.seeking || Math.abs(video.currentTime - at) > 0.35)) return;
+        if (!st.shown && (video.seeking || Math.abs(video.currentTime - at) > 0.12)) return;
         st.shown = true;
         video.hidden = false;
         video.style.opacity = show >= 1 ? "" : String(show);
@@ -68,21 +70,9 @@ module internal PrologueUi =
         match s.Phase with
         | EmergencyJump ->
             let reel = s.PhaseTime - jumpReelAt
-            if reel >= 0.0 then struct ("02b-spurenvernichtung", reel, 1.0)
-            elif reel >= -4.0 then struct ("02b-spurenvernichtung", 0.0, 0.0)
-            else struct ("", 0.0, 0.0)
+            struct ("schleier", max 0.0 reel, if reel >= 0.0 then 1.0 else 0.0)
         | GuetselEject ->
-            let t = s.PhaseTime
-            if t < arrivalEnd then struct ("02b-spurenvernichtung", 8.0 + t, clamp 0.0 1.0 ((arrivalEnd - t) / 0.3))
-            elif t < 5.0 then struct ("02c-stack-innen", 0.0, 0.0)
-            elif t < 10.2 then struct ("02c-stack-innen", t - 5.0, clamp 0.0 1.0 (min ((t - 5.0) / 0.25) ((10.2 - t) / 0.25)))
-            elif t < ejectReelAt then struct ("02b-spurenvernichtung", 11.0, 0.0)
-            else struct ("02b-spurenvernichtung", 11.0 + t - ejectReelAt, clamp 0.0 1.0 ((t - ejectReelAt) / 0.25))
-        | SalvagePickup ->
-            let reel = s.PhaseTime - salvageReelAt
-            if reel < -5.0 then struct ("", 0.0, 0.0)
-            elif reel < 0.0 then struct ("03b-zange", 0.0, 0.0)
-            else struct ("03b-zange", reel, clamp 0.0 1.0 ((16.8 - reel) / 0.8))
+            struct ("schleier", EmergencyJumpDuration - jumpReelAt + s.PhaseTime, 1.0)
         | _ -> struct ("", 0.0, 0.0)
 
     let hideUi () =
@@ -223,46 +213,21 @@ module internal PrologueUi =
                         if not chain.hidden then
                             chain.textContent <- "◆" + String.replicate (arc.Hits.Count - 1) " ─ ◆"
 
-            // Protocol Overlay (Phase 3 & 4)
+            // Das Protokoll gehört zur verriegelten Bordkamera. Ab dem ersten
+            // Cockpitbild bleiben die Leinwand und die Bake frei von HUD-Elementen.
             let protoEl = document.getElementById "prologue-protocol"
             if not (isNull protoEl) then
-                let showProto =
-                    (s.Phase = EmergencyJump && s.PhaseTime < snapAt) ||
-                    (s.Phase = GuetselEject && not s.WraithImploded)
-                protoEl.hidden <- not showProto
-                if showProto then
-                    protoEl.classList.toggle ("glitch", s.GlitchTimer > 0.0) |> ignore
-                    let linesEl = document.getElementById "prologue-protocol-lines"
-                    if not (isNull linesEl) then
-                        let message =
-                            if s.Phase = EmergencyJump then
-                                "<p>HÜLLENINTEGRITÄT 5 %</p>"
-                                + "<p class='accent'>PROTOKOLL [SCHLEIER-0] AKTIV</p>"
-                                + "<p>PILOTEN-STEUERUNG GESPERRT · AUTONOME EVAKUIERUNG</p>"
-                                + sprintf "<p>EIGEN-SPRUNGFELD OHNE TOR-ANKER · LADUNG %.0f %%</p>" (100.0 * min 1.0 (s.PhaseTime / silentAt))
-                                + "<p>ZIEL: RANDSEKTOR [NIEDRIGE REGISTERDICHTE]</p>"
-                                + "<p class='tally'>GEFECHTSBILANZ · " + flightLog s + "</p>"
-                            else
-                                "<p>SPRUNG ABGESCHLOSSEN · AUSWURF-SEKTOR ERREICHT</p>"
-                                + "<p class='accent'>KORTIKAL-STACK VERSIEGELT</p>"
-                                + "<p>EINSATZ- &amp; FRAKTIONSDATEN: GESPERRT</p>"
-                                + (if s.EjectEmitted then "<p>KAPSEL-AUSWURF · SPURENVERNICHTUNG</p>" else "<p>RETTUNGSKAPSEL WIRD VORBEREITET</p>")
-                        if linesEl?lastReport <> message then
-                            linesEl?lastReport <- message
-                            linesEl.innerHTML <- message
+                let visible = s.Phase = EmergencyJump && s.PhaseTime < jumpReelAt
+                protoEl.hidden <- not visible
 
-            // Veil & Notbake-Punkt
+            let struct (film, filmTime, filmShow) = filmCue s
+            syncOptionalVideo film filmTime filmShow
             let veilEl = document.getElementById "prologue-veil"
             if not (isNull veilEl) then
                 let col = if s.VeilColor = 1 then "24, 210, 240" else "2, 4, 8"
                 // Der Film bringt seinen Phasenriss selbst mit; der Cyan-Schleier gilt nur der Engine.
                 let alpha = if s.VeilColor = 1 && videoShown () then 0.0 else s.VeilAlpha
                 veilEl.setAttribute ("style", sprintf "background:rgba(%s,%.3f)" col alpha)
-            let beaconDot = document.getElementById "prologue-beacon-dot"
-            if not (isNull beaconDot) then
-                let showDot = (s.Phase = SalvagePickup && not s.TugClampEmitted) || (s.Phase = GuetselEject && s.WraithImploded)
-                let pulseOn = showDot && beaconActive (if s.Phase = SalvagePickup then s.BeaconTimer else s.PhaseTime)
-                beaconDot.hidden <- not pulseOn
 
             // Funk-Untertitel
             let radioEl = document.getElementById "prologue-radio"
@@ -278,7 +243,3 @@ module internal PrologueUi =
                     if not (isNull ch) then ch.textContent <- active.Cue.Channel
                     if not (isNull tx) then tx.textContent <- "»" + active.Cue.Text + "«"
                 | None -> radioEl.hidden <- true
-
-            // Film über der Szene
-            let struct (film, filmTime, filmShow) = filmCue s
-            syncOptionalVideo film filmTime filmShow

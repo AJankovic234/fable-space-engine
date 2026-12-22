@@ -105,7 +105,7 @@ test('series, piercing and kinetic salvos keep distinct shield breaks, including
 });
 
 test('each study has exactly one profile, independent of shared codes, and stays outside saved ownership', () => {
-  assert.equal(fleet.length, 10);
+  assert.equal(fleet.length, 11);
   for (const [family, entries] of Object.entries({ light, heavy, freighter, corvette })) {
     const designs = targets.filter(t => t.family === family);
     assert.deepEqual(designs.map(t => t.code), entries.map(e => (e.Model ?? e).Code));

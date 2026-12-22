@@ -418,9 +418,9 @@ module Universe =
                       Position = v -3200.0 140.0 1950.0
                       TriggerRadius = 90.0 } |]
              Atmosphere =
-                 { SunDir = Vec3.normalize (v 0.68 0.34 -0.65)
-                   SunColor = v 1.08 0.99 0.86
-                   Ambient = v 0.14 0.16 0.14
+                 { SunDir = Vec3.normalize (v 0.78 0.39 0.43)
+                   SunColor = v 1.12 0.97 0.79
+                   Ambient = v 0.21 0.235 0.24
                    ClearColor = v 0.006 0.009 0.011 } } |]
 
     // Indices and IDs of the original six sectors are stable in version-1 saves.

@@ -57,7 +57,7 @@ module WeaponFx =
             | ShipBreakup.Cause.Chen -> 0.044, 0.069
             | ShipBreakup.Cause.Scatter -> 0.038, 0.12
             // Gewachsene Werfer haben keine bewegliche Hülse.
-            | ShipBreakup.Cause.Particle | ShipBreakup.Cause.Sickle | ShipBreakup.Cause.Barb -> 0.0, 0.11
+            | ShipBreakup.Cause.Particle | ShipBreakup.Cause.Sickle | ShipBreakup.Cause.Barb | ShipBreakup.Cause.Thorn -> 0.0, 0.11
             | _ -> 0.026, 0.11
         let t = elapsed / duration
         if t <= 0.0 || t >= 1.0 then 0.0

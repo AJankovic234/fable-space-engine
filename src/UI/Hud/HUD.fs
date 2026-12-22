@@ -228,6 +228,10 @@ module Hud =
           YoungReady = 0
           YoungOut = 0
           StingStage = -1
+          ThornsSet = -1
+          NetsReady = 0
+          NetsMax = 0
+          NetGrowth = 0.0
           StingRange = 0.0
           StingVenom = 0.0
           StingStrain = 0.0
@@ -1178,7 +1182,31 @@ module Hud =
             hud.StingStrain <- state.Strain
             hud.StingFeeds <- state.Catch <> SkirSystems.Rock
         | _ -> hud.StingStage <- -1
+        match player.Nesh with
+        | Some state ->
+            hud.ThornsSet <- if Ship.bristles player && target >= 0 then enemies.[target].Web.Thorns else 0
+            hud.NetsReady <- state.Stock
+            hud.NetsMax <- state.Capacity
+            hud.NetGrowth <- state.Spin / state.SpinTime
+        | None -> hud.ThornsSet <- -1
         drawPlayerGauges hud input scanRange player
+
+        // ---- Mitte: gefangen im Netz einer Spinne ----
+        if player.Alive && NeshSystems.held player.Web then
+            let width = 190.0
+            let x, y = w * 0.5 - width * 0.5, h * 0.5 + 92.0
+            hud.Reserved.Add(HudLayout.rect (x - 10.0) (y - 6.0) (width + 20.0) 34.0)
+            fill ctx "rgba(3, 12, 23, 0.74)"
+            ctx.fillRect (x - 10.0, y - 6.0, width + 20.0, 34.0)
+            ctx.textAlign <- "center"
+            ctx.font <- FontLabel
+            fill ctx "#dfe9ff"
+            ctx.fillText ("IM NETZ · ROLLEN MIT Q / E", w * 0.5, y, width)
+            // Hell der schon aufgerissene Teil, dünn darunter die Restzeit.
+            bar ctx x (y + 16.0) width 5.0 (player.Web.Torn / NeshSystems.tearRoll) "#dfe9ff"
+            fill ctx "#7f9ad0"
+            ctx.fillRect (x, y + 23.0, width * player.Web.Held / max 0.01 player.Web.Span, 1.5)
+            ctx.textAlign <- "left"
 
         // ---- Unten Mitte: 3D-Sensorschirm (Gravidar) ----
         if w >= 760.0 && player.Alive then
@@ -1220,7 +1248,8 @@ module Hud =
             fill ctx (if lockReady then Amber else TextColor)
             // Wie im Jägertraining startet J erst nach voller Aufschaltung im Suchkegel.
             let missileStatus =
-                if not lockReady then "RAKETEN [J]"
+                if hud.ThornsSet >= 0 then (if player.Controls.Brake then "FALLE LEGEN [J]" else "WURFNETZ [J]")
+                elif not lockReady then "RAKETEN [J]"
                 elif hud.MissileLock >= 1.0 then "RAKETE [J] · AUFGESCHALTET"
                 elif hud.MissileLock > 0.0 then sprintf "RAKETE [J] · ERFASST %d %%" (int (hud.MissileLock * 100.0))
                 else "RAKETE · ZIEL INS VISIER"

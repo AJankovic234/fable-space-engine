@@ -814,7 +814,7 @@ button[data-recording]:focus-visible, #contact-home:focus-visible { outline: 2px
 .fleet-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: -10px 0 14px; }
 .fleet-tags span { padding: 3px 8px; border: 1px solid #3f7e86; border-radius: 3px; background: #10323c; color: #a7f0e6; font: 10px Consolas, monospace; letter-spacing: .04em; }
 
-#menu-intro { border-color: #a97b38 !important; color: #fae0a2 !important; background: #261c0f !important; }
+#menu-intro { grid-column: 1 / -1; justify-content: center; border-color: #a97b38 !important; color: #fae0a2 !important; background: #261c0f !important; }
 #menu-intro:hover { background: #382814 !important; border-color: #f0b84c !important; }
 
 #intro-film {
@@ -920,8 +920,6 @@ button[data-recording]:focus-visible, #contact-home:focus-visible { outline: 2px
 .logbook-entry { color: #cdd9c9; }
 
 /* Prolog „Null-Signatur“ Overlay */
-#menu-prologue { border-color: #2c7a88 !important; color: #a7f4ff !important; background: #0b1c24 !important; }
-#menu-prologue:hover { background: #13313f !important; border-color: #4ce6ff !important; }
 #prologue-overlay {
   position: absolute; inset: 0; z-index: 3; pointer-events: none;
   font: 13px/1.45 Consolas, ui-monospace, monospace; color: #d8f4f8;
@@ -958,15 +956,8 @@ button[data-recording]:focus-visible, #contact-home:focus-visible { outline: 2px
   font: 12px/1.5 Consolas, ui-monospace, monospace; color: #8fc4d2;
 }
 #prologue-tally[hidden] { display: none; }
-#prologue-protocol-lines p.tally { color: #ffd9a0; }
 #prologue-title[hidden], #prologue-overlay.credits .prologue-bar,
 body:has(#prologue-overlay.credits:not([hidden])) #open-saves { display: none; }
-#prologue-beacon-dot {
-  position: absolute; z-index: 2; left: 50%; top: 44%;
-  width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
-  background: #ff2b2b; box-shadow: 0 0 28px 10px rgba(255, 43, 43, 0.72);
-}
-#prologue-beacon-dot[hidden] { display: none; }
 .prologue-bar {
   position: absolute; z-index: 4; top: 14px; left: 16px; right: 16px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -1037,20 +1028,23 @@ body:has(#prologue-overlay.credits:not([hidden])) #open-saves { display: none; }
 @media (max-height: 560px), (max-width: 640px) {
   #prologue-protocol-lines p:not(.accent):not(:last-child) { display: none; }
 }
-#prologue-protocol.glitch #prologue-protocol-lines {
-  animation: prolog-glitch .18s steps(2, end) infinite;
-}
-@keyframes prolog-glitch {
-  0% { transform: translate(-2px, 1px); filter: hue-rotate(15deg); }
-  50% { transform: translate(2px, -1px); filter: hue-rotate(-25deg); }
-  100% { transform: translate(0, 0); }
-}
 #prologue-radio {
   position: absolute; z-index: 4; bottom: 20px; left: 50%; transform: translateX(-50%);
   width: min(640px, calc(100% - 36px)); padding: 10px 16px;
   background: rgba(6, 12, 20, 0.88); border-left: 3px solid #38e8ff;
 }
 #prologue-radio[hidden] { display: none; }
+#prologue-overlay.cine #prologue-radio {
+  bottom: max(1.2dvh, 7px); padding: 5px 14px; box-sizing: border-box;
+  width: min(840px, 96%); text-align: center; border: 0;
+  background: linear-gradient(90deg, transparent, #000b 22%, #000b 78%, transparent);
+  text-shadow: 0 1px 5px #000;
+}
+#prologue-overlay.cine .prologue-radio-head { justify-content: center; letter-spacing: .13em; }
+#prologue-overlay.cine #prologue-radio-channel { display: none; }
+#prologue-overlay.cine #prologue-radio-speaker { color: #9fd9e0; }
+#prologue-overlay.cine #prologue-radio[data-faction="3"] #prologue-radio-speaker { color: #ffd29c; }
+#prologue-overlay.cine #prologue-radio-text { font-size: clamp(14px, 2.15dvh, 22px); }
 #prologue-battle-hud:not([hidden]) ~ #prologue-radio {
   bottom: 126px; width: min(540px, calc(100% - 660px)); box-sizing: border-box;
   background: rgba(3,12,23,.86); padding: 6px 12px; outline: 1px solid rgba(120,230,255,.16);
@@ -1183,7 +1177,7 @@ body:has(#prologue-overlay.credits:not([hidden])) #open-saves { display: none; }
   font: 13px/1.45 Consolas, ui-monospace, monospace;
 }
 #kestrel-wake[hidden] { display: none; }
-/* Zwei Filmebenen (A, C, D): die neue blendet über die alte, die alte verschwindet erst danach. */
+/* Zwei Filmebenen für den direkten Schnitt auf den vorgeladenen Film. */
 .wake-films {
   position: absolute; inset: 0; z-index: 0; overflow: hidden; pointer-events: none;
   opacity: var(--wake-light);
@@ -1197,11 +1191,9 @@ body:has(#prologue-overlay.credits:not([hidden])) #open-saves { display: none; }
 #kestrel-wake.filmed::after { bottom: 0; }
 .wake-film {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
-  opacity: 0; z-index: 1; transform-origin: 50% 42%;
-  transition: opacity 0s linear .95s, transform .3s linear;
+  opacity: 0; z-index: 1;
 }
-.wake-film.on { opacity: 1; z-index: 2; transition: opacity .9s ease-out, transform .3s linear; }
-@media (prefers-reduced-motion: reduce) { .wake-film { transform: none !important; } .wake-film.on { transition: opacity .3s; } }
+.wake-film.on { opacity: 1; z-index: 2; }
 /* Der Lukenspalt öffnet sich zu warmem Natriumlicht. */
 .wake-light {
   position: absolute; inset: 0; z-index: 1; pointer-events: none;
@@ -1239,23 +1231,23 @@ body:has(#prologue-overlay.credits:not([hidden])) #open-saves { display: none; }
 #kestrel-wake.glitch #wake-scan { animation: wake-glitch .12s steps(2) infinite; }
 #kestrel-wake.glitch .wake-partition { color: #fff; background: rgba(60, 220, 255, .35); }
 #wake-stamp {
-  position: absolute; z-index: 3; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-2.2deg);
+  position: absolute; z-index: 3; top: 21%; left: 50%; transform: translate(-50%, -50%);
+  width: max-content; max-width: 88%; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 14px 22px; border: 2px solid #e0a24c; outline: 1px solid rgba(224, 162, 76, .35); outline-offset: 4px;
+  padding: 10px 18px; border-bottom: 2px solid #e0a24c;
   background: rgba(24, 13, 3, .78); text-align: center;
-  animation: wake-stamp .38s cubic-bezier(.2, 1.6, .4, 1) both;
+  animation: wake-stamp .18s ease-out both;
 }
 #wake-stamp-title { font-size: clamp(15px, 1.8vw, 22px); letter-spacing: .2em; color: #ffd08a; }
 #wake-stamp-detail { white-space: pre-line; line-height: 1.6; font-size: 11px; letter-spacing: .1em; color: #c99c62; }
 #wake-caption {
-  position: absolute; z-index: 4; bottom: 64px; left: 50%; transform: translateX(-50%);
-  width: min(660px, calc(100% - 36px)); padding: 10px 16px; box-sizing: border-box;
-  background: rgba(16, 10, 4, .86); border-left: 3px solid #e0a24c;
+  position: absolute; z-index: 4; bottom: max(11dvh, 58px); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: min(92%, 950px); box-sizing: border-box;
+  text-align: center; padding: 5px 16px 8px; border-radius: 3px;
+  background: rgba(2, 4, 8, .62); text-shadow: 0 1px 3px #000;
 }
-.wake-caption-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 3px; font-size: 11px; letter-spacing: .08em; }
-#wake-speaker { color: #fff; }
-#wake-channel { color: #b8915a; }
-#wake-text { margin: 0; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; color: #f6ead6; }
+#wake-speaker { color: #ffd08a; font-size: clamp(11px, .9vw, 14px); letter-spacing: .2em; }
+#wake-text { margin: 0; font: 500 clamp(16px, 1.6vw, 27px)/1.35 "Segoe UI", system-ui, sans-serif; color: #fff; text-wrap: balance; }
 .wake-actions { position: absolute; z-index: 5; right: 16px; bottom: 16px; display: flex; gap: 8px; }
 .wake-actions button {
   padding: 6px 12px; border: 1px solid #5d4526; border-radius: 3px; cursor: pointer;
@@ -1267,11 +1259,12 @@ body:has(#prologue-overlay.credits:not([hidden])) #open-saves { display: none; }
 @keyframes wake-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 @keyframes wake-type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes wake-glitch { 0% { transform: translateX(calc(-50% + 2px)); filter: hue-rotate(160deg); } 100% { transform: translateX(calc(-50% - 1px)); } }
-/* Ab dem Wrackplatz (Film D) gehört das Bild Voss: Kopfzeile, Scan und Stempel blenden aus. */
-#kestrel-wake.clear #wake-head, #kestrel-wake.clear #wake-scan, #kestrel-wake.clear #wake-stamp { animation: wake-out 1.2s ease-out forwards; }
+/* Freier Blick auf Voss, sobald er sich über die Kapsel beugt. */
+#kestrel-wake.scanned #wake-head, #kestrel-wake.scanned #wake-scan { animation: wake-out .4s ease-out forwards; }
 @keyframes wake-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes wake-stamp { from { opacity: 0; transform: translate(-50%, -50%) rotate(-2.2deg) scale(1.5); } to { opacity: 1; transform: translate(-50%, -50%) rotate(-2.2deg) scale(1); } }
+@keyframes wake-stamp { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   #wake-head, #wake-scan p, #wake-stamp, #kestrel-wake.glitch #wake-scan { animation: none; }
+  #kestrel-wake.scanned #wake-head, #kestrel-wake.scanned #wake-scan { animation: none; opacity: 0; }
 }
 body:has(#kestrel-wake:not([hidden])) #open-saves { display: none; }

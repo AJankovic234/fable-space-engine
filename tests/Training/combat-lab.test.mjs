@@ -11,6 +11,7 @@ import { ShipCatalog_hulls as catalogue, ShipCatalog_laser as laser,
   ShipCatalog_fireInterval as interval } from '../../build/Ships/ShipCatalog.js';
 import { bladeSpeed, throwInterval } from '../../build/Ships/Equipment/ZhirSystems.js';
 import { barbSpeed, rest as barbRest } from '../../build/Ships/Equipment/SkirSystems.js';
+import { thornInterval, thornSpeed } from '../../build/Ships/Equipment/NeshSystems.js';
 import { HudModule_create as hudFor } from '../../build/UI/Hud/HUD.js';
 import { drawMarkers } from '../../build/UI/CombatLabView.js';
 import { Vec3, Quat } from '../../build/Engine/Math/Math3D.js';
@@ -19,8 +20,8 @@ const side = (Hull = 0, Kit = 0, Skill = 1, Count = 1) => ({ Hull, Kit, Skill, C
 const match = (Seed, Blue = side(), Red = side()) => create({ Blue, Red, Seed });
 const ships = s => [s.World.Player, s.World.Wingman, ...s.World.Enemies].filter(Boolean);
 
-test('all ten simulator profiles accept all lab weapons on either team without changing the fleet', () => {
-  for (const hull of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1]) {
+test('all eleven simulator profiles accept all lab weapons on either team without changing the fleet', () => {
+  for (const hull of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, -1]) {
     const profile = catalogue[hull === -1 ? 2 : hull];
     for (const kit of [0, 2, 4, 5, 6, 10, 11, 12]) {
       const squad = side(hull, kit, 1, 2);
@@ -33,18 +34,20 @@ test('all ten simulator profiles accept all lab weapons on either team without c
         assert.equal(ship.IsZhir, hull === 7);
         assert.equal(ship.Mhor !== undefined, hull === 8);
         assert.equal(ship.Skir !== undefined, hull === 9);
+        assert.equal(ship.Nesh !== undefined, hull === 10);
         assert.equal(ship.Hull, hull === -1 ? 140 : profile.BaseHull);
         assert.equal(ship.Shield, hull === -1 ? 120 : profile.BaseShield);
         assert.equal(ship.ShieldRate, hull === -1 ? 14 : profile.ShieldRate);
         assert.equal(ship.LaserDamage, laser(profile, kit, 0, false));
-        const [pause, own] = kit ? [interval(kit), 1] : hull === 7 ? [throwInterval, bladeSpeed] : hull === 9 ? [barbRest, barbSpeed] : [interval(kit), 1];
+        const [pause, own] = kit ? [interval(kit), 1] : hull === 7 ? [throwInterval, bladeSpeed] : hull === 9 ? [barbRest, barbSpeed] :
+          hull === 10 ? [thornInterval, thornSpeed] : [interval(kit), 1];
         assert.equal(ship.FireInterval, pause);
         assert.equal(ship.BoltSpeedScale, kit === 11 ? 2 : kit === 12 ? 1.35 : own);
         assert.equal(ship.ScatterShots, kit === 6);
       }
     }
   }
-  assert.equal(catalogue.length, 10);
+  assert.equal(catalogue.length, 11);
 });
 
 test('a rolling Sturmfalke can lead a curving seeker and the lab credits the defending side', () => {

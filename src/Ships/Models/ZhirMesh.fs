@@ -48,9 +48,9 @@ module ZhirMesh =
     //  Farben: dunkles Grün und Indigo statt Bronze, Adern aus Jade
     // ---------------------------------------------------------------------------------
 
-    let private moss = v 0.060 0.092 0.074
-    let private indigo = v 0.062 0.066 0.108
-    let private brass = v 0.128 0.104 0.062
+    let private moss = v 0.020 0.088 0.046
+    let private indigo = v 0.020 0.034 0.090
+    let private brass = v 0.165 0.112 0.026
 
     let private grown (p: Vec3) =
         let n = noise (p * 2.6 + v 5.0 2.0 1.0)
@@ -60,7 +60,7 @@ module ZhirMesh =
     let private jade k unrest = MeshColor.plasma (0.13 * k) (1.00 * k) (0.62 * k) unrest
     let private amber k = MeshColor.plasma (1.20 * k) (0.48 * k) (0.09 * k) 0.25
     let private lamp = MeshColor.glow 0.78 1.0 0.90 1.0
-    let private coat = XenoKit.coat grown (jade 1.05 0.20)
+    let private coat = XenoKit.coat grown (v 0.460 0.400 0.130) (jade 1.05 0.20)
     let private shell = coat.Shell
     let private hem = coat.Hem
 
@@ -139,6 +139,7 @@ module ZhirMesh =
         eyeCentre + v (d.X * (eyeAxes.X + lift)) (d.Y * (eyeAxes.Y + lift)) (d.Z * (eyeAxes.Z + lift)),
         Vec3.normalize (v (d.X / eyeAxes.X) (d.Y / eyeAxes.Y) (d.Z / eyeAxes.Z))
 
+    /// Bremsenauge: smaragdgrüne Linsen mit kupfernen Querbändern und dunklem Sehfleck.
     let private eye pen =
         let pitch = 0.42
         let place (x: float) (y: float) lift = onEye (sqrt (x * x + y * y)) (atan2 y x) lift
@@ -147,21 +148,28 @@ module ZhirMesh =
                 let x, y = pitch * (float i + 0.5 * float (abs j % 2)), pitch * 0.866 * float j
                 let rho = sqrt (x * x + y * y)
                 if rho < 1.50 then
-                    let c = Vec3.lerp (v 0.30 1.05 0.72) (v 0.015 0.15 0.15) (clamp01 (0.18 + rho / 1.25 + 0.55 * (hash (float i) (float j) 2.0 - 0.5)))
-                    let tone k = MeshColor.glass (min 1.4 (c.X * k)) (min 1.4 (c.Y * k)) (min 1.4 (c.Z * k)) 0.42
-                    let corner k (scale: float) lift =
+                    let own = 0.75 + 0.50 * hash (float i) (float j) 2.0
+                    let tone x y k =
+                        let rho = sqrt (x * x + y * y)
+                        let band = smooth 0.35 0.85 (sin (y * 4.6 + x * 0.9 + 0.6))
+                        let fire = smooth 0.16 0.52 rho * (1.0 - smooth 0.75 1.45 rho) * own
+                        let c = Vec3.lerp (v 0.010 0.040 0.040) (Vec3.lerp (v 0.06 0.98 0.42) (v 1.15 0.34 0.10) band) fire * k
+                        MeshColor.glass (min 1.4 c.X) (min 1.4 c.Y) (min 1.4 c.Z) (0.14 + 0.56 * fire)
+                    let plan k (scale: float) =
                         let a = rad (30.0 + 60.0 * float k)
                         let r = pitch * 0.5774 * scale
-                        fst (place (x + cos a * r) (y + sin a * r) lift)
+                        x + cos a * r, y + sin a * r
+                    let corner k scale lift = let x, y = plan k scale in fst (place x y lift)
+                    let shine k light = let x, y = plan k 0.84 in tone x y light
                     let top, out = place x y 0.016
                     round pen (fun () ->
                         for k in 0 .. 5 do
-                            tri pen top (corner k 0.84 0.010) (corner (k + 1) 0.84 0.010) (tone 1.35) (tone 0.88) (tone 0.88) out)
+                            tri pen top (corner k 0.84 0.010) (corner (k + 1) 0.84 0.010) (tone x y 1.20) (shine k 0.95) (shine (k + 1) 0.95) out)
                     for k in 0 .. 5 do
                         let a, c = corner k 0.84 0.010, corner (k + 1) 0.84 0.010
                         let p, q = corner k 1.0 -0.008, corner (k + 1) 1.0 -0.008
-                        tri pen a c q (tone 0.40) (tone 0.40) dark out
-                        tri pen a q p (tone 0.40) dark dark out
+                        tri pen a c q (shine k 0.40) (shine (k + 1) 0.40) dark out
+                        tri pen a q p (shine k 0.40) dark dark out
 
     let private skull pen =
         limb pen 12 7 (spline [| v 0.0 0.02 -1.00; v 0.0 0.06 -1.28; v 0.0 0.04 -1.52; v 0.0 -0.06 -1.74; v 0.0 -0.17 -1.90 |]) Vec3.unitY
@@ -233,13 +241,19 @@ module ZhirMesh =
                     let c0, c1 = mix c0 c1 inset, mix c1 c0 inset
                     [| s0, c0; s1, c0; s1, c1; s0, c1 |]
                 let k = 0.55 + 0.80 * hash (float i) (float j) (w.Chord * 9.0)
-                let tint = Vec3.lerp (v 0.014 0.075 0.075) (v 0.070 0.400 0.330) (smooth 0.10 0.95 ((s0 + s1) * 0.5)) * k
-                let cell = MeshColor.glass tint.X tint.Y tint.Z 0.20
+                // Rauchglas, das an den Adern aufleuchtet und zur Spitze ins Violette spielt.
+                let cell (s, c) =
+                    let near = Math.Pow(1.0 - c, 1.6)
+                    let hue = Vec3.lerp (v 0.020 0.300 0.190) (v 0.150 0.120 0.420) (smooth 0.45 1.0 (s + 0.35 * c))
+                    let c = hue * (k * (0.22 + 0.95 * near))
+                    MeshColor.glass c.X c.Y c.Z (0.10 + 0.30 * near)
                 for face in sides do
                     let at lift (s, c) = let p, n = onVane w s c in p + n * (face * lift)
                     let out = snd (onVane w ((s0 + s1) * 0.5) 0.5) * face
                     let rim, pane = corners 0.0 |> Array.map (at 0.012), corners 0.085 |> Array.map (at 0.006)
-                    quad pen pane.[0] pane.[1] pane.[2] pane.[3] cell out
+                    let tones = corners 0.085 |> Array.map cell
+                    tri pen pane.[0] pane.[1] pane.[2] tones.[0] tones.[1] tones.[2] out
+                    tri pen pane.[0] pane.[2] pane.[3] tones.[0] tones.[2] tones.[3] out
                     for e in 0 .. 3 do
                         let f = (e + 1) % 4
                         quad pen rim.[e] rim.[f] pane.[f] pane.[e] iron out
@@ -327,9 +341,7 @@ module ZhirMesh =
             let out, side = v (cos a) (sin a) 0.0, v -(sin a) (cos a) 0.0
             block pen (at -0.10 + out * 0.212) (side * 0.052) (out * 0.012) (Vec3.unitZ * 0.095) (if i % 2 = 0 then gunmetal else burnished)
         turned pen 16 exit [| 0.0, r; 0.0, r * 0.91 |] (fun _ -> iron) false
-        turned pen 16 exit [| 0.0, r * 0.91; -0.07, r * 0.86; -0.16, r * 0.74; -0.24, r * 0.60 |]
-            (fun i -> if i = 0 then MeshColor.glow 0.05 0.22 0.16 0.35 elif i = 1 then MeshColor.glow 0.14 0.62 0.42 0.60 else MeshColor.glow 0.42 1.0 0.76 0.85) true
-        disc pen 16 (at -0.24) (r * 0.60) lamp Vec3.unitZ
+        bell pen 16 exit [| 0.0, r * 0.91; -0.07, r * 0.86; -0.16, r * 0.74; -0.24, r * 0.60 |] (v 0.05 0.75 0.40) (v 0.34 1.15 0.72)
         horn pen [| v 0.66 0.00 0.96; v 0.78 0.08 1.16; v 0.85 0.15 1.42; v 0.87 0.18 1.74 |] 0.066 0.55 Vec3.unitZ 1.0
 
     /// Halsschild der Mantis über der Brust: in der Mitte eben für den Drehkranz, an den
@@ -340,11 +352,14 @@ module ZhirMesh =
         let n, flat = 28, 0.532
         let angle k = tau * float (k % n) / float n
         let at r dy k = (let a = angle k in v (cos a * r) (y + dy) (mount.Z + sin a * r))
-        // Rand je Richtung: Halbmesser und Abfall. +Z ist hinten.
+        // Rand je Richtung: Halbmesser und Abfall. +Z ist hinten. Der Schild läuft wie bei
+        // einer Gottesanbeterin in zwei Schulterecken und einen langen Nackendorn aus.
         let edge k =
-            let s = sin (angle k)
+            let s, c = sin (angle k), abs (cos (angle k))
             let rear, front = max 0.0 s, max 0.0 -s
-            0.625 + 0.200 * Math.Pow(rear, 5.0) + 0.050 * front, 0.170 + 0.100 * Math.Pow(rear, 4.0) - 0.075 * front
+            let corner = bump 0.42 0.22 s * Math.Pow(c, 2.0)
+            0.580 + 0.240 * Math.Pow(rear, 7.0) + 0.215 * corner + 0.085 * Math.Pow(front, 3.0),
+            0.185 + 0.085 * Math.Pow(rear, 4.0) - 0.085 * front + 0.055 * corner
         for k in 0 .. n - 1 do
             let p, q = at 0.300 0.0 k, at 0.300 0.0 (k + 1)
             tri pen (v 0.0 y mount.Z) p q (shell 0.50 p) (shell 0.62 p) (shell 0.62 q) Vec3.unitY
@@ -361,7 +376,7 @@ module ZhirMesh =
             let tones =
                 grid |> Array.mapi (fun i ring ->
                     ring |> Array.mapi (fun k p ->
-                        let rib = if k % 4 = 0 then 1.12 else 0.94
+                        let rib = if k % 2 = 0 then 1.22 else 0.66
                         if i = 1 then hem 0.80 p elif i = 7 then dark
                         elif i = 6 then hem 1.10 p else shell ([| 0.62; 0.0; 0.70; 0.92; 0.98; 0.86 |].[i] * rib) p))
             sheet pen grid tones (fun i _ m -> (if i <= 2 then Vec3.zero else v m.X 0.0 (m.Z - mount.Z)) + Vec3.unitY * (if i = 6 then -0.5 else 0.7)))
@@ -416,7 +431,7 @@ module ZhirMesh =
     /// Rumpf und Vertexbereiche seiner Montageplatten.
     let mounted () : MeshData * LauncherPlates =
         let b, parts, plates = build ()
-        PlayerNormals.finish parts (b.Build()), plates
+        PlayerNormals.finish parts (b.Build()) |> XenoLight.bake, plates
 
     let model () : MeshData = fst (mounted ())
 

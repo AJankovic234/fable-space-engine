@@ -9,8 +9,8 @@ import { KestrelWake_create as create, KestrelWake_step as step, KestrelWake_adv
          KestrelWake_StampLine as stampLine, KestrelWake_EndAt as endAt, KestrelWake_Duration as duration,
          KestrelWake_lineLength as lineLength, KestrelWake_logEntries as logEntries,
          KestrelWake_validOrigin as validOrigin, KestrelWake_MaxTally as maxTally,
-         KestrelWake_activeVideo as activeVideo,
-         KestrelWake_videoClips as videoClips, KestrelWake_holdZoom as holdZoom,
+         KestrelWake_activeVideo as activeVideo, KestrelWake_captionAt as captionAt,
+         KestrelWake_videoClips as videoClips, KestrelWake_clipRate as clipRate,
          KestrelWake_PreloadLead as preloadLead, KestrelWake_ClearAt as clearAt } from '../../build/Story/KestrelWake.js';
 
 const run = (s, until, dt = 1 / 60) => {
@@ -38,7 +38,9 @@ test('the scene runs from the closed hatch through every sentence to black', () 
   assert.equal(light(voiceAt), 1);
   assert.equal(scanCount(voiceAt), 3);
   assert.deepEqual(cues.filter(c => c.startsWith('line:')), lines.map((_, i) => `line:${i}`));
-  assert.deepEqual(cues.filter(c => !c.startsWith('line:')), ['pulse', 'pulse', 'hatch', 'scan', 'scan', 'glitch', 'scan', 'stamp']);
+  assert.deepEqual(cues.filter(c => !c.startsWith('line:')), ['pulse', 'pulse', 'hatch', 'scan', 'scan', 'glitch', 'scan', 'locker', 'stamp', 'yard']);
+  assert.ok(cues.indexOf('locker') > cues.indexOf('line:2'));
+  assert.ok(cues.indexOf('yard') > cues.indexOf('line:4') && cues.indexOf('yard') < cues.indexOf('line:5'));
 });
 
 test('space jumps to the next stop and keeps the cue it lands on', () => {
@@ -113,6 +115,17 @@ test('every recorded sentence fits its recording', () => {
   }
 });
 
+test('Voss waits for an answer and the subtitles follow his pauses', () => {
+  assert.ok(starts[1] - starts[0] - lines[0].Voice >= 1.4);
+  lines.forEach((line, i) => {
+    const first = captionAt(i, starts[i]);
+    const last = captionAt(i, starts[i] + line.Voice);
+    assert.equal(first === last ? first : first + ' ' + last, line.Text);
+  });
+  assert.equal(captionAt(3, starts[3] + 3), 'Kestrel vier. Die hat ’nem Kurier gehört.');
+  assert.equal(captionAt(3, starts[3] + 4), 'Bei dem war ich zu spät.');
+});
+
 test('transition video timeline switches across films A, C, and D', () => {
   assert.equal(activeVideo(0), undefined);
   assert.equal(activeVideo(hatchAt - 0.1), undefined);
@@ -136,26 +149,20 @@ const mp4Seconds = (path) => {
   return dur / scale;
 };
 
-test('every wake film exists, ends before the next one starts, and preloads in time', () => {
+test('wake clips play continuously to the next line or fade without frozen frames', () => {
   for (let i = 0; i < videoClips.length; i++) {
     const [startAt, file] = videoClips[i];
     const seconds = mp4Seconds('public' + file);
-    assert.ok(seconds >= 6, file + ' is too short: ' + seconds);
-    if (i + 1 < videoClips.length) {
-      const nextAt = videoClips[i + 1][0];
-      // Der alte Film steht beim Überblenden schon auf seinem Schlussbild.
-      assert.ok(startAt + seconds <= nextAt, file + ' still runs when the next film starts');
-      // Der nächste Film lädt noch während der alte läuft oder steht.
-      assert.ok(nextAt - preloadLead > startAt, file + ' leaves no time to preload the next film');
-    }
+    const stop = videoClips[i + 1]?.[0] ?? duration;
+    assert.ok(seconds >= 15.5 && stop - preloadLead > startAt);
+    const rate = clipRate(i, seconds);
+    assert.ok(rate > 0.85 && rate < 1.1);
+    assert.ok(Math.abs(startAt + seconds / rate - stop) < 0.01);
+    // The flashlight close-up and reader lamp have fixed positions in the edits.
+    if (i === 0) assert.ok(Math.abs(startAt + 7 / rate - voiceAt) < 0.08);
+    if (i === 1) assert.ok(Math.abs(startAt + 13.70 / rate - stampAt) < 0.08);
   }
-});
-
-test('a held last frame zooms in slowly and stops at five percent', () => {
-  assert.equal(holdZoom(0), 1);
-  assert.equal(holdZoom(-3), 1);
-  assert.ok(holdZoom(5) > 1 && holdZoom(5) < 1.02);
-  assert.equal(holdZoom(60), 1.05);
+  assert.ok(duration < 54);
 });
 
 test('the overlays clear once the wreck yard starts, after the stamp has been read', () => {

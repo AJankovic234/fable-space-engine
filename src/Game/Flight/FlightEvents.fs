@@ -197,6 +197,25 @@ let internal processEvents (scene: Scene) =
             if playing && team = Team.Player then
                 Sound.snap scene.Sound
                 scene.Shake <- max scene.Shake 0.25
+        | NetThrown(_, position, trap) ->
+            if playing then Sound.netThrown scene.Sound position trap
+        | Netted(team, position, count) ->
+            if playing then
+                Sound.netted scene.Sound position
+                if team = Team.Player then
+                    if count > 1 then
+                        scene.Hud.RewardText <- sprintf "%d SCHIFFE VERNÄHT" count
+                        scene.Hud.RewardTime <- 1.6
+                elif team = Team.Enemy && NeshSystems.held player.Web then
+                    scene.Hud.RewardText <- "IM NETZ · ROLLEN MIT Q / E"
+                    scene.Hud.RewardTime <- 2.0
+                    scene.Shake <- max scene.Shake 0.3
+        | Unwebbed(victim, _, torn) ->
+            if playing && victim = Team.Player && torn then Sound.webTorn scene.Sound
+        | VenomBurst(team, position) ->
+            if playing then
+                Sound.venomBurst scene.Sound position
+                if team = Team.Player then scene.Shake <- max scene.Shake 0.16
         | Sheathed team ->
             if playing && team = Team.Player then Sound.sheath scene.Sound
         | TurretFired position ->

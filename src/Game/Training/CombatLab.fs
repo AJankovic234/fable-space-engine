@@ -266,6 +266,35 @@ module CombatLab =
             | _ -> ()
         | _ -> ()
 
+    /// Die Nesh-Arakath wirft, sobald der Gegner in guter Weite vor ihr liegt, und legt einem
+    /// Verfolger das Netz in den Weg. Ein Netz behält sie dabei für den Angriff.
+    let private weave (pilot: Pilot) (target: Ship) now =
+        let ship = pilot.Ship
+        // Hängt die Beute im Netz, bleibt der Pilot dran, statt weit vorbeizuziehen.
+        if ship.Nesh.IsSome && NeshSystems.held target.Web then
+            pilot.BreakUntil <- min pilot.BreakUntil now
+            pilot.ExtendUntil <- min pilot.ExtendUntil now
+        match ship.Nesh with
+        | Some state when state.Stock > 0 && state.Pause <= 0.0 && NeshSystems.catchable target.Web &&
+                          not (state.Nets |> Array.exists (fun net -> net.Stage = NeshSystems.Flying)) ->
+            let delta = target.Position - ship.Position
+            let distance = max 1.0 (Vec3.length delta)
+            let forward = Quat.forward ship.Rotation
+            let lead = Vec3.normalize (delta + (target.Velocity - ship.Velocity) * (distance / NeshSystems.netSpeed))
+            let reach = NeshSystems.netRange * (0.55 + 0.10 * float pilot.Skill)
+            if distance > 35.0 && distance < reach && Vec3.dot forward lead > cos (0.24 - 0.04 * float pilot.Skill) then
+                state.Throw <- true
+            elif pilot.Skill > 0 && state.Stock > 1 && distance < 240.0 && Vec3.dot forward delta < -0.7 * distance &&
+                 Vec3.dot (Quat.forward target.Rotation) delta < -0.94 * distance then
+                state.Throw <- true
+                state.Lay <- true
+        | _ -> ()
+
+    /// Im Netz reißt sich ein geübter Pilot mit einer Rolle los.
+    let private struggle (pilot: Pilot) =
+        if pilot.Skill > 0 && NeshSystems.held pilot.Ship.Web then
+            pilot.Ship.Controls.Roll <- if pilot.Phase < System.Math.PI then 1.0 else -1.0
+
     let private engage (world: World) (pilot: Pilot) (target: Ship) (incoming: MissileRack) interval together duel =
         let now = world.Time
         let ship = pilot.Ship
@@ -437,6 +466,8 @@ module CombatLab =
             avoidRocks world ship
         AI.avoidShips world ship
         cling world pilot now
+        weave pilot target now
+        struggle pilot
         CombatThreat.distributePower ship (now < pilot.AvoidUntil || now < pilot.BreakUntil)
         // Die Feuerfreigabe löst den Strahl aus, wenn das Ziel in Kegel und Reichweite liegt.
         match pilot.Beam with
@@ -467,9 +498,10 @@ module CombatLab =
                     best <- cost
         index
 
-    /// Die Brut der Mhor-Ghalath geht zuerst auf das Ziel ihres Piloten.
+    /// Die Brut der Mhor-Ghalath und die Netze der Nesh-Arakath gehen zuerst auf das Ziel ihres Piloten.
     let private favour (pilot: Pilot) index =
         pilot.Ship.Mhor |> Option.iter (fun mother -> mother.Favored <- index)
+        pilot.Ship.Nesh |> Option.iter (fun state -> state.Favored <- index)
 
     let private fly (world: World) (side: Pilot[]) (opponents: Pilot[]) (incoming: MissileRack) tick =
         // Alle Piloten einer Seite haben dasselbe Flugkönnen und denselben Takt.
@@ -571,7 +603,8 @@ module CombatLab =
             for p in pilots do
                 let l, ship = p.Launcher, p.Ship
                 let body = rack.Missiles.[p.Slot]
-                let index = if ship.Alive then seek world ship profile targets else -1
+                // Die Nesh-Arakath hat statt der Raketen ihre Netze.
+                let index = if ship.Alive && ship.Nesh.IsNone then seek world ship profile targets else -1
                 if index <> l.Target then
                     l.Target <- index
                     l.Lock <- 0.0

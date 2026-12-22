@@ -28,6 +28,7 @@ let internal playerShieldScale (scene: Scene) wraith =
     | ShipCatalog.Zhir when player.IsZhir -> Vec3(3.10, 1.25, 4.10)
     | ShipCatalog.Mhor when player.Mhor.IsSome -> Vec3(9.8, 4.0, 15.8)
     | ShipCatalog.Skir when player.Skir.IsSome -> Vec3(3.00, 1.85, 4.10)
+    | ShipCatalog.Nesh when player.Nesh.IsSome -> Vec3(4.35, 1.75, 5.05)
     | _ -> Vec3(2.85, 1.05, 2.95)
 
 let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Quat) (alpha: float) =
@@ -92,6 +93,7 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
                         | ShipCatalog.Zhir -> DeckCargo.zhirMounts
                         | ShipCatalog.Mhor -> DeckCargo.mhorMounts
                         | ShipCatalog.Skir -> DeckCargo.skirMounts
+                        | ShipCatalog.Nesh -> DeckCargo.neshMounts
                         | _ -> DeckCargo.escortMounts
                     let count = min mounts.Length (job.Tonnes / 4)
                     for i in 0 .. count - 1 do
@@ -118,17 +120,20 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
         let length = (0.35 + (if courier then 2.15 else 1.5) * thrust + 3.4 * player.Boost) * flicker
         let glow = 0.35 + 0.65 * thrust + 0.9 * player.Boost
         let haloSize = 0.72 + player.Boost * 0.38
-        // Die Bio-Antriebe brennen mit jedem Kit in ihrer Farbe: violett, jadegrün, bernsteinfarben oder korallenrot.
+        // Die Bio-Antriebe brennen mit jedem Kit in ihrer Farbe: violett, jadegrün, bernsteinfarben, korallenrot oder kaltweiß.
         let bio, sprite, amber, coral = player.IsKhar, player.IsZhir, player.Mhor.IsSome, player.Skir.IsSome
+        let pale = player.Nesh.IsSome
         let haloR, haloG, haloB =
-            if amber then 0.66 * glow, 0.28 * glow, 0.05 * glow
+            if pale then 0.38 * glow, 0.48 * glow, 0.64 * glow
+            elif amber then 0.66 * glow, 0.28 * glow, 0.05 * glow
             elif coral then 0.68 * glow, 0.13 * glow, 0.08 * glow
             elif bio then 0.44 * glow, 0.09 * glow, 0.62 * glow
             elif sprite then 0.08 * glow, 0.58 * glow, 0.36 * glow
             elif courier then 0.68 * glow, 0.32 * glow, 0.08 * glow else 0.06 * glow, 0.26 * glow, 0.6 * glow
         // Pro Triebwerk ein breiter Mantel und ein schmaler heisser Kern
         let outerR, outerG, outerB =
-            if amber then 1.05 * glow, 0.44 * glow, 0.07 * glow
+            if pale then 0.60 * glow, 0.78 * glow, 1.02 * glow
+            elif amber then 1.05 * glow, 0.44 * glow, 0.07 * glow
             elif coral then 1.08 * glow, 0.20 * glow, 0.11 * glow
             elif bio then 0.70 * glow, 0.14 * glow, 0.98 * glow
             elif sprite then 0.12 * glow, 0.94 * glow, 0.56 * glow
@@ -357,6 +362,8 @@ let internal pushFlashLights (scene: Scene) =
     if scene.Trading && scene.Sector = MuensterwallLayout.sector then
         let t = scene.World.Time
         let pt (p: Vec3) rad r g b inten = Lights.addPoint lights p.X p.Y p.Z rad r g b inten
+        pt (MuensterwallLayout.port + Vec3(-94., 52., -36.)) 158. 1.0 0.73 0.39 1.7
+        pt (MuensterwallLayout.port + Vec3(100., 85., -68.)) 120. 0.45 0.91 0.77 1.5
         pt (MuensterwallLayout.prinzipal + Vec3(0., 24., 0.)) 440. 1.0 0.80 0.44 2.1
         pt (MuensterwallLayout.uhrwerk + Vec3(0., 120., 0.)) 380. 1.0 0.84 0.46 2.0
         pt (MuensterwallLayout.friedenshalle + Vec3(0., 40., 40.)) 280. 1.0 0.88 0.56 1.8

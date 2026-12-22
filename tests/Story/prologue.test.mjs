@@ -353,7 +353,7 @@ test('every radio call has its moment on the battlefield, in script order', () =
   assert.ok(beats[beatTankHit] >= events.wave2 + 7 && beats[beatTankHit] <= events.wave2 + 14.1);
   near(starts('prolog_09'), beats[beatTankHit]);
   near(beats[beatTurnAway], starts('prolog_10'));
-  // TARIFF-04 reports the tug disabled while it happens.
+  // The disabled tug draws TARIFF-04’s attention to the unmarked fighter.
   assert.ok(beats[beatTugDown] >= ends('prolog_10') - 0.11 && beats[beatTugDown] < ends('prolog_10') + 2.6);
   assert.ok(beats[beatTugDown] < ends('prolog_11'));
   near(events.marked, ends('prolog_12'));
@@ -938,13 +938,14 @@ test('EmergencyJump -> GuetselEject -> SalvagePickup -> Done plays full cues and
   assert.ok(s.JumpChargeEmitted);
   assert.ok(s.JumpSnapEmitted);
   assert.ok(s.StackGlitchEmitted);
-  assert.ok(s.TriggeredRadio.has('prolog_22_wraith_seal'));
+  assert.ok(!s.TriggeredRadio.has('prolog_22_wraith_seal'), 'leave the rift exit clear of dialogue');
 
   advance(s, guetselEjectDuration + 0.2);
   assert.equal(phaseTag(s.Phase), 4); // SalvagePickup
   assert.ok(s.EjectEmitted);
   assert.ok(s.ImplodeEmitted);
   assert.ok(s.WraithImploded);
+  assert.ok(s.TriggeredRadio.has('prolog_22_wraith_seal'));
   assert.ok(s.TriggeredRadio.has('prolog_23_wraith_destruct'));
 
   advance(s, salvagePickupDuration + 1.0);
@@ -1164,6 +1165,7 @@ test('the wing rescue follows the introduction even with rapid kills, then Clair
   assert.deepEqual(heard, scriptLines.filter(l => l.Id.includes('beryllium')).map(l => l.Id));
   assert.ok(sawTarget && s.ClaireCovered && sawDrift);
   assert.ok(warning >= 5.8 && !claire.Alive);
+  assert.ok(Math.abs(s.EscalationAt - (s.WaveAt + 80 + s.Relief)) < tick);
   assert.ok(!s.EarlyDeath && s.FinalHitApplied);
 });
 
@@ -1500,60 +1502,82 @@ test('the Wraith waits behind the formation with Claire and arrives at battle sp
   assert.ok(Math.abs(claire.Position.X - s.Wraith.Position.X + 108) < 1e-9);
 });
 
-test('jump film and engine agree on snap, ejection and implosion', () => {
+test('one continuous silent jump reel matches the cues frame by frame', () => {
   const s = battle();
   triggerEmergencyTest(s);
-  const snapAt = emergencyJumpDuration - 0.6;
-  // The film's rift snaps at 7.4 s; it is preloaded and starts so that both snaps coincide.
-  advance(s, snapAt - 7.4 - 2);
-  assert.deepEqual(reel(s), { file: '02b-spurenvernichtung', time: 0, show: 0 });
-  advance(s, 2 + 3);
-  let cue = reel(s);
-  assert.equal(cue.show, 1);
-  assert.ok(Math.abs(cue.time - 3) < 0.06);
-  while (phaseTag(s.Phase) === 2 && !s.JumpSnapEmitted) step(s, emptyInput, 0.05);
-  assert.ok(Math.abs(reel(s).time - 7.4) < 0.06);
-  while (phaseTag(s.Phase) === 2) step(s, emptyInput, 0.05);
-  // Gütsel: the same film continues with the rift exit, then the engine holds the drift.
-  assert.equal(phaseTag(s.Phase), 3);
-  cue = reel(s);
-  assert.ok(cue.show === 1 && Math.abs(cue.time - 8) < 0.11);
-  advance(s, 4);
-  assert.equal(reel(s).show, 0);
-  // Film B (Stack-Versiegelung von innen) + Ton T5 laufen zwischen 5,0 und 10,2 s.
-  advance(s, 1.5);
-  assert.equal(s.StackMemoryEmitted, true);
-  cue = reel(s);
-  assert.equal(cue.file, '02c-stack-innen');
-  assert.equal(cue.show, 1);
-  assert.ok(Math.abs(cue.time - 0.5) < 0.11, `stack memory film time ${cue.time}`);
-  const ejectAt = lineDuration('prolog_22');
-  while (!s.EjectEmitted) step(s, emptyInput, 0.05);
-  assert.ok(Math.abs(s.PhaseTime - ejectAt) < 0.06);
-  cue = reel(s);
-  assert.ok(cue.show === 1 && Math.abs(cue.time - 11.25) < 0.06, 'ejection flash');
-  while (!s.ImplodeEmitted) step(s, emptyInput, 0.05);
-  assert.ok(Math.abs(reel(s).time - 14.6) < 0.06, 'implosion');
+  const bytes = readFileSync(new URL('../../public/assets/intro/prolog-schleier.mp4', import.meta.url));
+  const mvhd = bytes.indexOf('mvhd');
+  assert.ok(mvhd > 0 && !bytes.includes('soun'));
+  const offset = mvhd + (bytes[mvhd + 4] === 1 ? 24 : 16);
+  const seconds = Number(offset === mvhd + 24 ? bytes.readBigUInt64BE(offset + 4) : bytes.readUInt32BE(offset + 4)) / bytes.readUInt32BE(offset);
+  assert.equal(seconds * 24, 384);
+  assert.deepEqual(reel(s), { file: 'schleier', time: 0, show: 0 });
+  const marks = new Map([[24, 0], [10, 108], [11, 122], [22, 167], [12, 269], [13, 334]]);
+  let prev = -1;
+  for (let i = 0; i < 120 * 22 && phaseTag(s.Phase) !== 4; i++) {
+    s.AudioCues.length = 0;
+    step(s, emptyInput, tick);
+    if (phaseTag(s.Phase) === 4) break;
+    const { file, time, show } = reel(s);
+    assert.equal(file, 'schleier');
+    if (!show) { assert.equal(prev, -1); continue; }
+    if (prev >= 0) assert.ok(time >= prev && time - prev < 2 * tick);
+    prev = time;
+    for (const c of s.AudioCues) {
+      const tag = cueTag(c);
+      if (marks.has(tag)) {
+        assert.ok(Math.abs(time * 24 - marks.get(tag)) < 1, 'cue ' + tag + ' frame ' + time * 24);
+        marks.delete(tag);
+      }
+    }
+  }
+  assert.equal(marks.size, 0);
+  assert.ok(Math.abs(prev - seconds) < 0.02);
   assert.equal(s.WraithImploded, true);
 });
 
-test('the salvage film starts so that its clamp closes with the tug', () => {
+test('the 3D rescue lets the beacon answer before the winch, grip and confirmation', () => {
   const s = battle();
   triggerEmergencyTest(s);
-  while (phaseTag(s.Phase) !== 4) step(s, emptyInput, 0.05);
-  // The tug comes in from far away; the capsule drifts alone, as the film shows it.
-  assert.ok(dist(s.TugPos, s.CapsulePos) > 400);
-  assert.equal(reel(s).file, '');
-  let started = -1;
-  while (!s.TugClampEmitted) {
-    step(s, emptyInput, 0.05);
-    if (started < 0 && reel(s).show > 0) started = s.PhaseTime;
+  advance(s, emergencyJumpDuration + guetselEjectDuration + 0.05);
+  const endOfQuestion = 1.5 + lineDuration('prolog_24') + lineDuration('prolog_25') + lineDuration('prolog_26') - 0.4;
+  const pulses = [], winch = [], grip = [];
+  let voiceAt = 0;
+  for (let i = 0; i < 120 * 25 && !voiceAt; i++) {
+    s.AudioCues.length = 0;
+    step(s, emptyInput, tick);
+    assert.equal(reel(s).file, '', 'the beacon stays attached to the same capsule');
+    for (const c of s.AudioCues) {
+      const events = { 14: pulses, 15: grip, 25: winch }[cueTag(c)];
+      if (events) events.push(s.PhaseTime);
+    }
+    if (s.ActiveRadio?.Cue.Id === 'prolog_27_ader_clamp') voiceAt = s.PhaseTime;
   }
-  const clampAt = 1.5 + lineDuration('prolog_24') + lineDuration('prolog_25') + lineDuration('prolog_26');
-  assert.ok(Math.abs(s.PhaseTime - clampAt) < 0.06);
-  assert.ok(Math.abs(started - (clampAt - 12.5)) < 0.06);
-  assert.ok(Math.abs(reel(s).time - 12.5) < 0.06);
-  assert.ok(Math.abs(s.CapsulePos.Z - s.TugPos.Z - 14.6) < 0.5);
-  advance(s, 4.5);
-  assert.equal(reel(s).show, 0);
+  assert.equal(grip.length, 1);
+  assert.equal(winch.length, 1);
+  assert.ok(pulses.at(-1) > endOfQuestion && pulses.at(-1) < winch[0]);
+  assert.ok(Math.abs(grip[0] - winch[0] - 1.30) < 0.02);
+  assert.ok(voiceAt - grip[0] > 0.38);
+  assert.ok(Math.abs(s.CapsulePos.Z - s.TugPos.Z - 14.6) < 0.001);
+  assert.ok(salvagePickupDuration < 32);
+});
+
+test('the clamp replaces one pulse, then the beacon goes silent on Voss’s order', () => {
+  const s = battle();
+  triggerEmergencyTest(s);
+  advance(s, emergencyJumpDuration + guetselEjectDuration + 0.1);
+  let command, grip;
+  const pulses = [];
+  for (let i = 0; i < 120 * 32 && !isDone(s); i++) {
+    s.AudioCues.length = 0;
+    step(s, emptyInput, tick);
+    if (s.ActiveRadio?.Cue.Id === 'prolog_28_voss_dock') command ??= s.PhaseTime;
+    for (const cue of s.AudioCues) {
+      if (cueTag(cue) === 15) grip = s.PhaseTime;
+      if (cueTag(cue) === 14) pulses.push(s.PhaseTime);
+    }
+  }
+  assert.ok(pulses.every(p => Math.abs(p - grip) >= 1.8 - 2 * tick));
+  assert.ok(pulses.at(-1) > command && pulses.at(-1) < command + 0.4);
+  assert.ok(isDone(s));
 });

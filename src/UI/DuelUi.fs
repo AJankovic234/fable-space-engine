@@ -60,7 +60,7 @@ module DuelUi =
                 option.textContent <- short (name value)
                 select.appendChild option |> ignore
         // Die Wraith steht vorn, sie ist die Vorgabe des Simulators.
-        entries "duel-hull" [| -1; 0; 1; 2; 3; 4; 5; ShipCatalog.Khar; ShipCatalog.Zhir; ShipCatalog.Skir; ShipCatalog.Mhor |] Duel.shipName
+        entries "duel-hull" [| -1; 0; 1; 2; 3; 4; 5; ShipCatalog.Khar; ShipCatalog.Zhir; ShipCatalog.Skir; ShipCatalog.Nesh; ShipCatalog.Mhor |] Duel.shipName
         entries "duel-kit" Duel.kits Duel.kitName
         entries "duel-missile" [| 0; 1; 2 |] Duel.missileName
         options "duel-style" 6 DuelTactics.name
@@ -122,8 +122,9 @@ module DuelUi =
         let hit = if r.SystemsHit = 0 then "keine Treffer" else sprintf "%d getroffen (%s)" r.SystemsHit (parts r.HitParts)
         let lost = if r.SystemsLost = 0 then "" else sprintf "\nEigene Ausfälle  %d (%s)" r.SystemsLost (parts r.LostParts)
         let intercepted = if w.Intercepts > 0 then sprintf "  ·  %d abgeschossen" w.Intercepts else ""
-        sprintf "Raketen  %d von %d getroffen%s\nAbwehr  %d abgelenkt%s  ·  im Visier %s s%s\nSysteme  %s%s"
-            w.Hits w.Fired decoyed w.Deflected intercepted (decimal r.Exposed) share hit lost
+        let rack, struck = if s.World.Player.Nesh.IsSome then "Netze", "gefangen" else "Raketen", "getroffen"
+        sprintf "%s  %d von %d %s%s\nAbwehr  %d abgelenkt%s  ·  im Visier %s s%s\nSysteme  %s%s"
+            rack w.Hits w.Fired struck decoyed w.Deflected intercepted (decimal r.Exposed) share hit lost
 
     let show (s: Duel.State) =
         let p = s.World.Player
@@ -173,23 +174,31 @@ module DuelUi =
                     | _ -> " " + PilotPersonality.description personality
                 text "duel-tactics" (DuelTactics.description style + partner + tip)
                 let frigate = s.World.Player.Mhor.IsSome
+                let weaver = s.World.Player.Nesh.IsSome
                 text "duel-intro"
                     (if frigate then
                         "Vier Späher auf 1,5 km gegen eine Fregatte. Feuer halten lädt den Schlund, Augen und Brut jagen von selbst." +
                         (if s.Wing.IsSome then " Falke 2 fliegt mit. Nach 3 Minuten zählt, wer noch lebt." else "")
+                     elif weaver then
+                        "Zwei Späher auf 1,5 km. Ein Netz näht beide zusammen, wenn sie nah beieinander fliegen." +
+                        (if s.Wing.IsSome then " Falke 2 fliegt mit. Nach 3 Minuten zählt, wer noch lebt." else "")
                      elif s.Wing.IsSome then "Zwei Späher auf 1,5 km. Teile die Ziele mit Falke 2 auf. Nach 3 Minuten zählen überlebende Jäger, dann die Resthülle."
                      else "Ein Späher auf 1,5 km. Nutze den Anflug, um seitlich an sein Heck zu kommen.")
-                text "duel-start-label" (if s.Wing.IsSome then "Als Team starten" elif frigate then "Gefecht starten" else "Duell starten")
+                text "duel-start-label" (if s.Wing.IsSome then "Als Team starten" elif frigate || weaver then "Gefecht starten" else "Duell starten")
                 text "duel-tip"
                     ((if s.Arena.Belt then "Felsen stoppen Laser und Raketen. Verdeckte Ziele verschwinden vom Radar und verlieren die Aufschaltung."
                       elif s.Wing.IsSome then "T wechselt das Ziel. B erfasst deinen Angreifer. F1 bis F4 steuern Falke 2."
-                      else flightKeys s.Experimental) + " J startet die Rakete, 1 wirft Täuschkörper aus.")
+                      else flightKeys s.Experimental) + (if weaver then " J wirft das Netz, 1 Täuschkörper." else " J startet die Rakete, 1 wirft Täuschkörper aus."))
             text "duel-name" (Duel.shipName s.Hull)
             text "duel-cruise" (sprintf "%.0f m/s" p.CruiseSpeed)
             text "duel-boost" (sprintf "%.0f m/s" (p.CruiseSpeed + p.BoostSpeed))
             text "duel-burn" ((sprintf "%.1f s" (DuelFlight.burnSeconds s.Hull)).Replace(".",","))
             let rack = s.Weapons.Rack
-            text "duel-rack" (sprintf "%d × %.0f" rack.Capacity rack.Damage)
+            (get "duel-rack").previousElementSibling.textContent <- if p.Nesh.IsSome then "Netze" else "Raketen"
+            text "duel-rack"
+                (match p.Nesh with
+                 | Some weaver -> sprintf "%d, je %.0f s" weaver.Capacity weaver.SpinTime
+                 | None -> sprintf "%d × %.0f" rack.Capacity rack.Damage)
         elif paused || result then
             let title =
                 if paused then "Trainingspause"
@@ -239,7 +248,8 @@ module DuelUi =
             if paused then
                 let task = s.Exercise |> Option.map (fun ex -> fst (DuelExercises.instruction ex) + "\n") |> Option.defaultValue ""
                 let bKey = if s.Exercise.IsNone || s.World.Counterattack.IsSome then " · B Angreifer" else ""
-                let missiles = if Duel.missilesEnabled s then "J Rakete nach Zielton · 1 Täuschkörper bei JETZT\n" else ""
+                let missiles = if s.World.Player.Nesh.IsSome then "J Wurfnetz, mit Bremse als Falle · 1 Täuschkörper bei JETZT\n"
+                               elif Duel.missilesEnabled s then "J Rakete nach Zielton · 1 Täuschkörper bei JETZT\n" else ""
                 text "duel-help" (task +
                     missiles + (if s.Exercise.IsNone then "Z / Y Zielsystem wechseln · Raute zeigt Vorhalt\n" else "") +
                     (if s.Wing.IsSome then orders + "\nT Ziel wechseln · N Nächstes Ziel" + bKey + "\n" else "") + flightKeys s.Experimental +
@@ -442,10 +452,17 @@ module DuelUi =
                     fill color
                     let part = if i < have then 1.0 elif i = have then refill else 0.0
                     ctx.fillRect (x+float i*dx,147.0,(dx-3.0)*part,3.0)
-            stock 27.0 cyan ("[J] " + w.Rack.Profile.Name.ToUpperInvariant()) w.Rack.Ammo w.Rack.Capacity (w.Rack.ReloadTimer/w.Rack.ReloadInterval)
+            match p.Nesh with
+            | Some weaver ->
+                stock 27.0 cyan "[J] WURFNETZ" weaver.Stock weaver.Capacity (weaver.Spin / weaver.SpinTime)
+            | None -> stock 27.0 cyan ("[J] " + w.Rack.Profile.Name.ToUpperInvariant()) w.Rack.Ammo w.Rack.Capacity (w.Rack.ReloadTimer/w.Rack.ReloadInterval)
             stock (27.0+half) amber "[1] TÄUSCHKÖRPER" w.Flares DuelWeapons.FlareCapacity (w.Refill/DuelWeapons.FlareReload)
             let color, status =
                 if w.NoticeUntil > s.World.Time then amber, w.Notice
+                elif p.Nesh.IsSome then
+                    if p.Nesh.Value.Stock = 0 then amber, "NETZE WACHSEN NACH"
+                    elif p.Controls.Brake then green, "[J] FALLE LEGEN"
+                    else "#9ab2c5", "[J] WERFEN  ·  BREMSE + [J] FALLE"
                 elif s.Target >= 0 && s.Arena.Hidden.[s.Target] then amber, "ZIEL IN DECKUNG"
                 elif not s.World.DamageEnabled && w.Hits > 0 then cyan, "ABWEHRÜBUNG"
                 elif w.Rack.Ammo = 0 then amber, "MAGAZIN LÄDT NACH"

@@ -24,7 +24,7 @@ import { Vec3 } from "../../build/Engine/Math/Math3D.js";
 
 const PAINT = 0, METAL = 1, GLASS = 2, RUBBER = 3, CHITIN = 4, PLASMA = 5;
 /** Indices of the grown alien hulls in the fleet. */
-const grown = [6, 7, 8, 9];
+const grown = [6, 7, 8, 9, 10];
 
 /** Candidate buffers as LightSelection reads them: [x, y, z, range] and [r, g, b, -]. */
 const buffers = (lights) => {

@@ -216,6 +216,9 @@ module EngineTrails =
     /// Korallenrote Flamme des Skir-Uzath.
     let skirFlame = Vec3(1.22, 0.24, 0.14)
 
+    /// Kaltweiße Flamme der Nesh-Arakath.
+    let neshFlame = Vec3(0.70, 0.90, 1.16)
+
     /// Spieler: zwei feine Spuren, Bremsduesen beim Bremsen oder Schub zurueck,
     /// Steuerduesen in harten Kurven. Nur in der Verfolgerkamera (sonst unsichtbar).
     let player (t: Emitters) (system: GpuParticleSystem) (ship: Ship) (hull: PlayerHull) (position: Vec3) (rotation: Quat) (courier: bool) =
@@ -234,6 +237,7 @@ module EngineTrails =
             if ship.IsKhar then kharFlame elif ship.IsZhir then zhirFlame
             elif ship.Mhor.IsSome then mhorFlame
             elif ship.Skir.IsSome then skirFlame
+            elif ship.Nesh.IsSome then neshFlame
             elif courier then Vec3(1.0, 0.48, 0.14) else Vec3(0.30, 0.62, 1.0)
         let r, g, b = flame.X * bright, flame.Y * bright, flame.Z * bright
         let left, radius = hull.Engines.[0]

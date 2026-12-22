@@ -65,7 +65,7 @@
   </head>
   <body>
     <div id="stage">
-      <canvas id="gl-canvas" aria-label="Fable Space. Enter öffnet die Schiffswahl für einen neuen Handelsflug oder setzt den Spielstand fort. F2 öffnet die Schiffswahl für die Kampfmission. W/S steuern die Nase, A/D drehen links/rechts, Q/E rollen, Pfeiltasten regeln Schub, Leertaste feuert, Shift boostet, X stoppt und setzt Schub zurück, T wechselt Ziel, C Kamera, M Ton, P Pause. Mit B an nahen Stationen andocken. G peilt das Außenband und untersucht Fundorte. Archivsender antworten aus 350 Metern, mit RT-9 bis 700 Meter. Ein gelernter Störimpuls wird mit V aktiviert. Im Bereich Routen eine Nachbarstation wählen und mit Geleitschutz oder auf eigene Gefahr fliegen. Jeder Abschuss bringt 100 Credits. Asteroiden verraten ihren Inhalt erst beim Treffer."></canvas>
+      <canvas id="gl-canvas" aria-label="Fable Space. Enter setzt den letzten Flug fort oder startet ohne Spielstand den Prolog. F2 öffnet die Schiffswahl für die Kampfmission. W/S steuern die Nase, A/D drehen links/rechts, Q/E rollen, Pfeiltasten regeln Schub, Leertaste feuert, Shift boostet, X stoppt und setzt Schub zurück, T wechselt Ziel, C Kamera, M Ton, P Pause. Mit B an nahen Stationen andocken. G peilt das Außenband und untersucht Fundorte. Archivsender antworten aus 350 Metern, mit RT-9 bis 700 Meter. Ein gelernter Störimpuls wird mit V aktiviert. Im Bereich Routen eine Nachbarstation wählen und mit Geleitschutz oder auf eigene Gefahr fliegen. Jeder Abschuss bringt 100 Credits. Asteroiden verraten ihren Inhalt erst beim Treffer."></canvas>
       <canvas id="hud-canvas" aria-hidden="true"></canvas>
       <section id="flight-school" hidden aria-labelledby="school-title">
         <header><span>KESTREL · FLUGSCHULE <b id="school-progress"></b></span>
@@ -83,7 +83,6 @@
         <div id="prologue-veil" aria-hidden="true"></div>
         <div id="prologue-title" hidden><span>SPACE</span> <strong>2601</strong> <span>AE</span></div>
         <div id="prologue-tally" hidden></div>
-        <span id="prologue-beacon-dot" hidden aria-hidden="true"></span>
         <header class="prologue-bar">
           <div class="prologue-bar-left">
             <span id="prologue-status">SEKTOR: [KEIN REGISTER]</span>
@@ -121,7 +120,10 @@
           </div>
         </div>
         <div id="prologue-protocol" hidden>
-          <div id="prologue-protocol-lines"></div>
+          <div id="prologue-protocol-lines">
+            <p>HÜLLE 5 % · STEUERUNG GESPERRT</p>
+            <p class="accent">SCHLEIER-0 · NOTSPRUNG</p>
+          </div>
         </div>
         <footer id="prologue-radio" hidden aria-live="polite" aria-atomic="true">
           <div class="prologue-radio-head">
@@ -144,7 +146,7 @@
           <span id="wake-stamp-detail"></span>
         </div>
         <footer id="wake-caption" hidden aria-live="polite" aria-atomic="true">
-          <div class="wake-caption-head"><strong id="wake-speaker"></strong><span id="wake-channel"></span></div>
+          <strong id="wake-speaker"></strong>
           <p id="wake-text"></p>
         </footer>
         <div class="wake-actions">
@@ -359,15 +361,14 @@
         </details>
         <div class="menu-flights">
           <button id="menu-launch" class="menu-launch" type="button" hidden><span id="menu-launch-label">Flug fortsetzen</span><kbd>Enter ↵</kbd></button>
-          <button id="menu-new-game" class="menu-launch" type="button">Neues Spiel<kbd id="menu-new-key">Enter ↵</kbd></button>
+          <button id="menu-new-game" class="menu-launch" type="button">Neues Spiel – Prolog<kbd id="menu-new-key">Enter ↵</kbd></button>
         </div>
         <div class="menu-actions">
           <button id="menu-duel" type="button">Jägertraining</button>
           <button id="menu-lab" type="button">Gefechtslabor <kbd>KI</kbd></button>
-          <button id="menu-prologue" type="button">Prolog spielen</button>
-          <button id="menu-intro" type="button">Intro-Film ▸</button>
           <button id="menu-combat" type="button">Kampfmission <kbd>F2</kbd></button>
           <button id="menu-saves" type="button">Spielstände <kbd>F8</kbd></button>
+          <button id="menu-intro" type="button">Intro-Film ▸</button>
         </div>
         <label class="flight-slider" for="menu-speed">Spieltempo
           <input id="menu-speed" type="range" min="60" max="100" step="5" value="80" />

@@ -28,6 +28,7 @@ module OutfitVisuals =
          elif index = ShipCatalog.Zhir then [| ShipHardpoints.zhirGunLeft; ShipHardpoints.zhirGunRight |]
          elif index = ShipCatalog.Mhor then [| ShipHardpoints.mhorGunLeft; ShipHardpoints.mhorGunRight |]
          elif index = ShipCatalog.Skir then [| ShipHardpoints.skirGunLeft; ShipHardpoints.skirGunRight |]
+         elif index = ShipCatalog.Nesh then [| ShipHardpoints.neshGunLeft; ShipHardpoints.neshGunRight |]
          else [| ShipHardpoints.playerGunLeft; ShipHardpoints.playerGunRight |])
         |> Array.map (fun gun -> gun + Vec3(0.0, -0.18, -0.19))
 
@@ -40,8 +41,8 @@ module OutfitVisuals =
             Quat.fromAxisAngle (Vec3.normalize (Vec3(n.Z, 0.0, -n.X))) (acos n.Y)
         match family with
         | 1 when index = ShipCatalog.Khar -> tilt -0.013 0.170
-        | 2 when index = ShipCatalog.Khar -> tilt -0.369 0.363
-        | 3 when index = ShipCatalog.Khar -> tilt 0.0 -0.244
+        | 2 when index = ShipCatalog.Khar -> tilt -0.275 0.105
+        | 3 when index = ShipCatalog.Khar -> tilt 0.0 -0.136
         | 1 when index = ShipCatalog.Zhir -> tilt -0.45 0.22
         | 2 when index = ShipCatalog.Zhir -> tilt -0.88 0.40
         | 3 when index = ShipCatalog.Zhir -> tilt 0.0 -0.30
@@ -51,6 +52,9 @@ module OutfitVisuals =
         | 1 when index = ShipCatalog.Skir -> tilt -0.334 0.109
         | 2 when index = ShipCatalog.Skir -> tilt -0.048 -0.006
         | 3 when index = ShipCatalog.Skir -> tilt 0.0 -0.102
+        | 1 when index = ShipCatalog.Nesh -> tilt -0.443 0.382
+        | 2 when index = ShipCatalog.Nesh -> tilt -0.320 -0.048
+        | 3 when index = ShipCatalog.Nesh -> tilt 0.0 0.017
         | _ -> Quat.identity
 
     // Each row follows the skin of one hull (PlayerMeshes). The turret flange and freight bays stay clear.
@@ -79,6 +83,7 @@ module OutfitVisuals =
                 let scale =
                     if shrink then 0.76
                     elif fleet.Active = ShipCatalog.Zhir || fleet.Active = ShipCatalog.Skir then 0.72
+                    elif fleet.Active = ShipCatalog.Nesh then 0.80
                     else 1.0
                 let pivot = if shrink then socket + Vec3(0.0,0.18,0.19)*(1.0-scale) else socket
                 let mounted = position + Quat.rotateVec3 rotation pivot

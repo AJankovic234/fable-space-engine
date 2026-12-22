@@ -74,10 +74,24 @@ module DuelWeapons =
         let next = current + dt / duration
         if next >= 1.0 - 1e-8 then 1.0 else next
 
+    /// Die Nesh-Arakath wirft mit J statt einer Rakete ein Netz, mit gehaltener Bremse legt sie eine
+    /// Falle. Beides braucht keine Aufschaltung, das Netz sucht sich seine Beute vor der Nase selbst.
+    let private throwNet s (world: World) (weaver: NeshSystems.State) =
+        s.Lock <- 0.0
+        if s.Fire && world.Player.Alive && weaver.Pause <= 0.0 then
+            if weaver.Stock <= 0 then
+                notice s world.Time "NETZE WACHSEN NACH"
+                s.Cues.Add Denied
+            else
+                weaver.Throw <- true
+                weaver.Lay <- world.Player.Controls.Brake
+                s.Fired <- s.Fired + 1
+        s.Fire <- false
+
     /// Aufschaltung und Start für ein beliebiges Magazin. Das Training nutzt sein eigenes,
     /// die Kampagne das Bordmagazin mit Reserve und Forschung. Beide brauchen dieselbe
     /// ununterbrochene Erfassung im Suchkegel des Raketenprofils.
-    let aimRack s (rack: MissileRack) (world: World) selected dt =
+    let private lockRack s (rack: MissileRack) (world: World) selected dt =
         let pilot = world.Player
         let profile = rack.Profile
         if s.Target <> selected || s.LockProfile <> profile.Id then
@@ -108,6 +122,11 @@ module DuelWeapons =
                     s.Cues.Add Fired
                 | Error _ -> reject "MAGAZIN LÄDT NACH"
         s.Fire <- false
+
+    let aimRack s rack (world: World) selected dt =
+        match world.Player.Nesh with
+        | Some weaver -> throwNet s world weaver
+        | None -> lockRack s rack world selected dt
 
     let private aim s world selected dt = aimRack s s.Rack world selected dt
 

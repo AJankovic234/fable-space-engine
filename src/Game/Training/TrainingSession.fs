@@ -82,6 +82,9 @@ let internal frameLab (view: Scene) (s: CombatLab.State) timestamp =
                 if team <> Team.Enemy && s.Blue |> Array.exists (fun p -> s.World.Time - p.Ship.LastLaserAt < 1.5 * PhysicsStep && p.Ship.LastLaserGuns >= Ship.LanceGuns) then
                     Sound.laserAt view.Sound true position false 0 CombatVfx.LanceEffect 0
             | ChenFired p -> Sound.chenDefense view.Sound p
+            | NetThrown(_, p, trap) -> Sound.netThrown view.Sound p trap
+            | Netted(_, p, _) -> Sound.netted view.Sound p
+            | VenomBurst(_, p) -> Sound.venomBurst view.Sound p
             | Intercepted(p,_) -> Sound.explosionAt view.Sound 0.45 p
             | ShipDestroyed(_, position, _) -> Sound.explosionAt view.Sound 1.5 position
             | _ -> ()

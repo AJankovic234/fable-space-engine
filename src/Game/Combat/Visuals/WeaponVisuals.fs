@@ -27,6 +27,12 @@ module WeaponVisuals =
           /// Stachel und Sehnenglieder des Skir-Uzath.
           Barbs: InstanceBatch
           Links: InstanceBatch
+          /// Dornen, Netze, Kokons und Fäden der Nesh-Arakath.
+          Thorns: InstanceBatch
+          Nets: InstanceBatch
+          Snares: InstanceBatch
+          Cocoons: InstanceBatch
+          Filaments: InstanceBatch
           /// Säule des Schlunds. Additiv und deshalb nicht in `each`: nach den Leuchtspuren zeichnen.
           Column: InstanceBatch }
 
@@ -46,6 +52,11 @@ module WeaponVisuals =
           Young = batch (MhorMesh.drone ()) (4 * MhorSystems.Young)
           Barbs = batch (SkirMesh.barb ()) 8
           Links = batch (SkirMesh.link ()) (4 * SinewLinks)
+          Thorns = batch (NeshMesh.thorn ()) 320
+          Nets = batch (NeshMesh.net ()) (4 * (NeshSystems.Spread + 1))
+          Snares = batch (NeshMesh.snare ()) (4 * NeshSystems.Spread)
+          Cocoons = batch (NeshMesh.cocoon ()) 20
+          Filaments = batch (NeshMesh.filament ()) 96
           Column = Renderer.createBatch renderer (Renderer.createMesh renderer (ProceduralMeshes.beamColumn ())) 16 Additive }
 
     let each action hardware =
@@ -58,6 +69,11 @@ module WeaponVisuals =
         action hardware.Young
         action hardware.Barbs
         action hardware.Links
+        action hardware.Thorns
+        action hardware.Nets
+        action hardware.Snares
+        action hardware.Cocoons
+        action hardware.Filaments
 
     let private line frame (a: Vec3) (b: Vec3) width (color: Vec3) power =
         let d = b - a
@@ -299,7 +315,7 @@ module WeaponVisuals =
             let style = CombatVfx.styleOf CombatVfx.OwnerPlayer true (ship.Overdrive > 0.0) false 0 effect
             let c = Vec3(style.R,style.G,style.B)
             // Die Werfer der Alien-Jäger sind gewachsen: ohne Rohr, nur mit Glut im Schlund.
-            let grown = ship.ShotEffect = ShipBreakup.Cause.Particle || ship.ShotEffect = ShipBreakup.Cause.Sickle
+            let grown = ship.ShotEffect = ShipBreakup.Cause.Particle || ship.ShotEffect = ShipBreakup.Cause.Sickle || ship.ShotEffect = ShipBreakup.Cause.Thorn
             let barrels = if visible && not grown then Some (OutfitVisuals.barrels outfit effect) else None
             let forward = Quat.forward rotation
             let gun i (socket: Vec3) =
@@ -502,6 +518,133 @@ module WeaponVisuals =
                 flash frame ShipBreakup.Cause.Barb tip rotation 1.2 k coral
                 Lights.addPoint frame.Lights tip.X tip.Y tip.Z 9.0 1.0 0.22 0.12 (1.4 * k)
         | _ -> ()
+
+    let private silver = Vec3(1.15, 1.55, 2.5)
+    let private frostWhite = Vec3(2.1, 2.4, 2.9)
+
+    /// Ein fliegender Giftdorn. Die Spitze liegt am Ort des Bolzens, dahinter weht ein Silberfaden.
+    let thorn frame hardware (tip: Vec3) (velocity: Vec3) flown =
+        let speed = max 1.0 (Vec3.length velocity)
+        let course = velocity * (1.0 / speed)
+        let size = 1.9 * min 1.0 (0.35 + flown * 9.0)
+        let root = tip - course * size
+        InstanceBatch.push hardware.Thorns root (Quat.lookRotation course Vec3.up) (Vec3(size * 1.25, size * 1.25, size)) 1.0 1.0 1.0 0.45
+        let tail = min 9.0 (speed * flown)
+        if tail > size then line frame root (tip - course * tail) 0.17 silver 0.62
+        glow frame root 0.85 silver 0.42
+
+    /// Ein Faden zwischen zwei Punkten, in der Mitte `sag` tief durchhängend.
+    let private strand hardware (a: Vec3) (b: Vec3) (drop: Vec3) thick pieces =
+        let at t = Vec3.lerp a b t + drop * (4.0 * t * (1.0 - t))
+        let mutable from = at 0.0
+        for i in 1 .. pieces do
+            let till = at (float i / float pieces)
+            let d = till - from
+            let length = Vec3.length d
+            if length > 1e-4 then
+                InstanceBatch.push hardware.Filaments from (Quat.lookRotation d Vec3.up) (Vec3(thick, thick, length)) 1.0 1.0 1.0 0.5
+            from <- till
+
+    /// Dornen in den Knien, gespanntes Netz und alle Netze draußen. `outside` zeigt, was am
+    /// Rumpf sitzt; in der eigenen Cockpitsicht fehlt es.
+    let weaver frame hardware (ship: Ship) (position: Vec3) (rotation: Quat) alpha outside =
+        match ship.Nesh with
+        | Some state when ship.Alive ->
+            let at socket = position + Quat.rotateVec3 rotation socket
+            let armed = Ship.bristles ship
+            for leg in 0 .. NeshSystems.Legs - 1 do
+                let spent = state.Spent.[leg]
+                let muzzle = at ShipHardpoints.neshThorns.[leg]
+                if outside then
+                    // Der nächste Dorn schiebt sich aus der Scheide nach.
+                    let grown = 1.0 - spent * spent
+                    if grown > 0.04 then
+                        let root = at (ShipHardpoints.neshThorns.[leg] + Vec3(0.0, 0.0, 0.30))
+                        let size = NeshMesh.thornRest * grown
+                        InstanceBatch.push hardware.Thorns root rotation (Vec3.one * size) 1.0 1.0 1.0 0.0
+                let k = max 0.0 ((spent - 0.90) / 0.10)
+                if armed && k > 0.0 then
+                    glow frame muzzle (0.6 + 0.9 * k) silver (0.9 * k)
+                    line frame muzzle (muzzle + Quat.forward rotation * (1.6 * k)) 0.22 frostWhite (0.7 * k)
+                    Lights.addPoint frame.Lights muzzle.X muzzle.Y muzzle.Z 7.0 0.55 0.75 1.2 (0.9 * k)
+            if outside && state.Stock > 0 then
+                // Das nächste Netz spannt sich zwischen den Vorderbeinen auf.
+                let ready = 1.0 - state.Pause / NeshSystems.throwPause
+                let size = NeshMesh.netRest * (0.15 + 0.85 * ready)
+                InstanceBatch.push hardware.Nets (at ShipHardpoints.neshSilk) rotation (Vec3(size, size * 0.62, size)) 1.0 1.0 1.0 0.0
+            for net in state.Nets do
+                if net.Stage <> NeshSystems.Folded then
+                    let p = Vec3.lerp net.PrevPosition net.Position alpha
+                    let flying = net.Stage = NeshSystems.Flying
+                    let spin = Quat.fromAxisAngle Vec3.unitZ (net.Clock * (if flying then 2.4 else 0.22))
+                    let q = Quat.lookRotation net.Course (Quat.up rotation) * spin
+                    let size =
+                        if flying then NeshSystems.spread net.Clock
+                        else
+                            let open' = min 1.0 (net.Clock / NeshSystems.netOpening)
+                            // In den letzten Sekunden fällt die Falle in sich zusammen.
+                            let left = min 1.0 ((NeshSystems.trapLife - net.Clock) / 1.5)
+                            NeshSystems.trapSize * open' * left * (1.0 + 0.015 * sin (frame.Now * 2.1))
+                    InstanceBatch.push (if flying then hardware.Nets else hardware.Snares) p q (Vec3(size, size, size * (if flying then 1.0 else 0.45))) 1.0 1.0 1.0 0.4
+                    glow frame p (size * 0.20) silver (if flying then 0.55 else 0.35)
+                    Lights.addPoint frame.Lights p.X p.Y p.Z (size * 1.5) 0.45 0.65 1.0 0.7
+                    let beads = if frame.Detail then 12 else 6
+                    for i in 0 .. beads - 1 do
+                        let a = 6.2831853 * float i / float beads
+                        let rim = p + Quat.rotateVec3 q (Vec3(cos a * size, sin a * size, 0.0))
+                        // Am Rand sitzen die Klebtropfen, im Flug ziehen sie Fäden nach.
+                        let beat = if flying then 1.0 else 0.55 + 0.45 * sin (frame.Now * 3.0 + float i * 2.1)
+                        glow frame rim (0.9 + 0.02 * size) silver (0.8 * beat)
+                        if flying then line frame rim (rim - net.Course * (3.0 + 0.30 * size)) 0.16 silver 0.5
+                    if flying && net.Flown < 46.0 then
+                        let silk = at ShipHardpoints.neshSilk
+                        line frame silk p 0.12 silver (0.8 * (1.0 - net.Flown / 46.0))
+        | _ -> ()
+
+    /// Was an der Beute hängt: steckende Dornen, das berstende Gift und der Kokon.
+    let webbed frame hardware (ship: Ship) (position: Vec3) (rotation: Quat) =
+        let web = ship.Web
+        if ship.Alive && (web.Thorns > 0 || web.Held > 0.0 || web.Burst > 0.0) then
+            let at local = position + Quat.rotateVec3 rotation local
+            // Mit jedem Dorn pulst das Gift schneller.
+            let dose = float web.Thorns / float NeshSystems.Legs
+            for i in 0 .. web.Thorns - 1 do
+                let course = Quat.rotateVec3 rotation web.Courses.[i]
+                let seat = at web.Seats.[i]
+                InstanceBatch.push hardware.Thorns (seat - course * 1.15) (Quat.lookRotation course (Quat.up rotation)) (Vec3(2.0, 2.0, 1.6)) 1.0 1.0 1.0 0.35
+                let beat = 0.5 + 0.5 * sin (frame.Now * (6.0 + 16.0 * dose) + float i)
+                glow frame (seat - course * 1.0) (0.7 + 0.9 * dose) silver (0.25 + 0.55 * dose * beat)
+            if web.Burst > 0.0 then
+                let center = at ship.ObbCenter
+                let k = web.Burst * web.Burst
+                glow frame center (ship.Radius * (1.5 + 1.8 * (1.0 - web.Burst))) frostWhite (0.7 * k)
+                Lights.addPoint frame.Lights center.X center.Y center.Z (ship.Radius * 5.0) 0.7 0.9 1.4 (3.0 * k)
+            if web.Held > 0.0 then
+                let age = web.Span - web.Held
+                let torn = min 1.0 (web.Torn / NeshSystems.tearRoll)
+                // Es schlägt zusammen, zieht sich fest und platzt beim Aufreißen auf.
+                let size = 1.28 + 1.5 * max 0.0 (1.0 - age / 0.22) + 0.35 * torn * torn + 0.25 * max 0.0 (1.0 - web.Held / 0.25)
+                let half = ship.ObbHalf
+                // Flache Rümpfe bekommen einen etwas volleren Kokon.
+                let full = 0.34 * max half.X half.Z
+                let scale = Vec3(max half.X full, max half.Y full, max half.Z full) * size
+                let q = rotation * Quat.fromAxisAngle Vec3.unitZ (0.30 * torn)
+                InstanceBatch.push hardware.Cocoons (at ship.ObbCenter) q scale 1.0 1.0 1.0 0.35
+                let center = at ship.ObbCenter
+                Lights.addPoint frame.Lights center.X center.Y center.Z (ship.Radius * 3.0) 0.5 0.7 1.1 0.9
+
+    /// Die Naht zwischen zwei Schiffen aus demselben Netz: drei hängende Fäden.
+    let seam frame hardware (a: Ship) (pa: Vec3) (b: Ship) (pb: Vec3) =
+        let gap = Vec3.length (pb - pa)
+        if gap > 1.0 then
+            let along = (pb - pa) * (1.0 / gap)
+            let turn = Quat.lookRotation along Vec3.up
+            for i in 0 .. 2 do
+                let out = radial (Quat.right turn) (Quat.up turn) (float i * 2.094 + 0.5)
+                let sag = out * (1.2 + 0.05 * gap + 0.4 * sin (frame.Now * 5.0 + float i * 2.0))
+                let thick = 0.055 + 0.0006 * gap
+                strand hardware (pa + out * (a.Radius * 0.45)) (pb + out * (b.Radius * 0.45)) sag thick 6
+            line frame pa pb 0.34 silver (0.22 + 0.12 * sin (frame.Now * 9.0))
 
     /// Verzweigte Entladung oder ortsfeste, nach außen wachsende Eiskristalle.
     let private branches frame p right up radius seed frost power =

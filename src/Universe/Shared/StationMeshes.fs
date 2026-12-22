@@ -905,54 +905,99 @@ module StationMeshes =
             box b -4.4 -15 z 0.35 0.65 1.0 signal
             box b 4.4 -15 z 0.35 0.65 1.0 warm
 
+    // Die Stiege liegt hinter dem Andockkragen. Ein hoher Laternenbau an Backbord
+    // und der Wintergarten an Steuerbord machen die Anflugseite auch von fern lesbar.
     let private speicherstiege (b: MeshBuilder) =
-        // Kanalhafen »Speicherstiege«: Baumberger-Sandstein-Speicherhäuser mit Treppengiebeln,
-        // dunklen Schieferdächern, Glas-Gewächshausdeck und ruhigem Kanal-Kiel (innen worksRadius 251).
-        let sand = rgb 0.68 0.59 0.44
-        let sandDark = rgb 0.48 0.40 0.30
-        let chalk = rgb 0.80 0.76 0.66
-        let slate = rgb 0.19 0.22 0.25
-        let moss = rgb 0.24 0.36 0.23
-        let brass = rgb 0.72 0.56 0.28
-        let glass = MeshColor.glass 0.18 0.44 0.34 0.22
-        let warm = glow 1.0 0.76 0.38
-        let cyan = glow 0.14 0.92 0.96
-        let keelSteel = MeshColor.metal 0.22 0.25 0.27
-        // Versorgungskiel & Hauptplattform
-        deck b 0 -116 [|-52.,52.,32.; -34.,78.,46.; -14.,98.,56.|] keelSteel
-        box b 0 -10 -116 102 6 58 chalk
-        // Zentrales Speicherhaus mit Stufengiebel und Uhr-Blende
-        box b 0 26 -124 44 30 34 sand
-        box b 0 58 -124 48 4 38 slate
-        for s in 0..4 do
-            let w = 44. - float s * 7.5
-            let y = 62. + float s * 8.
-            box b 0 y -94 w 4.5 5 chalk
-            box b 0 (y+4.) -92 (w*0.92) 1.2 2.5 brass
-        windows b 0 26 -89.5 11 3.6 warm
-        windows b 0 42 -89.5 9 3.6 warm
-        // Flankierende Kanal-Speicherflügel & Schieferhauben
-        for side in [-1.; 1.] do
-            let x = side * 72.
-            box b x 18 -118 26 24 40 sandDark
-            box b x 44 -118 29 5 44 slate
-            box b x 52 -118 20 5 34 sand
-            box b (side * 72.) 20 -77.5 16 1.5 1.2 cyan
-            windows b x 18 -77.5 6 3.5 warm
-            // Glas-Gewächshausdeck auf dem Flügeldach
-            box b x 59 -118 14 4 22 moss
-            box b x 64 -118 17 7 25 glass
-            bar b (v (side*44.) -10. -118.) (v (side*72.) -34. -118.) 3.2 keelSteel
-        // Schlanker Kanalturm mit Laterne (oberhalb Zentrum, kompakt innerhalb worksRadius)
-        deck b 0 -138 [|58.,18.,16.; 92.,14.,12.; 104.,16.,14.|] sand
-        deck b 0 -138 [|104.,16.,14.; 126.,6.,5.|] slate
-        box b 0 130 -138 3.2 4.5 3.2 warm
-        // Zarte Kai-Arkaden & Poller
-        for i in -4..4 do
-            let x = float i * 19.
-            bar b (v x -14. -62.) (v x 4. -62.) 1.8 chalk
-            box b x -15. -56. 1.6 1.6 1.6 warm
-        inspectionHead b 0. 48. -90.
+        let sand, chalk = MuensterwallHabitats.sandstone, MuensterwallHabitats.chalkWarm
+        let brass, slate = MuensterwallHabitats.brassMetal, MuensterwallHabitats.slateRoof
+        let copper, steel = MuensterwallHabitats.copperInductor, MuensterwallHabitats.keelSteel
+        let warm, dark = MuensterwallHabitats.warmLantern, MuensterwallHabitats.seamDark
+        let pane = MuensterwallHabitats.warmGlass
+        let lancet = MuensterwallHabitats.lancet b
+        let sides = [| -1.; 1. |]
+        deck b 0. -125. [| -66.,54.,32.; -45.,105.,45.; -16.,151.,65. |] steel
+        deck b 0. -125. [| -19.,151.,65.; -14.,157.,69.; -6.,157.,69. |] sand
+        for side in sides do
+            for i in 1 .. 5 do
+                let x = side * float i * 27.
+                bar b (v x -18. -60.) (v (x*0.42) -62. -93.) 2.4 copper
+                box b x -12. -55. 9. 0.75 1.2 warm
+            box b (side*84.) -5. -67. 65. 1.5 9. slate
+            box b (side*84.) -3. -60. 65. 0.5 0.8 MuensterwallHabitats.cyanBeacon
+
+        // Die Uhr sitzt im getreppten Schaugiebel. Messinggesimse fassen jede Stufe.
+        box b 0. 24. -131. 49. 30. 44. sand
+        deck b 0. -131. [| 54.,52.,47.; 102.,5.,37. |] slate
+        for face in sides do
+            let z = -131. + face * 45.
+            for i in 0 .. 5 do
+                let w = 50. - float i * 8.
+                let y = 59. + float i * 10.
+                box b 0. y z w 5. 3. chalk
+                box b 0. (y+5.) z (w+1.) 0.8 3.6 brass
+            let dial = v 0. 75. (z + face * 4.)
+            MuensterwallHabitats.circularClockBezel b dial (v 0. 0. face) 18. brass dark warm
+            let hub = dial + v 0. 0. (face*1.6)
+            bar b hub (hub + v -7. 4. 0.) 0.84 warm
+            bar b hub (hub + v 8. 9. 0.) 0.66 warm
+            for i in -2 .. 2 do
+                lancet (v (float i * 18.) 29. z) face 6. 22. pane
+        for side in sides do
+            // Drei niedrigere Speicher pro Ufer, mit gedecktem Laubengang davor.
+            for i in 0 .. 2 do
+                let x = side * (66. + 33. * float i)
+                let h = [| 60.; 42.; 49. |].[i]
+                box b x (h*0.5-3.) -123. 16.4 (h*0.5+3.) 37. (if i=1 then chalk else sand)
+                deck b x -123. [| h,17.,38.; h+19.,2.,33. |] slate
+                for j in -1 .. 1 do
+                    lancet (v (x+float j*9.) 27. -85.8) 1. 3.4 (h-29.) pane
+                for step in 0 .. 2 do
+                    let w = 16. - 5. * float step
+                    let y = h + 4. + float step * 8.
+                    box b x y -86. w 4. 2.4 sand
+                    box b x (y+4.) -86. (w+0.6) 0.7 2.8 chalk
+                lancet (v x (h+1.) -83.5) 1. 3.6 14. dark
+            windows b (side*94.) 12. -160.2 22 4. warm
+            for j in -2 .. 2 do
+                let z = -123. + float j * 13.
+                box b (side*148.6) 24. z 0.4 18. 4.2 dark
+                box b (side*149.1) 23. z 0.4 14. 3. pane
+            box b (side*149.) 44. -123. 1.2 1. 38. brass
+
+        box b 0. 24. -78. 145. 1.6 11. slate
+        for i in -6 .. 6 do
+            let x = 22. * float i
+            box b x 8. -85. 10.8 13. 1. dark
+            lancet (v x -1. -84.) 1. 6. 19. (if i%3=0 then MuensterwallHabitats.clearPane else pane)
+            MuensterwallHabitats.archRib b (v x 12. -68.) (v 11. 0. 0.) 10. 1.4 8 chalk
+            box b x 22. -66.5 1.4 2. 1.1 brass
+        for i in 0 .. 13 do
+            let x = 22. * float i - 143.
+            box b x 4. -68. 1.6 8. 1.6 chalk
+            box b x 12. -68. 2.4 1.1 2.4 brass
+            box b x 10. -65.8 0.7 1.2 0.65 warm
+
+        // Offene Kupferlaterne mit Glockenstuhl und umlaufender Galerie.
+        let tx, tz = -100., -139.
+        deck b tx tz [| 34.,22.,22.; 112.,19.,19.; 116.,24.,24. |] sand
+        for face in sides do
+            for j in -1 .. 1 do
+                lancet (v (tx+float j*8.) 77. (tz+face*21.)) face 3.2 32. dark
+        for y in [74.; 115.] do
+            deck b tx tz [| y-1.,24.,24.; y+1.,24.,24. |] chalk
+        drum b 12 tx tz [| 116.,22.; 125.,17. |] copper
+        drum b 12 tx tz [| 125.,8.; 146.,6. |] warm
+        for i in 0 .. 7 do
+            let a = Math.PI * float i / 4.
+            let p = v (tx+16.*cos a) 125. (tz+16.*sin a)
+            bar b p (p+v 0. 23. 0.) 1.6 chalk
+        drum b 12 tx tz [| 147.,21.; 152.,20.; 164.,11.; 169.,6. |] copper
+        drum b 12 tx tz [| 169.,7.; 173.,7.; 181.,1. |] brass
+        box b tx 181. tz 1.8 2.5 1.8 warm
+        drum b 16 101. -133. [| 42.,36.; 69.,33.; 72.,36. |] copper
+        MuensterwallHabitats.glassDome b 101. 72. -133. 34. 5 16 brass MuensterwallHabitats.greenhouseGlass
+        drum b 12 101. -133. [| 104.,5.; 109.,4. |] brass
+        box b 101. 110. -133. 1.6 1.8 1.6 warm
 
     let private build kind satellite =
         let b = MeshBuilder()

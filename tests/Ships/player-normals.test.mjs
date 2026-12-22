@@ -14,6 +14,7 @@ import { model as khar } from "../../build/Ships/Models/KharMesh.js";
 import { model as zhir } from "../../build/Ships/Models/ZhirMesh.js";
 import { model as mhor } from "../../build/Ships/Models/MhorMesh.js";
 import { model as skir } from "../../build/Ships/Models/SkirMesh.js";
+import { model as nesh } from "../../build/Ships/Models/NeshMesh.js";
 import {
   PlayerNormals_smoothRange as smoothRange, PlayerNormals_hardEdgeDegrees as hardEdgeDegrees,
   PlayerNormals_roundedSection as roundedSection, PlayerNormals_wideSection as wideSection,
@@ -315,7 +316,7 @@ for (const { name, build, hull, decks, shoulders, strips, drums } of series) {
 // ---------------------------------------------------------------------------------------
 
 const fleet = [["Kutter", cutter], ["Lastkahn", hauler], ["Sperber", sparrow], ["Eisvogel", kingfisher],
-  ["Sturmfalke", stormFalcon], ["Sozialraupe", sozialraupe], ["Khar-Vulkath", khar], ["Zhir-Ikath", zhir], ["Mhor-Ghalath", mhor], ["Skir-Uzath", skir], ["Kepler-Bomber", bomber]];
+  ["Sturmfalke", stormFalcon], ["Sozialraupe", sozialraupe], ["Khar-Vulkath", khar], ["Zhir-Ikath", zhir], ["Mhor-Ghalath", mhor], ["Skir-Uzath", skir], ["Nesh-Arakath", nesh], ["Kepler-Bomber", bomber]];
 
 test("all eleven player hulls stay single 16-bit meshes", (t) => {
   // The two DAA hulls report their count before Build, which refuses more than 16-bit indices.

@@ -65,8 +65,10 @@ module Flight =
         let releaseBlend = if assisted then responseBlend ship.TurnRelease dt else activeBlend
         let rollLimit = if assisted then ship.MaxRollRate * ship.RollAgility else ship.MaxRollRate
         let turn = FlightSystems.turn ship.Systems
-        ship.PitchRate <- turnRate activeBlend releaseBlend ship.PitchRate c.Pitch (pitchLimit * turn)
-        ship.YawRate <- turnRate activeBlend releaseBlend ship.YawRate c.Yaw (yawLimit * turn)
+        // Ein Netz hemmt Nicken und Gieren. Das Rollen bleibt frei, damit reißt der Pilot es auf.
+        let bound = turn * NeshSystems.turn ship.Web
+        ship.PitchRate <- turnRate activeBlend releaseBlend ship.PitchRate c.Pitch (pitchLimit * bound)
+        ship.YawRate <- turnRate activeBlend releaseBlend ship.YawRate c.Yaw (yawLimit * bound)
         ship.RollRate <- turnRate activeBlend releaseBlend ship.RollRate c.Roll (rollLimit * turn)
         ship.Rotation <- Quat.integrateLocal ship.Rotation ship.PitchRate ship.YawRate ship.RollRate dt
 
@@ -84,7 +86,7 @@ module Flight =
             if c.Brake then
                 0.0
             else
-                (c.Throttle * ship.CruiseSpeed + ship.Boost * ship.BoostSpeed) * FlightSystems.thrust ship.Systems
+                (c.Throttle * ship.CruiseSpeed + ship.Boost * ship.BoostSpeed) * FlightSystems.thrust ship.Systems * NeshSystems.thrust ship.Web
 
         let drag =
             if assisted then

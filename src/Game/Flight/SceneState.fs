@@ -115,8 +115,6 @@ type internal Scene =
       mutable Prologue: PrologueState option
       /// Aufwach-Szene auf Kestrel zwischen Prolog und Schiffswahl.
       mutable Wake: WakeState option
-      /// Der Prolog läuft als Beginn eines neuen Flugs (sonst endet er im Menü).
-      mutable PrologueNewGame: bool
       /// Gefechtsbilanz des Prologs bis zum Start des neuen Flugs.
       mutable PendingOrigin: string option
       Training: Duel.State option

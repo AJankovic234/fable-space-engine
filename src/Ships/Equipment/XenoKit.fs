@@ -25,8 +25,6 @@ module XenoKit =
         let d = (x - c) / w
         exp (-(d * d))
 
-    let worn = v 0.460 0.390 0.330
-
     let hash (x: float) (y: float) (z: float) =
         let s = sin (x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453
         s - floor s
@@ -54,13 +52,13 @@ module XenoKit =
     /// Hautfarben einer Art: Panzer, abgewetzter Saum (beide mit Helligkeit und Ort) und Zeichen.
     type Coat = { Shell: float -> Vec3 -> MeshColor; Hem: float -> Vec3 -> MeshColor; Glyph: MeshColor }
 
-    /// `grown` liefert den Grundton des Panzers an einem Ort.
-    let coat (grown: Vec3 -> Vec3) glyph =
+    /// `grown` liefert den Grundton des Panzers an einem Ort, `worn` ist die blank gewetzte Kante.
+    let coat (grown: Vec3 -> Vec3) (worn: Vec3) glyph =
         { Shell = fun shade p ->
             let c = grown p * (shade * (0.84 + 0.32 * noise (p * 5.7)))
             MeshColor.chitin c.X c.Y c.Z
           Hem = fun shade p ->
-            let c = Vec3.lerp (grown p) worn (0.36 + 0.40 * noise (p * 4.1)) * shade
+            let c = Vec3.lerp (grown p) worn (0.30 + 0.42 * noise (p * 4.1)) * shade
             MeshColor.chitin c.X c.Y c.Z
           Glyph = glyph }
 
@@ -173,6 +171,21 @@ module XenoKit =
         let at k = v (c.X + cos (tau * float k / float n) * r) (c.Y + sin (tau * float k / float n) * r) c.Z
         for k in 0 .. n - 1 do tri pen c (at k) (at (k + 1)) color color color dir
 
+    /// Glühendes Inneres einer Düse: `profile` läuft vom Rand nach innen, die Farbe geht
+    /// stufenlos vom satten Rand (`deep`) in den weißen Kern über.
+    let bell pen n (c: Vec3) (profile: (float * float)[]) (deep: Vec3) (hot: Vec3) =
+        let last = profile.Length - 1
+        let tones =
+            Array.init (last + 1) (fun i ->
+                let t = float i / float last
+                let color = Vec3.lerp (deep * 0.35) hot (t * t * 0.55 + 0.45 * t)
+                Array.create (n + 1) (MeshColor.glow color.X color.Y color.Z 1.0))
+        let grid = profile |> Array.map (fun (dz, r) -> Array.init (n + 1) (fun k -> (let a = tau * float (k % n) / float n in v (c.X + cos a * r) (c.Y + sin a * r) (c.Z + dz))))
+        round pen (fun () -> sheet pen grid tones (fun _ _ m -> v (c.X - m.X) (c.Y - m.Y) (0.3 * snd profile.[0])))
+        let heart = v c.X c.Y (c.Z + fst profile.[last])
+        for k in 0 .. n - 1 do
+            tri pen heart grid.[last].[k] grid.[last].[k + 1] (MeshColor.glow 1.0 0.97 0.95 1.0) tones.[last].[k] tones.[last].[k + 1] Vec3.unitZ
+
     /// Quader zwischen zwei Rechtecken in beliebiger Lage.
     let block pen (centre: Vec3) (u: Vec3) (w: Vec3) (d: Vec3) color =
         let at a c e = centre + u * a + w * c + d * e
@@ -188,21 +201,18 @@ module XenoKit =
             elif i = n then 1.0
             else mix 0.065 0.935 (float (i - 1) / float (n - 2)))
 
-    /// Panzerschuppe. `at u w` liefert Punkt und Normale der Unterlage (u längs 0..1,
-    /// w quer -1..1), `height u w` den Abstand der Oberfläche davon. Der Saum ist
-    /// heruntergezogen und heller, die Kante reicht um `depth` nach innen.
-    let scute pen nu nw (at: float -> float -> Vec3 * Vec3) (height: float -> float -> float) depth (shade: float -> float -> float) =
-        let us = stops nu
-        let ws = stops nw |> Array.map (fun x -> 2.0 * x - 1.0)
+    /// Panzerfläche über frei gewählten Gitterstufen. `at u w` liefert Punkt und Normale der
+    /// Unterlage, `height u w` den Abstand der Oberfläche davon, `tone i j p` die Farbe je
+    /// Gitterecke. Der Saum ist heruntergezogen, die Kante reicht um `depth` nach innen.
+    let carapace pen (us: float[]) (ws: float[]) (at: float -> float -> Vec3 * Vec3) (height: float -> float -> float) depth (tone: int -> int -> Vec3 -> MeshColor) =
+        let nu, nw = us.Length - 1, ws.Length - 1
         let edge i j = i = 0 || i = nu || j = 0 || j = nw
         let bed = us |> Array.map (fun u -> ws |> Array.map (fun w -> at u w))
         let grid =
             bed |> Array.mapi (fun i row ->
                 row |> Array.mapi (fun j (p, n) ->
                     p + n * (height us.[i] ws.[j] - (if edge i j then depth * 0.30 else 0.0))))
-        let tones =
-            grid |> Array.mapi (fun i row ->
-                row |> Array.mapi (fun j p -> if edge i j then pen.Coat.Hem (shade us.[i] ws.[j]) p else pen.Coat.Shell (shade us.[i] ws.[j]) p))
+        let tones = grid |> Array.mapi (fun i row -> row |> Array.mapi (tone i))
         let normal i j = snd bed.[i].[j]
         let loop =
             [| for j in 0 .. nw do yield 0, j
@@ -222,6 +232,14 @@ module XenoKit =
                 let fa, fc = a - normal i0 j0 * depth, c - normal i1 j1 * depth
                 tri pen a c fc tones.[i0].[j0] tones.[i1].[j1] dark dir
                 tri pen a fc fa tones.[i0].[j0] dark dark dir)
+
+    /// Panzerschuppe mit hellem Saum: u läuft längs 0..1, w quer -1..1.
+    let scute pen nu nw at height depth (shade: float -> float -> float) =
+        let us = stops nu
+        let ws = stops nw |> Array.map (fun x -> 2.0 * x - 1.0)
+        carapace pen us ws at height depth (fun i j p ->
+            let paint = if i = 0 || i = nu || j = 0 || j = nw then pen.Coat.Hem else pen.Coat.Shell
+            paint (shade us.[i] ws.[j]) p)
 
     /// Dorn oder Horn: läuft entlang der Punkte spitz aus, `flat` staucht ihn.
     let horn pen (pts: Vec3[]) radius slim reference shade =

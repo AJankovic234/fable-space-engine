@@ -73,6 +73,7 @@ module Mission =
         let zhir = fleet.Active = ShipCatalog.Zhir
         let mhor = fleet.Active = ShipCatalog.Mhor
         let skir = fleet.Active = ShipCatalog.Skir
+        let nesh = fleet.Active = ShipCatalog.Nesh
         let trained = PilotSkills.level pilot 2 >= 1
         let turns = hull.Handling * ShipCatalog.handlingMultiplier fleet.Kit * (if trained then ShipCatalog.trainedTurn else 1.0)
         ship.BaseLaser <- ShipCatalog.kitLaser hull fleet.Kit
@@ -85,6 +86,7 @@ module Mission =
         Ship.configureHull ship daa raupe khar zhir
         if mhor then Ship.configureMother ship
         if skir then Ship.configureStinger ship
+        if nesh then Ship.configureWeaver ship
         ship.PiercingShots <- ShipCatalog.piercing fleet.Kit
         ship.ShotEffect <- ShipCatalog.hullEffect fleet.Active fleet.Kit
         ship.ScatterShots <- ShipCatalog.scatter fleet.Kit
@@ -101,7 +103,7 @@ module Mission =
         ship.DriftDamping <- profile.Drift
         ship.BrakeDamping <- profile.Brake
         ship.CruiseSpeed <- ShipCatalog.cruise hull fleet.Kit trained
-        let boost = if daa then 150.0 elif raupe then 24.0 elif khar then 95.0 elif zhir then 88.0 elif mhor then 58.0 elif skir then 92.0 else Ship.cutterBoost
+        let boost = if daa then 150.0 elif raupe then 24.0 elif khar then 95.0 elif zhir then 88.0 elif mhor then 58.0 elif skir then 92.0 elif nesh then 90.0 else Ship.cutterBoost
         ship.BoostSpeed <- ShipCatalog.boostSpeedFor boost fleet.Kit
         ship.BrakeAssist <- ShipCatalog.brakeAssist fleet.Active trained
 

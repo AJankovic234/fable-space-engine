@@ -124,8 +124,8 @@ export function report() {
     const gun = volley(0, stage), incoming = { bolts: 2, damage: Math.fround(enemy.LaserDamage) };
     rows.push(`| ${stage.rank} | ${stage.danger} | ${number(boat.hull)}/${number(boat.shield)} | ${pair(boat, gun)} | ${pair(defense(fleet[0], stage), incoming)} | ${number(1000 * gun.interval)} |`);
   }
-  rows.push('', '| Kutterwaffe | Bolzen | Sollabstand (ms) | Kutter | Lastkahn | Sperber | Eisvogel | Sturmfalke | Sozialraupe | Khar-Vulkath | Zhir-Ikath | Mhor-Ghalath | Skir-Uzath |',
-    '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+  rows.push('', '| Kutterwaffe | Bolzen | Sollabstand (ms) | Kutter | Lastkahn | Sperber | Eisvogel | Sturmfalke | Sozialraupe | Khar-Vulkath | Zhir-Ikath | Mhor-Ghalath | Skir-Uzath | Nesh-Arakath |',
+    '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
   for (const kit of [0,2,4,5,6,9,10,11,12]) {
     const gun = volley(kit);
     rows.push(`| ${kit ? kits[kit].Name : 'Serienlaser'} | ${gun.bolts} × ${number(gun.damage)} | ${number(1000 * gun.interval)} | ${fleet.map(h => pair(defense(h), gun)).join(' | ')} |`);

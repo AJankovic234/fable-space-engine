@@ -482,6 +482,18 @@ void shade(vec3 L, vec3 irradiance, vec3 N, vec3 V, float NdotV, float a2, vec3 
     spec += E * F * (PI * D * vis);
 }
 
+// Zweifacher Herzschlag, der vom Kopf nach achtern durch den Leib läuft.
+float heartbeat(float z) {
+    float t = fract(uTime * 0.62 - z * 0.055);
+    vec2 d = (vec2(t) - vec2(0.12, 0.30)) * vec2(15.0, 12.0);
+    return exp(-d.x * d.x) + 0.6 * exp(-d.y * d.y);
+}
+// Dreht den Farbton um die Grauachse, von Kupfer über Purpur nach Blau und Grün.
+vec3 turnHue(vec3 c, float angle) {
+    float s = sin(angle), k = cos(angle);
+    return max(c * k + vec3(c.y - c.z, c.z - c.x, c.x - c.y) * (s * 0.57735) + dot(c, vec3(0.33333)) * (1.0 - k), 0.0);
+}
+
 void main() {
     vec3 albedo = vColor.rgb;
     // Additive effects stay linear in brightness and avoid all surface work.
@@ -494,16 +506,19 @@ void main() {
     vec3 faceN = N;
     vec3 V = normalize(uCameraPos - vWorldPos);
     // Plasmaadern: Der Strom läuft nach achtern, feine Entladungen zucken durch den Kanal.
-    // Von vorn gesehen ist der Schlauch heller als am Rand, das gibt ihm Rundung.
+    // Der Rand ist satt gefärbt, der zugewandte Kern fast weiß: So wirkt der Schlauch gefüllt.
     if (vSurface > 4.5 && uMaterial <= 0.5) {
         float near = 1.0 - smoothstep(0.03, 0.16, length(fwidth(vLocalPos)));
         float run = grain(vec3(vLocalPos.xy * 4.2, vLocalPos.z * 3.1 - uTime * 2.3));
         float bolt = 1.0 - abs(2.0 * grain(vec3(vLocalPos.xy * 7.5 + uTime * 0.6, vLocalPos.z * 6.0 - uTime * 3.7)) - 1.0);
         float arc = pow(bolt, 9.0) * near * vColor.a;
-        float core = 0.62 + 0.62 * pow(max(dot(N, V), 0.0), 1.4);
-        float breath = 0.93 + 0.07 * sin(uTime * 2.4 + vLocalPos.z * 1.7);
+        float peak = max(max(albedo.r, albedo.g), max(albedo.b, 0.001));
+        vec3 deep = pow(max(albedo, 0.0) / peak, vec3(1.75)) * peak;
+        float face = max(dot(N, V), 0.0);
+        float core = face * face * mix(1.0, smoothstep(0.30, 0.78, run), 0.75 * near);
         vec3 spark = mix(vec3(1.5, 0.62, 0.30), vec3(1.7, 1.25, 0.70), smoothstep(-0.2, 0.5, albedo.r - albedo.b));
-        vec3 emission = max(albedo, 0.0) * core * breath * mix(1.0, 0.66 + 0.68 * run, 0.35 + 0.65 * near) + spark * arc;
+        vec3 emission = deep * (0.42 + 0.38 * face) + (deep * 0.95 + 0.20 * peak * peak) * core;
+        emission = emission * (0.86 + 0.34 * heartbeat(vLocalPos.z)) + spark * arc;
         outColor = vec4(uHdr ? emission : displayColor(emission), 1.0);
         return;
     }
@@ -517,6 +532,9 @@ void main() {
     bool rubber = surface > 2.5 && surface < 3.5;
     bool chitin = surface > 3.5;
     float film = 0.0;       // Dicke der schillernden Schicht (Chitin)
+    float glowing = vColor.a;
+    // Streulicht der Adern im Panzer und Gewebe schlägt mit dem Puls (XenoLight).
+    if (rubber || chitin) glowing *= 0.80 + 0.45 * heartbeat(vLocalPos.z);
 
     if (uMaterial > 0.5) {
         // Das Mesh hat Radius 1, das Muster wuechse also mit dem Brocken mit. Grosse
@@ -621,15 +639,39 @@ void main() {
         plateVar = mix(0.5,batch,fade);
         specScale = clamp(1.2+0.55*(batch-0.5)*fade+0.6*lip-0.65*seam-0.55*wear,0.38,2.0);
     } else if (chitin) {
-        // Gewachsener Panzer: Wolken im Grundton, darüber feine Wachstumslinien längs.
-        // Die Schichtdicke schwankt mit den Wolken und verschiebt später den Schillerton.
-        float fade = 1.0 - smoothstep(0.012, 0.060, length(fwidth(vLocalPos)));
-        float cloud = grain(vLocalPos * vec3(2.3, 2.9, 1.5) + 4.0);
-        float mottle = grain(vLocalPos * vec3(8.5, 9.5, 5.0) + 21.0);
-        float fibre = grain(vLocalPos * vec3(26.0, 30.0, 4.6) + cloud * 6.0);
-        film = 0.66 * cloud + 0.22 * mottle + 0.12 * mix(0.5, fibre, fade);
-        albedo *= mix(0.66, 1.24, cloud) * mix(0.80, 1.14, mottle) * mix(1.0, 0.76 + 0.44 * fibre, fade);
-        specScale = mix(1.0, 0.66 + 0.66 * fibre, fade) * mix(0.72, 1.20, mottle);
+        // Gewachsener Panzer: Zuwachsstreifen quer, eingestochene Poren und feine Fasern
+        // längs ergeben ein echtes Relief. Jede Lage blendet aus, bevor sie flimmert. Die
+        // breiten Wülste tragen den großen Rumpf der Fregatte aus der Ferne.
+        float texel = length(fwidth(vLocalPos));
+        float fine = 1.0 - smoothstep(0.006, 0.030, texel);
+        float broad = 1.0 - smoothstep(0.05, 0.22, texel);
+        float cloud = grain(vLocalPos * vec3(1.3, 1.6, 0.9) + 4.0);
+        float mottle = grain(vLocalPos * vec3(6.5, 7.5, 3.6) + 21.0);
+        float fibre = grain(vLocalPos * vec3(34.0, 38.0, 5.0) + cloud * 6.0);
+        float growth = vLocalPos.z + 0.42 * cloud + 0.07 * mottle - 0.17 * abs(vLocalPos.x);
+        vec2 lamella = fract(growth * vec2(11.0, 0.95));
+        // Jede Lamelle steigt sanft an und bricht zur nächsten steil ab.
+        vec2 crest = lamella * (1.0 - smoothstep(vec2(0.84), vec2(1.0), lamella));
+        float ring = crest.x, swell = crest.y;
+        vec2 tilt = vec2(1.0) - smoothstep(vec2(0.80), vec2(0.88), lamella) * vec2(4.0, 3.6);
+        vec3 pore = vLocalPos * 19.0, pit = floor(pore);
+        vec3 well = fract(pore) - 0.34 - 0.32 * vec3(hash31(pit), hash31(pit + 17.0), hash31(pit + 41.0));
+        float depth = length(well);
+        float dent = (1.0 - smoothstep(0.08, 0.26, depth)) * smoothstep(0.50, 0.66, mottle);
+        // Steigung im Schiffssystem. Sie wird je Pixel gerechnet und erst danach auf die
+        // Fläche gelegt, Bildschirmableitungen des Musters gäben Treppen an den Kanten.
+        float strength = smoothstep(0.25, 0.80, cloud);
+        vec3 incline = vec3(-0.17 * sign(vLocalPos.x), 0.0, 1.0) * (0.105 * tilt.x * fine * strength + 0.060 * tilt.y * broad * strength);
+        incline += well / max(depth, 0.02) * dent * smoothstep(0.02, 0.12, depth) * 0.55 * fine;
+        vec3 dx = dFdx(vWorldPos), dy = dFdy(vWorldPos);
+        vec3 tx = cross(dy, N), ty = cross(N, dx);
+        float det = dot(dx, tx);
+        vec3 slope = (tx * dot(incline, dFdx(vLocalPos)) + ty * dot(incline, dFdy(vLocalPos))) * vScale * sign(det) / max(1e-9, abs(det));
+        N = normalize(N - slope / max(1.0, length(slope) * 1.3));
+        film = 0.72 * cloud + 0.28 * mottle;
+        albedo *= mix(0.58, 1.06, cloud) * mix(1.0, mix(1.0, 0.76 + 0.38 * ring, strength) * (1.0 - 0.50 * dent) * (0.84 + 0.30 * fibre), fine)
+                * mix(1.0, 0.80 + 0.34 * swell, broad * strength);
+        specScale = mix(1.0, 0.70 + 0.55 * ring - 0.45 * dent, fine) * mix(0.85, 1.12, mottle);
     } else if (uSpecular > 0.05) {
         // Prozedurale Rumpfplatten (Haupt- & Mikro-Panellinien + Kantenabnutzung) fuer Schiffe, Turret und Stationen.
         float detailFade = 1.0 - smoothstep(0.015, 0.075, length(fwidth(vLocalPos)));
@@ -667,6 +709,8 @@ void main() {
     vec3 specTint = (uMaterial <= 0.5) ? mix(vec3(1.0), albedo / max(max(albedo.r, albedo.g), max(albedo.b, 0.04)), 0.18) : vec3(1.0);
     vec3 f0 = vec3(0.08 * uSpecular) * specTint;
     float kd = 1.0;
+    float coat = 0.0;       // nasser Klarlack über dem Chitin
+    vec3 lacquer = vec3(1.0);   // Farbe, die der Käferschiller dem Glanz gibt
     if (metal) {
         // Blankes Metall: Die Farbe ist die Reflexionsfarbe, kein Diffusanteil.
         f0 = min(albedo * 1.1 + 0.04, vec3(0.92));
@@ -681,14 +725,20 @@ void main() {
         f0 = vec3(0.028);
         rough = max(rough, 0.8);
     } else if (chitin) {
-        // Dünne Schichten: Der Glanz wandert mit Blickwinkel und Schichtdicke von Bronze
-        // über Violett nach Türkis. Der Grundton darunter bleibt dunkel.
-        float turn = 0.90 * (1.0 - max(dot(N, V), 0.0)) + 1.10 * film - 0.46;
-        vec3 sheen = mix(vec3(0.52, 0.36, 0.24), vec3(0.42, 0.28, 0.45), smoothstep(0.14, 0.46, turn));
-        sheen = mix(sheen, vec3(0.18, 0.44, 0.44), smoothstep(0.40, 0.76, turn));
-        f0 = sheen * 0.38 + albedo * 0.35;
+        // Dünne Schichten wie beim Prachtkäfer: Der Glanz trägt den Grundton des Tiers und
+        // wandert mit Blickwinkel und Schichtdicke durch den Farbkreis.
+        vec3 pure = vColor.rgb / max(max(vColor.r, vColor.g), max(vColor.b, 0.01));
+        pure = clamp(mix(vec3(dot(pure, vec3(0.33333))), pure, 1.20), 0.0, 1.0);
+        float turn = 1.9 * (1.0 - max(dot(N, V), 0.0)) + 1.5 * film - 1.05;
+        // Verdeckte Stellen (dunkler Grundton aus XenoLight) spiegeln kaum.
+        float open = smoothstep(0.0, 0.055, max(vColor.r, max(vColor.g, vColor.b)));
+        lacquer = turnHue(pure, turn);
+        f0 = (lacquer * 0.155 + albedo * 0.42) * mix(0.15, 1.0, open);
+        lacquer = mix(vec3(1.0), lacquer / max(max(lacquer.r, lacquer.g), max(lacquer.b, 0.01)), 0.62);
+        specScale *= mix(0.35, 1.0, open);
+        coat = open;
         kd = 0.84;
-        rough = clamp(rough * 0.98, 0.26, 1.0);
+        rough = clamp(rough * 0.92, 0.26, 1.0);
     }
     float a = rough * rough;
     // Direkte Lichter nicht schaerfer als Rauheit 0,14 (Glas 0,2): Sonst flimmert der
@@ -725,6 +775,16 @@ void main() {
     vec3 reflection = skyRadiance(reflect(-V, N), rough) * envF * (glass ? 1.8 : mix(hemiAo, 1.0, 0.5));
     vec3 base = albedo * kd * (diff + ambient);
     vec3 gloss = (spec + reflection) * clamp(specScale, 0.3, 1.0);
+    if (coat > 0.0) {
+        gloss *= lacquer;
+        // Zweite, glatte Schicht: ein scharfer Sonnenpunkt und ein Hauch Himmel am Rand.
+        vec3 sheer = normalize(mix(N, faceN, 0.55)), H = normalize(uSunDir + V);
+        float NdotH = max(dot(sheer, H), 0.0), facing = max(dot(sheer, V), 0.0);
+        float d = NdotH * NdotH * (0.0016 - 1.0) + 1.0;
+        float fresnel = 0.045 + 0.955 * pow(1.0 - facing, 5.0);
+        gloss += uSunColor * (sunVis * max(dot(sheer, uSunDir), 0.0) * min(0.045 * 0.25 * 0.0016 / (d * d), 2.2) * coat);
+        gloss += skyRadiance(reflect(-V, sheer), 0.15) * (fresnel * 0.42 * coat);
+    }
 
     // Cool reflected nebula light separates the unlit silhouettes from space, tinted gently by the sector ambient.
     float rim = pow(1.0 - NdotV, 3.0);
@@ -735,13 +795,14 @@ void main() {
     // Sonnenseitiger Streiflicht-Saum fuer klare Silhouetten gegen den Weltraum.
     float sunRim = rim * smoothstep(-0.22, 0.72, dot(N, uSunDir)) * sunVis;
     rims += uSunColor * sunRim * (uMaterial > 0.5 ? 0.14 : 0.20);
-    if (chitin) rims += mix(vec3(0.13, 0.08, 0.19), vec3(0.06, 0.16, 0.18), film) * rim * 0.62;
+    if (chitin) rims *= 0.45;
+    if (chitin) rims += f0 * (rim * 0.55);
 
     // Emissive blendet von "beleuchtet" zu "selbstleuchtend" und pusht Leuchtteile leicht ueber 1.0 fuer sattere Highlights.
     // Glas spiegelt vor dem Kabinenlicht: Seine Spiegelung liegt ueber dem Leuchten.
-    vec3 emissiveGlow = albedo * (1.0 + vColor.a * 0.45);
-    vec3 color = glass ? mix(base + rims, emissiveGlow, vColor.a) + gloss
-                       : mix(base + gloss + rims, emissiveGlow, vColor.a);
+    vec3 emissiveGlow = (chitin || rubber ? vColor.rgb : albedo) * (1.0 + glowing * 0.45);
+    vec3 color = glass ? mix(base + rims, emissiveGlow, glowing) + gloss
+                       : mix(base + gloss + rims, emissiveGlow, min(glowing, 1.0));
 
     // Kosmischer Distanznebel laesst weit entfernte Asteroiden und Stationen weich in die dunkle Sektorfarbe abtauchen.
     float camDist = length(uCameraPos - vWorldPos);

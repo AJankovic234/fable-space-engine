@@ -148,6 +148,8 @@ module Sound =
             // Zhir-Ikath: heller, kurzer Wurf ohne Laserschub. Sechs davon folgen dicht aufeinander.
             // Stachel des Skir-Uzath: die Sehne schnellt aus dem Köcher.
             25: { key: "weapon_scatter",  gain: 0.92, jitter: 0.040, wet: 0.13, width: 0.10, heavy: 0.0,  heavyRate: 1.0,  pitch: 1.44, decay: 0.110, cutoff: 7600 },
+            // Giftdorn der Nesh-Arakath: trockenes Spucken, zehnmal je Sekunde.
+            26: { key: "weapon_repeater", gain: 0.88, jitter: 0.060, wet: 0.08, width: 0.26, heavy: 0.0,  heavyRate: 1.0,  pitch: 1.36, decay: 0.074, cutoff: 6600 },
             24: { key: "weapon_rail",     gain: 0.72, jitter: 0.050, wet: 0.12, width: 0.24, heavy: 0.0,  heavyRate: 1.0,  pitch: 1.62, decay: 0.120, cutoff: 9800 },
         };
 
@@ -1464,6 +1466,27 @@ module Sound =
                 if (sp.atten <= 0.06) return;
                 playChen(0.18 * sp.atten, 1.08 * jitter(CHEN.jitter), (3200 + 5600 * sp.atten) * sp.cutoffMul, sp.pan);
             },
+            // Netze der Nesh-Arakath: 0 Wurf, 1 Falle, 2 Fang, 3 Bersten des Gifts, 4 Aufreißen.
+            silkAt(kind, x, y, z) {
+                const sp = spatialize(x, y, z, 560.0, kind === 4 ? 1.0 : 0.0);
+                if (sp.atten <= 0.05) return;
+                const g = sp.atten, cut = f => f * sp.cutoffMul;
+                if (kind === 0) {
+                    playSample("weapon_scatter", 0.30 * g, 0.84 * jitter(0.04), cut(5200), sp.pan, 0.20, 0.0, 240, 0.20);
+                    playSample("retro_thrust", 0.16 * g, 1.72 * jitter(0.05), cut(6800), sp.pan, 0.22, 0.03, 600);
+                } else if (kind === 1) {
+                    playSample("hull_creak", 0.24 * g, 1.56 * jitter(0.05), cut(4200), sp.pan, 0.24, 0.0, 240, 0.30);
+                    playSample("retro_thrust", 0.12 * g, 1.34, cut(5200), sp.pan, 0.26, 0.06, 500);
+                } else if (kind === 2) {
+                    playSample("weapon_scatter", 0.34 * g, 0.58 * jitter(0.04), cut(3800), sp.pan, 0.26, 0.0, 120, 0.24);
+                    playSample("hull_creak", 0.30 * g, 1.16 * jitter(0.05), cut(3200), sp.pan, 0.28, 0.05, 140, 0.44);
+                } else if (kind === 3) {
+                    playSample("weapon_cryo", 0.34 * g, 0.62 * jitter(0.04), cut(5200), sp.pan, 0.28, 0.0);
+                    playSample("exp_sub_1", 0.22 * g, 1.12, cut(760), sp.pan, 0.20, 0.01);
+                } else {
+                    playSample("weapon_scatter", 0.30, 1.18 * jitter(0.04), 6400, 0.0, 0.18, 0.0, 300, 0.16);
+                }
+            },
             fx(kind) {
                 if (kind === 0) {
                     // Zielaufschaltung (crisp, dezent, kein 08/15-Piepsen)
@@ -1887,6 +1910,9 @@ module Sound =
     [<Emit("$0 && $0.chenDefense($1, $2, $3)")>]
     let private emitChenDefense (_h: obj) (_x: float) (_y: float) (_z: float) : unit = jsNative
 
+    [<Emit("$0 && $0.silkAt($1, $2, $3, $4)")>]
+    let private emitSilkAt (_h: obj) (_kind: int) (_x: float) (_y: float) (_z: float) : unit = jsNative
+
     [<Emit("$0 && $0.macroCannonAt($1, $2, $3)")>]
     let private emitMacroCannonAt (_h: obj) (_x: float) (_y: float) (_z: float) : unit = jsNative
 
@@ -2215,6 +2241,15 @@ module Sound =
     let chenDefense (s: SoundEngine) (position: Vec3) =
         if not s.Muted then
             try emitChenDefense s.Handle position.X position.Y position.Z with _ -> ()
+
+    // Nesh-Arakath: Netze und Gift. Der eigene Wurf klingt immer nah.
+    let private silk (s: SoundEngine) kind (p: Vec3) =
+        if not s.Muted then
+            try emitSilkAt s.Handle kind p.X p.Y p.Z with _ -> ()
+    let netThrown s position trap = silk s (if trap then 1 else 0) position
+    let netted s position = silk s 2 position
+    let venomBurst s position = silk s 3 position
+    let webTorn s = silk s 4 Vec3.zero
 
     let macroCannonAt (s: SoundEngine) (pos: Vec3) =
         if not s.Muted then

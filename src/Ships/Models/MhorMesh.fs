@@ -42,9 +42,9 @@ module MhorMesh =
     //  Farben: tiefes Pflaumenbraun und Bronze, Glut aus Bernstein, Augen violett
     // ---------------------------------------------------------------------------------
 
-    let private plum = v 0.084 0.044 0.094
-    let private umber = v 0.098 0.056 0.040
-    let private bronze = v 0.162 0.108 0.052
+    let private plum = v 0.066 0.020 0.066
+    let private umber = v 0.098 0.034 0.024
+    let private bronze = v 0.170 0.090 0.030
 
     let private grown (p: Vec3) =
         let n = noise (p * 0.62 + v 3.0 7.0 1.0)
@@ -54,7 +54,7 @@ module MhorMesh =
     let private ember k unrest = MeshColor.plasma (1.25 * k) (0.50 * k) (0.10 * k) unrest
     let private violet k = MeshColor.plasma (0.50 * k) (0.20 * k) (1.10 * k) 0.30
     let private lamp = MeshColor.glow 1.0 0.86 0.62 1.0
-    let private coat = XenoKit.coat grown (ember 1.05 0.20)
+    let private coat = XenoKit.coat grown (v 0.540 0.270 0.160) (ember 1.05 0.20)
     let private shell = coat.Shell
     let private hem = coat.Hem
 
@@ -80,7 +80,7 @@ module MhorMesh =
         let high = if c >= 0.0 then top - mid else mid - bottom
         v (half * s) (mid + high * c) z, Vec3.normalize (v (s / max 0.1 half) (c / max 0.1 high) 0.0)
 
-    /// Gewebe unter dem Panzer. In den Fugen des Hinterleibs glimmt es.
+    /// Gewebe unter dem Panzer. In den Fugen glimmt es, am Hinterleib am stärksten.
     let private core pen =
         let n, steps = 18, 32
         let z i = mix -10.4 12.9 (float i / float steps)
@@ -92,7 +92,8 @@ module MhorMesh =
         let tones =
             grid |> Array.mapi (fun i ring ->
                 ring |> Array.mapi (fun k _ ->
-                    if i % 2 = 1 && z i > 5.6 && z i < 11.5 then ember 0.55 0.45
+                    if i % 2 = 1 && z i > 5.6 && z i < 11.5 then ember 0.70 0.45
+                    elif i % 2 = 1 && z i > -9.0 && z i < 5.0 then ember 0.40 0.40
                     else sinew ((if i % 2 = 0 then 0.80 else 0.34) * (if k % 2 = 0 then 1.0 else 0.72))))
         round pen (fun () ->
             sheet pen grid tones (fun i _ m ->
@@ -138,7 +139,7 @@ module MhorMesh =
     let private throat pen =
         let centre = v 0.0 -0.55 -11.35
         turned pen 20 centre [| -0.95, 1.45; -0.55, 1.62; 0.15, 1.55; 0.75, 1.20 |]
-            (fun i -> if i = 0 then burnished elif i = 1 then gunmetal else iron) false
+            (fun i -> if i = 0 then sinew 1.15 elif i = 1 then sinew 0.70 else dark) false
         turned pen 20 centre [| -0.95, 1.45; -0.62, 1.16; -0.30, 0.92; 0.05, 0.66; 0.35, 0.40 |]
             (fun i -> [| sinew 0.8; ember 0.55 0.5; sinew 0.5; ember 1.25 0.7 |].[i]) true
         disc pen 20 (centre + v 0.0 0.0 0.35) 0.42 lamp (-Vec3.unitZ)
@@ -181,16 +182,23 @@ module MhorMesh =
                 let x, y = pitch * (float i + 0.5 * float (abs j % 2)), pitch * 0.866 * float j
                 let rho = sqrt (x * x + y * y)
                 if rho < 1.35 then
-                    let c = Vec3.lerp (v 0.66 0.40 1.10) (v 0.09 0.03 0.18) (clamp01 (0.18 + rho / 1.25 + 0.55 * (hash (float i) (float j) 5.0 - 0.5)))
-                    let tone k = MeshColor.glass (min 1.4 (c.X * k)) (min 1.4 (c.Y * k)) (min 1.4 (c.Z * k)) 0.42
-                    let corner k (scale: float) lift =
+                    let own = 0.75 + 0.50 * hash (float i) (float j) 5.0
+                    let tone x y k =
+                        // Dunkler Sehfleck, darum ein violetter Brand, der zum Lid hin erlischt.
+                        let rho = sqrt (x * x + y * y)
+                        let fire = smooth 0.14 0.50 rho * (1.0 - smooth 0.60 1.30 rho) * own
+                        let c = Vec3.lerp (v 0.026 0.010 0.050) (Vec3.lerp (v 0.50 0.06 1.05) (v 1.25 0.50 1.10) (fire * fire)) fire * k
+                        MeshColor.glass (min 1.4 c.X) (min 1.4 c.Y) (min 1.4 c.Z) (0.16 + 0.70 * fire)
+                    let plan k (scale: float) =
                         let a = rad (30.0 + 60.0 * float k)
                         let r = pitch * 0.5774 * scale
-                        fst (place (x + cos a * r) (y + sin a * r) lift)
+                        x + cos a * r, y + sin a * r
+                    let corner k scale lift = let x, y = plan k scale in fst (place x y lift)
+                    let shine k light = let x, y = plan k 0.90 in tone x y light
                     let top, out = place x y 0.045
                     round pen (fun () ->
                         for k in 0 .. 5 do
-                            tri pen top (corner k 0.90 0.020) (corner (k + 1) 0.90 0.020) (tone 1.35) (tone 0.88) (tone 0.88) out)
+                            tri pen top (corner k 0.90 0.020) (corner (k + 1) 0.90 0.020) (tone x y 1.20) (shine k 0.92) (shine (k + 1) 0.92) out)
         // Lid über dem Auge.
         let lid u w =
             onEye (rad (mix (58.0 - 26.0 * Math.Pow(1.0 - abs w, 1.4)) 140.0 u)) (rad (mix 20.0 160.0 ((w + 1.0) * 0.5))) 0.0
@@ -233,16 +241,22 @@ module MhorMesh =
                     [| s0, c0; s1, c0; s1, c1; s0, c1 |]
                 // Die vordere Zellenreihe ist gepanzert, dahinter liegt durchscheinende Haut.
                 let k = 0.60 + 0.75 * hash (float i) (float j) (w.Chord * 9.0)
-                let tint = Vec3.lerp (v 0.075 0.030 0.085) (v 0.420 0.150 0.090) (smooth 0.20 0.95 ((c0 + c1) * 0.5)) * k
+                let membrane (s, c) =
+                    // An der Zellkante zur Ader hin glüht die Haut, außen läuft sie ins Violette aus.
+                    let near = Math.Pow(1.0 - (c - c0) / max 1e-6 (c1 - c0), 1.5)
+                    let hue = Vec3.lerp (v 0.560 0.130 0.040) (v 0.210 0.050 0.260) (smooth 0.35 1.0 (0.6 * s + 0.6 * c))
+                    let c = hue * (k * (0.14 + 0.62 * near))
+                    MeshColor.glass c.X c.Y c.Z (0.10 + 0.30 * near)
                 for face in sides do
                     let at lift (s, c) = let p, n = onVane w s c in p + n * (face * lift)
                     let out = snd (onVane w ((s0 + s1) * 0.5) ((c0 + c1) * 0.5)) * face
-                    let cell =
-                        if j = 0 then shell (0.80 + 0.30 * hash (float i) 1.0 2.0) (at 0.0 (s0, c0))
-                        else MeshColor.glass tint.X tint.Y tint.Z 0.20
+                    let cell place =
+                        if j = 0 then shell (0.80 + 0.30 * hash (float i) 1.0 2.0) (at 0.0 (s0, c0)) else membrane place
                     let lift = if j = 0 then w.Spar * 0.34 else w.Spar * 0.10
                     let rim, pane = corners 0.0 |> Array.map (at lift), corners 0.07 |> Array.map (at (lift * 0.7))
-                    quad pen pane.[0] pane.[1] pane.[2] pane.[3] cell out
+                    let tones = corners 0.07 |> Array.map cell
+                    tri pen pane.[0] pane.[1] pane.[2] tones.[0] tones.[1] tones.[2] out
+                    tri pen pane.[0] pane.[2] pane.[3] tones.[0] tones.[2] tones.[3] out
                     for e in 0 .. 3 do
                         let f = (e + 1) % 4
                         quad pen rim.[e] rim.[f] pane.[f] pane.[e] iron out
@@ -302,9 +316,8 @@ module MhorMesh =
             let out, side = v (cos a) (sin a) 0.0, v -(sin a) (cos a) 0.0
             block pen (at -0.45 + out * (1.00 * k)) (side * (0.24 * k)) (out * (0.055 * k)) (Vec3.unitZ * (0.43 * k)) (if i % 2 = 0 then gunmetal else burnished)
         turned pen 16 exit [| 0.0, r; 0.0, r * 0.91 |] (fun _ -> iron) false
-        turned pen 16 exit [| 0.0, r * 0.91; -0.30 * k, r * 0.86; -0.70 * k, r * 0.74; -1.05 * k, r * 0.60 |]
-            (fun i -> if i = 0 then MeshColor.glow 0.22 0.09 0.02 0.35 elif i = 1 then MeshColor.glow 0.66 0.28 0.07 0.60 else MeshColor.glow 1.0 0.56 0.18 0.85) true
-        disc pen 16 (at -1.05) (r * 0.60) lamp Vec3.unitZ
+        bell pen 16 exit [| 0.0, r * 0.91; -0.30 * k, r * 0.86; -0.70 * k, r * 0.74; -1.05 * k, r * 0.60 |]
+            (v 0.90 0.30 0.04) (v 1.20 0.62 0.20)
 
     let private engines pen =
         let big, r = ShipHardpoints.mhorDrives.[1]
@@ -319,10 +332,11 @@ module MhorMesh =
         horn pen [| v 4.10 0.78 8.20; v 4.50 1.35 9.20; v 4.75 1.70 10.60; v 4.80 1.85 12.10 |] 0.30 0.55 Vec3.unitZ 1.0
 
     let private crest pen =
-        horn pen [| v 1.15 1.75 -8.60; v 1.95 2.70 -7.50; v 2.75 3.25 -5.90; v 3.15 3.45 -3.90 |] 0.42 0.60 Vec3.unitY 1.0
-        horn pen [| v 2.90 1.15 -8.10; v 4.05 1.60 -7.10; v 4.85 1.85 -5.60; v 5.20 1.90 -3.90 |] 0.34 0.60 Vec3.unitY 0.95
-        horn pen [| v 3.90 0.70 -2.40; v 4.95 0.95 -1.30; v 5.60 1.05 0.10; v 5.90 1.00 1.70 |] 0.30 0.60 Vec3.unitY 0.9
-        horn pen [| v 3.20 1.00 1.60; v 4.10 1.45 2.80; v 4.55 1.70 4.20; v 4.65 1.75 5.60 |] 0.28 0.60 Vec3.unitY 0.9
+        // Die Dornen wachsen steil aus dem Panzer und krümmen sich erst danach nach achtern.
+        horn pen [| v 1.10 1.70 -8.10; v 1.62 2.62 -7.70; v 2.02 3.22 -6.90; v 2.20 3.52 -5.60 |] 0.46 0.85 Vec3.unitZ 1.0
+        horn pen [| v 2.80 0.80 -8.20; v 4.05 1.30 -7.95; v 5.10 1.80 -7.10; v 5.75 2.25 -5.70 |] 0.44 0.80 Vec3.unitZ 1.0
+        horn pen [| v 3.70 0.40 -2.60; v 4.95 0.95 -2.30; v 5.95 1.62 -1.35; v 6.50 2.30 0.10 |] 0.42 0.80 Vec3.unitZ 0.95
+        horn pen [| v 2.90 0.70 1.50; v 4.05 1.30 1.80; v 4.95 2.05 2.75; v 5.40 2.80 4.20 |] 0.38 0.80 Vec3.unitZ 0.95
 
     /// Nesselwimpern der Raketenabwehr: ein Büschel kurzer Halme um eine glimmende Warze.
     let private cilia pen (socket: Vec3) =
@@ -414,7 +428,7 @@ module MhorMesh =
     /// Rumpf und Vertexbereiche seiner Montageplatten.
     let mounted () : MeshData * LauncherPlates =
         let b, parts, plates = build ()
-        PlayerNormals.finish parts (b.Build()), plates
+        PlayerNormals.finish parts (b.Build()) |> XenoLight.bake, plates
 
     let model () : MeshData = fst (mounted ())
 

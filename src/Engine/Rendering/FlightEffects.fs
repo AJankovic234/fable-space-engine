@@ -93,13 +93,14 @@ let internal pushLasers (scene: Scene) (backstep: float) mounts =
                 WeaponVisuals.contacts fx target alpha mesh scene.EnemyScale.X
     | None -> ()
 
-    // Fregatte und Zehrer bringen ihre Organe mit, gleich auf welcher Seite sie stehen.
+    // Fregatte, Zehrer und Netzwerferin bringen ihre Organe mit, gleich auf welcher Seite sie stehen.
     let alpha = 1.0 - backstep / PhysicsStep
     let organs (ship: Ship) =
-        if ship.Mhor.IsSome || ship.Skir.IsSome then
+        if ship.Mhor.IsSome || ship.Skir.IsSome || ship.Nesh.IsSome then
             let draw position rotation outside =
                 WeaponVisuals.mother fx scene.Hardware ship position rotation alpha outside
                 WeaponVisuals.stinger fx scene.Hardware ship position rotation alpha outside
+                WeaponVisuals.weaver fx scene.Hardware ship position rotation alpha outside
             match mounts with
             | Some (position, rotation, _) when obj.ReferenceEquals(ship, scene.World.Player) ->
                 draw position rotation (scene.Camera.Mode = Chase && scene.Sortie.Role <> CapitalFlight.Bomber)
@@ -108,6 +109,31 @@ let internal pushLasers (scene: Scene) (backstep: float) mounts =
     organs scene.World.Player
     scene.World.Wingman |> Option.iter organs
     for ship in scene.World.Enemies do organs ship
+
+    // Dornen, Kokon und Nähte hängen an der Beute, auch am eigenen Schiff.
+    let place (ship: Ship) =
+        match mounts with
+        | Some (position, rotation, _) when obj.ReferenceEquals(ship, scene.World.Player) -> struct (position, rotation)
+        | _ -> struct (Vec3.lerp ship.PrevPosition ship.Position alpha, Quat.slerp ship.PrevRotation ship.Rotation alpha)
+    let wrapped (ship: Ship) =
+        let struct (position, rotation) = place ship
+        WeaponVisuals.webbed fx scene.Hardware ship position rotation
+    let sewn (a: Ship) (b: Ship) =
+        if a.Alive && b.Alive && a.Web.Group <> 0 && a.Web.Group = b.Web.Group then
+            let struct (pa, _) = place a
+            let struct (pb, _) = place b
+            WeaponVisuals.seam fx scene.Hardware a pa b pb
+    wrapped scene.World.Player
+    scene.World.Wingman |> Option.iter (fun wing ->
+        wrapped wing
+        sewn scene.World.Player wing)
+    let enemies = scene.World.Enemies
+    for i in 0 .. enemies.Length - 1 do
+        wrapped enemies.[i]
+        if enemies.[i].Web.Group <> 0 then
+            // Vom Ersten aus sternförmig: ein Faden je Schiff statt jeder mit jedem.
+            let first = enemies |> Array.findIndex (fun ship -> ship.Alive && ship.Web.Group = enemies.[i].Web.Group || obj.ReferenceEquals(ship, enemies.[i]))
+            if first <> i then sewn enemies.[first] enemies.[i]
 
     for i in 0 .. pool.Count - 1 do
       if pool.Leg.[i] <> 0uy then
@@ -123,6 +149,12 @@ let internal pushLasers (scene: Scene) (backstep: float) mounts =
         let grown = max 0.0 (min 1.0 ((away - (if homeward then 7.0 else 3.0)) / 22.0))
         let turn = Quat(float d.[o + 6], float d.[o + 7], float d.[o + 8], float d.[o + 9])
         WeaponVisuals.sickle fx scene.Hardware p velocity turn homeward grown (float d.[o + 11] + float (i % 2) * 1.9)
+      elif int pool.ShotEffect.[i] = CombatVfx.ThornEffect then
+        let o = i * LaserPool.Stride
+        let velocity = Vec3(float d.[o + 3], float d.[o + 4], float d.[o + 5])
+        let p = Vec3(float d.[o], float d.[o + 1], float d.[o + 2]) - velocity * backstep
+        let age = NeshSystems.reach / (Combat.LaserSpeed * NeshSystems.thornSpeed) - float d.[o + 10]
+        WeaponVisuals.thorn fx scene.Hardware p velocity (max 0.0 (age - backstep))
       else
         let o = i * LaserPool.Stride
         let owner = int pool.Owner.[i]

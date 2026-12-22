@@ -144,6 +144,12 @@ function pilot(sim) {
   c.Fire = sim.reaction <= 0 && distance < options.range && dot(forward(player.Rotation), aim) / aimLength > options.cone;
   // Der Stachel des Skir-Uzath bleibt, bis das Gift wirkt. Loslassen würde ihn vorher herausreißen.
   if (player.Skir?.Stage === 1 || player.Skir?.Stage === 2) c.Fire = player.Skir.Venom < 1;
+  // Die Nesh-Arakath wirft ihr Netz, sobald ein freies Ziel in guter Weite vor dem Bug liegt.
+  if (player.Nesh) {
+    player.Nesh.Favored = sim.target;
+    player.Nesh.Throw = sim.reaction <= 0 && distance > 35 && distance < 260 && enemy.Web.Held <= 0 && enemy.Web.Slick <= 0 &&
+      dot(forward(player.Rotation), to) / distance > 0.97 && !player.Nesh.Nets.some(net => net.Stage === 1);
+  }
 
   if (options.dodge) {
     // Eine sichtbare Aufladung jenseits der Hälfte oder eine laufende Salve in Reichweite: quer wegziehen.

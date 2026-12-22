@@ -108,6 +108,7 @@ module Camera =
     let private zhirChase = Vec3(0.0, 4.0, 13.2)
     let private mhorChase = Vec3(0.0, 11.0, 40.0)
     let private skirChase = Vec3(0.0, 4.9, 14.6)
+    let private neshChase = Vec3(0.0, 5.3, 16.8)
 
     let framePlayer (camera: Camera) (ship: Ship) =
         let chase, cockpit =
@@ -117,6 +118,7 @@ module Camera =
             elif ship.IsZhir then zhirChase, ShipHardpoints.zhirCockpit
             elif ship.Mhor.IsSome then mhorChase, ShipHardpoints.mhorCockpit
             elif ship.Skir.IsSome then skirChase, ShipHardpoints.skirCockpit
+            elif ship.Nesh.IsSome then neshChase, ShipHardpoints.neshCockpit
             else standardChase, ShipHardpoints.playerCockpit
         camera.ChaseOffset <- chase
         camera.CockpitOffset <- cockpit

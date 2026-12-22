@@ -5,9 +5,8 @@ namespace SpaceEngine
 // und mit einer gesperrten Stack-Partition (SCHLEIER-0) und gibt ihm die Kennung
 // Kestrel-04 eines Toten. Danach öffnet sich die Schiffswahl als Voss' Angebot.
 //
-// Die Szene ist ein HTML-Overlay über schwarzem Grund. Ein Film kann später in
-// `VideoFile` eingetragen werden; Voss' Sätze laufen als Untertitel, bis sie vertont
-// sind (`Recorded`). Die Zeitachse ist rein und wird in tests/Story/kestrel-wake.test.mjs geprüft.
+// Drei Filme teilen sich die Zeitachse mit Sprache, Untertiteln und Geräuschen.
+// tests/Story/kestrel-wake.test.mjs prüft auch die Schnitte gegen die Mediendateien.
 
 open Fable.Core
 open Fable.Core.JsInterop
@@ -27,7 +26,6 @@ type WakeState =
 [<RequireQualifiedAccess>]
 module KestrelWake =
     let Speaker = "VOSS"
-    let Channel = "KESTREL · DOCK ZWEI"
     let Heading = "KESTREL · DOCK ZWEI"
     let Subheading = "31 STUNDEN SPÄTER"
 
@@ -35,20 +33,19 @@ module KestrelWake =
     let VideoFile : string option = Some "/assets/intro/kestrel-erwachen.mp4"
 
     let lines : WakeLine[] =
-        [| { Id = "kestrel_wake_01_voss"; Recorded = true; Voice = 7.40
-             Text = "Langsam. Nicht gleich aufsetzen. Die Kalte Ader hat dich einen ganzen Tag lang von draußen reingeschleppt." }
-           { Id = "kestrel_wake_02_voss"; Recorded = true; Voice = 8.10
-             Text = "Kein Name, keine Kennung, nichts im Register. Und in deinem Stack ist ’ne Ecke, die mir der Scanner nicht aufmacht." }
-           { Id = "kestrel_wake_03_voss"; Recorded = true; Voice = 7.40
-             Text = "Geht mich nichts an. Aber weißt du, wie wir so was hier draußen nennen? Lizenzleiche." }
-           { Id = "kestrel_wake_04_voss"; Recorded = true; Voice = 6.97
-             Text = "Ohne SIN gibt dir Kestrel keine Luft. Ich hab noch eine im Schrank: Kestrel-vier. Der Mann braucht sie nicht mehr." }
-           // Voss' neue Schlusssätze (DREHBUCH_UEBERGANG_2601AE.md, V5 und V6).
-           { Id = "kestrel_wake_05_voss"; Recorded = true; Voice = 9.05
-             Text = "Da hinten sind Wracks und Ersatzteile. Bei uns gibt’s nichts geschenkt. Wenn du wieder fliegen willst, musst du dafür arbeiten." }
+        [| { Id = "kestrel_wake_01_voss"; Recorded = true; Voice = 4.32
+             Text = "Hey, ganz ruhig. Ich bin Voss. Weißt du noch, wie du heißt?" }
+           { Id = "kestrel_wake_02_voss"; Recorded = true; Voice = 2.57
+             Text = "Schon gut. Dein Stack verrät mir auch nichts." }
+           { Id = "kestrel_wake_03_voss"; Recorded = true; Voice = 4.16
+             Text = "Ohne Kennung drehen sie dir hier sogar die Luft ab. Wart mal, ich hab da was." }
+           { Id = "kestrel_wake_04_voss"; Recorded = true; Voice = 5.09
+             Text = "Kestrel vier. Die hat ’nem Kurier gehört. Bei dem war ich zu spät." }
+           { Id = "kestrel_wake_05_voss"; Recorded = true; Voice = 4.23
+             Text = "Siehst du die Wracks da hinten? Wenn du mit anpackst, kriegen wir eins davon wieder hoch." }
            // Voss' eigene offene Rechnung mit AETHER: Haken für seine Rolle in Akt III.
-           { Id = "kestrel_wake_06_voss"; Recorded = true; Voice = 10.03
-             Text = "Jeder Rumpf da hinten hat mal jemandem gehört, der mit AETHER noch ’ne Rechnung offen hatte. Siehst ja, wer kassiert hat. Meine ist übrigens auch noch offen." } |]
+           { Id = "kestrel_wake_06_voss"; Recorded = true; Voice = 5.83
+             Text = "Und wenn dir da draußen AETHER über den Weg läuft, ruf mich. Mit denen hab ich noch was zu klären." } |]
 
     /// Bernsteinfarbener Scan des alten Stationsscanners. Die markierte Zeile trägt
     /// den letzten Cyan-Rest der Wraith.
@@ -60,7 +57,7 @@ module KestrelWake =
     let PartitionTag = "[SCHLEIER-0]"
 
     let StampTitle = "KENNUNG ZUGEWIESEN · KESTREL-04"
-    let StampDetail = "KURIER-SIN: TERMINIERT · LOKALE DOCKFREIGABE: VORLÄUFIG\nSAUERSTOFF-KREDIT: GEDECKT"
+    let StampDetail = "DOCKFREIGABE VORLÄUFIG · SAUERSTOFF GEDECKT"
 
     /// Vitalpuls im Doppeltakt (1,8 s wie die Notbake), bis die Luke aufgeht.
     let pulses = [| 0.3; 2.1 |]
@@ -68,11 +65,14 @@ module KestrelWake =
     let HeadAt = 4.0
     let ScanAt = 5.0
     let ScanStep = 1.1
-    let VoiceAt = 8.8
-    let private Gap = 0.35
+    // Schnitt auf Voss, sobald die Luke offen ist.
+    let VoiceAt = HatchAt + 7.0
     /// Nach diesem Satz erscheint der Kennungsstempel.
     let StampLine = 3
-    let private StampHold = 2.4
+    // Zeit nach dem Untertitel. Voss wartet auf eine Antwort, holt die Kennung
+    // aus dem Spind und lässt den Piloten zuletzt einen Blick ins Dock werfen.
+    let private pauses = [| 1.25; 0.11; 2.60; 1.35; 3.30; 0.49 |]
+    let private StampHold = 2.05
     let FadeTime = 1.4
 
     /// Lesezeit eines Satzes, solange er nur als Untertitel läuft.
@@ -86,18 +86,19 @@ module KestrelWake =
         let mutable t = VoiceAt
         for i in 0 .. lines.Length - 1 do
             starts.[i] <- t
-            t <- t + lineLength lines.[i] + Gap
+            t <- t + lineLength lines.[i] + pauses.[i]
             if i = StampLine then t <- t + StampHold
         starts
 
     let lineEnd i = lineStarts.[i] + lineLength lines.[i]
-    let StampAt = lineEnd StampLine + Gap
-    let EndAt = lineEnd (lines.Length - 1) + 0.6
-    /// Ab hier (Satz nach dem Stempel, Film D) blenden Kopfzeile, Scan und Stempel aus.
+    // Im Film leuchtet der Leser 13,70 s nach dem Schnitt auf den Spind auf.
+    let StampAt = lineEnd StampLine + pauses.[StampLine]
+    let EndAt = lineEnd (lines.Length - 1) + Array.last pauses
+    /// Schnitt auf den Wrackplatz nach dem Stempel.
     let ClearAt = lineStarts.[min (lines.Length - 1) (StampLine + 1)]
     let Duration = EndAt + FadeTime
 
-    /// Filme A, C und D nach Startzeit (Szenenzeit, je 16 s). Jeder Film hält am Ende kurz sein letztes Bild.
+    /// Filme A, C und D nach Startzeit. Der nächste Schnitt folgt der Dialogpause.
     let videoClips : (float * string)[] =
         [| HatchAt, "/assets/intro/kestrel-erwachen.mp4"
            lineStarts.[2], "/assets/intro/kestrel-kennung.mp4"
@@ -126,6 +127,18 @@ module KestrelWake =
             if t >= lineStarts.[i] && t < lineEnd i then found <- i
         found
 
+    // Der letzte Satz erscheint erst an der Sprechpause, insbesondere beim Kurier.
+    let private captions =
+        let changes = [| 2.70; 0.0; 2.62; 3.57; 1.48; 4.12 |]
+        lines |> Array.mapi (fun i line ->
+            let split = max (line.Text.LastIndexOf(". ")) (line.Text.LastIndexOf("? "))
+            if split < 0 || changes.[i] = 0.0 then 0.0, line.Text, line.Text
+            else lineStarts.[i] + changes.[i], line.Text.Substring(0, split + 1), line.Text.Substring(split + 2))
+
+    let captionAt i t =
+        let change, first, last = captions.[i]
+        if t < change then first else last
+
     /// Wie viele Scanzeilen schon stehen.
     let scanCount (t: float) =
         if t < ScanAt then 0 else min scanLines.Length (1 + int ((t - ScanAt) / ScanStep))
@@ -148,7 +161,10 @@ module KestrelWake =
                  ScanAt + ScanStep, "scan"
                  ScanAt + ScanStep * float PartitionLine, "glitch"
                  ScanAt + ScanStep * 2.0, "scan"
-                 StampAt, "stamp" |]
+                 lineStarts.[2] + 0.65, "locker"
+                 StampAt, "stamp"
+                 // Erst beim Gang durchs Tor hallt die Werft herein.
+                 lineEnd 4, "yard" |]
               lineStarts |> Array.mapi (fun i at -> at, "line:" + string i) ]
 
     let step (s: WakeState) (dt: float) =
@@ -214,13 +230,13 @@ module KestrelWake =
                     | "hatch" -> api?wakeHatch()
                     | "scan" -> api?wakeScan()
                     | "glitch" -> api?stackGlitch()
+                    | "locker" -> api?wakeLocker()
                     | "stamp" -> api?wakeStamp()
+                    | "yard" -> api?wakeYard()
                     | c when c.StartsWith "line:" ->
                         let idx = int (c.Substring 5)
                         let line = lines.[idx]
-                        if line.Recorded then api?tryVoice(line.Id, 0.18, true, 4, idx = 0)
-                        if idx = 2 then api?wakeLocker()
-                        elif idx = 4 then api?wakeYard()
+                        if line.Recorded then api?tryVoice(line.Id, 0.0, true, 4, idx = 0)
                     | _ -> ()
         s.Cues.Clear()
 
@@ -257,8 +273,11 @@ module KestrelWake =
     /// So viele Sekunden vor seinem Einsatz lädt ein Film vor.
     let PreloadLead = 8.0
 
-    /// Ein stehendes Schlussbild zoomt langsam heran (höchstens 5 %), damit es unter Voss' Sätzen lebt.
-    let holdZoom (hold: float) = 1.0 + min 0.05 (max 0.0 hold * 0.0035)
+    /// Die drei Kamerafahrten reichen bis zum nächsten Schnitt bzw. bis Schwarz.
+    /// Bei einer geänderten Aufnahme keine extreme Zeitlupe oder Zeitraffer erzwingen.
+    let clipRate i duration =
+        let stop = if i + 1 < videoClips.Length then fst videoClips.[i + 1] else Duration
+        min 1.1 (max 0.85 (duration / (stop - fst videoClips.[i])))
 
     let private setClass (node: HTMLElement) (name: string) (on: bool) =
         if not (isNull node) && node.classList.contains name <> on then
@@ -270,7 +289,6 @@ module KestrelWake =
     let private ensureFilm (video: HTMLVideoElement) (file: string) =
         if unbox<string> video?dataset?file <> file then
             video?dataset?file <- file
-            video?style?transform <- ""
             let failedFile = file
             video?onerror <- fun (_: obj) -> markVideoFailed failedFile
             video.src <- file
@@ -296,17 +314,17 @@ module KestrelWake =
                 let startAt, file = videoClips.[active]
                 ensureFilm video file
                 if filmReady video then
-                    let clipTime = t - startAt
                     let dur = unbox<float> video?duration
+                    let rate = if dur > 0.1 then clipRate active dur else 1.0
+                    if abs (unbox<float> video?playbackRate - rate) > 0.001 then video?playbackRate <- rate
+                    let clipTime = (t - startAt) * rate
                     let targetAt = if dur > 0.1 then max 0.0 (min clipTime (dur - 0.04)) else 0.0
                     let cur = unbox<float> video?currentTime
-                    if not (unbox<bool> video?seeking) && abs (cur - targetAt) > 0.35 then
+                    if not (unbox<bool> video?seeking) && abs (cur - targetAt) > 0.12 then
                         video?currentTime <- targetAt
                     if dur > 0.1 && clipTime < dur - 0.05 then
                         if unbox<bool> video?paused then video?play() |> ignore
                     else pauseFilm video
-                    let hold = if dur > 0.1 then clipTime - dur else 0.0
-                    video?style?transform <- (if hold > 0.0 then "scale(" + string (holdZoom hold) + ")" else "")
                     shown <- slotOf active
             let activeSlot = if active >= 0 then slotOf active else -1
             if next >= 0 && slotOf next <> activeSlot && t >= fst videoClips.[next] - PreloadLead then
@@ -332,7 +350,6 @@ module KestrelWake =
             setText (el "wake-heading") Heading
             setText (el "wake-sub") Subheading
             setText (el "wake-speaker") Speaker
-            setText (el "wake-channel") Channel
             setText (el "wake-stamp-title") StampTitle
             setText (el "wake-stamp-detail") StampDetail
             let scan = el "wake-scan"
@@ -363,7 +380,7 @@ module KestrelWake =
                 setClass video "on" false
         if not (isNull root) then
             setClass root "filmed" false
-            setClass root "clear" false
+            setClass root "scanned" false
 
     let sync (s: WakeState) =
         let root = el "kestrel-wake"
@@ -373,6 +390,7 @@ module KestrelWake =
             root?style?setProperty("--wake-fade", string (fade t))
             let head = el "wake-head"
             setHidden head (t < HeadAt)
+            setClass root "scanned" (t >= VoiceAt - 0.45)
             let scan = el "wake-scan"
             let shown = scanCount t
             for i in 0 .. scan.children.length - 1 do
@@ -381,7 +399,6 @@ module KestrelWake =
             if root.classList.contains "glitch" <> glitching then root.classList.toggle "glitch" |> ignore
             let i = activeLine t
             setHidden (el "wake-caption") (i < 0)
-            if i >= 0 then setText (el "wake-text") lines.[i].Text
-            setHidden (el "wake-stamp") (t < StampAt)
-            setClass root "clear" (t >= ClearAt)
+            if i >= 0 then setText (el "wake-text") (captionAt i t)
+            setHidden (el "wake-stamp") (t < StampAt || t >= ClearAt)
             syncVideo root t

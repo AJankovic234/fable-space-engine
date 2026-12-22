@@ -31,6 +31,9 @@ import {
   ShipHardpoints_skirObbCenter as skirCenter, ShipHardpoints_skirObbHalf as skirHalf,
   ShipHardpoints_skirGunLeft as skirLeft, ShipHardpoints_skirGunRight as skirRight,
   ShipHardpoints_skirTurret as skirTurret, DeckCargo_skirMounts as skirMounts,
+  ShipHardpoints_neshObbCenter as neshCenter, ShipHardpoints_neshObbHalf as neshHalf,
+  ShipHardpoints_neshGunLeft as neshLeft, ShipHardpoints_neshGunRight as neshRight,
+  ShipHardpoints_neshTurret as neshTurret, ShipHardpoints_neshThorns as neshThorns, DeckCargo_neshMounts as neshMounts,
   ShipHardpoints_bomberRails as rails,
   DeckCargo_bays as bays, DeckCargo_haulerMounts as haulerMounts, DeckCargo_escortMounts as escortMounts,
   DeckCargo_courierMounts as courierMounts, DeckCargo_daaMounts as daaMounts,
@@ -39,7 +42,7 @@ import { Turret_Mount as standardMount } from "../../build/Game/Combat/Turret.js
 import { ShipCatalog_hulls as catalog } from "../../build/Ships/ShipCatalog.js";
 import { surface } from "../../build/Engine/Rendering/Materials.js";
 
-const names = ["cutter", "hauler", "sparrow", "kingfisher", "sturmfalke", "sozialraupe", "khar-vulkath", "zhir-ikath", "mhor-ghalath", "skir-uzath"];
+const names = ["cutter", "hauler", "sparrow", "kingfisher", "sturmfalke", "sozialraupe", "khar-vulkath", "zhir-ikath", "mhor-ghalath", "skir-uzath", "nesh-arakath"];
 /** Surface class of the grown armour on the alien fighters (Materials.Chitin). */
 const chitin = 4;
 
@@ -96,14 +99,16 @@ test("every player hull stays within one 16-bit mesh and inside the flight envel
       names[i] === "khar-vulkath" ? [kharCenter, kharHalf] :
       names[i] === "zhir-ikath" ? [zhirCenter, zhirHalf] :
       names[i] === "mhor-ghalath" ? [mhorCenter, mhorHalf] :
-      names[i] === "skir-uzath" ? [skirCenter, skirHalf] : [center, half];
+      names[i] === "skir-uzath" ? [skirCenter, skirHalf] :
+      names[i] === "nesh-arakath" ? [neshCenter, neshHalf] : [center, half];
     if (frigate) {
       assert.ok(max[0] - min[0] > 11 && max[2] - min[2] > 18);
       assert.equal(hulls[i].Engines.length, 5);
     }
     assert.ok(max[0] <= obbCenter.X + obbHalf.X + 0.02 && min[0] >= obbCenter.X - obbHalf.X - 0.02, `${names[i]} width ${min[0]}..${max[0]}`);
-    // The abdomen of the Zhir-Ikath and the tail of the Skir-Uzath trail between their two drives.
-    const exhaust = names[i] === "zhir-ikath" || names[i] === "skir-uzath" ? obbCenter.Z + obbHalf.Z + 0.3 : Math.max(...hulls[i].Engines.map(([e]) => e.Z));
+    // The abdomen of the Zhir-Ikath and the tail of the Skir-Uzath trail between their two drives,
+    // so do the spinnerets of the Nesh-Arakath; its hind legs sweep past them on the outside.
+    const exhaust = ["zhir-ikath", "skir-uzath", "nesh-arakath"].includes(names[i]) ? obbCenter.Z + obbHalf.Z + 0.3 : Math.max(...hulls[i].Engines.map(([e]) => e.Z));
     assert.ok(min[2] >= obbCenter.Z - obbHalf.Z - 0.06 && max[2] <= exhaust + 1e-6, `${names[i]} length ${min[2]}..${max[2]}`);
     assert.ok(min[1] >= obbCenter.Y - obbHalf.Y - 0.08 && max[1] <= obbCenter.Y + obbHalf.Y + 0.28, `${names[i]} height ${min[1]}..${max[1]}`);
     assert.ok(max[0] - min[0] > 3.6 && max[2] - min[2] > 4.3, `${names[i]} fills the envelope`);
@@ -161,7 +166,8 @@ test("laser muzzles sit on the gun hardpoints with a free line of fire", () => {
       names[i] === "khar-vulkath" ? [kharLeft, kharRight, kharLowerLeft, kharLowerRight, kharLanceLeft, kharLanceRight] :
       names[i] === "zhir-ikath" ? [zhirLeft, zhirRight] :
       names[i] === "mhor-ghalath" ? [mhorLeft, mhorRight] :
-      names[i] === "skir-uzath" ? [skirLeft, skirRight] : [gunLeft, gunRight];
+      names[i] === "skir-uzath" ? [skirLeft, skirRight] :
+      names[i] === "nesh-arakath" ? [neshLeft, neshRight, ...neshThorns] : [gunLeft, gunRight];
     for (const gun of guns) {
       assert.ok(["sturmfalke", "sozialraupe"].includes(names[i]) ? boreAt(points, gun, 0.22) : nearest(points, gun) < 0.11, `hull ${i}: muzzle at the hardpoint`);
       const blocked = points.some((p) => p[2] < gun.Z - 0.01 && Math.hypot(p[0] - gun.X, p[1] - gun.Y) < 0.09);
@@ -173,7 +179,7 @@ test("laser muzzles sit on the gun hardpoints with a free line of fire", () => {
 const turretMounts = i => names[i] === "sturmfalke" ? [daaTurret, ...daaTurrets] :
   names[i] === "sozialraupe" ? [raupeTurret, ...raupeTurrets] : names[i] === "khar-vulkath" ? [kharTurret] :
   names[i] === "zhir-ikath" ? [zhirTurret] : names[i] === "mhor-ghalath" ? [mhorTurret] :
-    names[i] === "skir-uzath" ? [skirTurret] : [standardMount];
+    names[i] === "skir-uzath" ? [skirTurret] : names[i] === "nesh-arakath" ? [neshTurret] : [standardMount];
 
 test("each turret flange rests on a clear deck ring on every hull", () => {
   player.forEach((points, i) => {
@@ -208,7 +214,7 @@ test("upgrade sockets lie on the skin of their hull", () => {
 });
 
 test("freight places are free and supported on each hull", () => {
-  const [cutter, hauler, sparrow, kingfisher, sturmfalke, raupe, khar, zhir, mhor, skir] = player;
+  const [cutter, hauler, sparrow, kingfisher, sturmfalke, raupe, khar, zhir, mhor, skir, nesh] = player;
   for (const bay of bays) {
     const floor = deckHeight(cutter, bay.X, bay.Z);
     assert.ok(Math.abs(floor - bay.Y) < 0.02, `basket floor ${floor} under bay ${bay.Z}`);
@@ -218,8 +224,8 @@ test("freight places are free and supported on each hull", () => {
   // The rear gate stays below a stacked crate so the chase camera sees the load.
   const gate = cutter.filter((p) => Math.abs(p[0] - bays[0].X) < 0.3 && p[2] > 1.1 && p[2] < 1.25);
   assert.ok(Math.max(...gate.map((p) => p[1])) < bays[0].Y + 0.2);
-  for (const [name, points, mounts] of [["hauler", hauler, haulerMounts], ["sparrow", sparrow, escortMounts], ["kingfisher", kingfisher, courierMounts], ["sturmfalke", sturmfalke, daaMounts], ["sozialraupe", raupe, raupeMounts], ["khar-vulkath", khar, kharMounts], ["zhir-ikath", zhir, zhirMounts], ["mhor-ghalath", mhor, mhorMounts], ["skir-uzath", skir, skirMounts]]) {
-    const obbHalf = name === "sturmfalke" ? daaHalf : name === "sozialraupe" ? raupeHalf : name === "khar-vulkath" ? kharHalf : name === "zhir-ikath" ? zhirHalf : name === "mhor-ghalath" ? mhorHalf : name === "skir-uzath" ? skirHalf : half;
+  for (const [name, points, mounts] of [["hauler", hauler, haulerMounts], ["sparrow", sparrow, escortMounts], ["kingfisher", kingfisher, courierMounts], ["sturmfalke", sturmfalke, daaMounts], ["sozialraupe", raupe, raupeMounts], ["khar-vulkath", khar, kharMounts], ["zhir-ikath", zhir, zhirMounts], ["mhor-ghalath", mhor, mhorMounts], ["skir-uzath", skir, skirMounts], ["nesh-arakath", nesh, neshMounts]]) {
+    const obbHalf = name === "sturmfalke" ? daaHalf : name === "sozialraupe" ? raupeHalf : name === "khar-vulkath" ? kharHalf : name === "zhir-ikath" ? zhirHalf : name === "mhor-ghalath" ? mhorHalf : name === "skir-uzath" ? skirHalf : name === "nesh-arakath" ? neshHalf : half;
     for (const mount of mounts) {
       const top = deckHeight(points, mount.X, mount.Z);
       assert.ok(top <= mount.Y + 0.03 && top >= mount.Y - 0.06, `${name}: freight at ${mount.Y} on surface ${top}`);

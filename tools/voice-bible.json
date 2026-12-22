@@ -53,15 +53,15 @@
       "name": "Voss",
       "role": "Disposition Kestrel / Dock zwei",
       "acoustic_profile": "in_person_dock",
-      "preferred_engine": "undecided",
+      "preferred_engine": "gemini",
       "gemini_voice": "Algenib",
-      "gemini_style": "Natural colloquial spoken German, weathered tired man in his sixties speaking quietly and plainly right next to the listener inside a cold industrial dock, grounded, dry, no melodrama, no heavy sighs",
+      "gemini_style": "Professional natural German dialogue. One older male dockyard foreman, age sixty, weathered, sandpapery baritone with a little north German colouring. A normal open speaking voice over machine noise, perfectly intelligible native German. Confident working man, conversational and very present. He has handled a hundred accidents. Rough edges, dry wit and a kind heart. No whispering, panting, \"uh\", inhalations, hesitation, forced pauses or speaker changes. No background noise.",
       "voxtral_ref": "assets-src/voices/refs/voss_ref.wav",
       "seed_source": { "file": "public/assets/sfx/story_act1_voss.wav", "start_s": 0.2, "duration_s": 6.0 },
       "voxtral_preset": null,
       "voxtral_expressiveness_max": 2.4,
       "edge_draft_voice": "de-CH-JanNeural",
-      "pan_default": 0.18,
+      "pan_default": 0.0,
       "pronunciation_hints": {
         "AETHER": "Äther",
         "Kestrel-04": "Kestrel-vier",
@@ -410,56 +410,56 @@
       "id": "kestrel_wake_01_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Langsam. Nicht gleich aufsetzen. Die Kalte Ader hat dich einen ganzen Tag lang von draußen reingeschleppt.",
-      "voxtral_input": "[emotion=calm][pace=slow] Langsam. Nicht gleich aufsetzen. Die Kalte Ader hat dich einen ganzen Tag lang von draußen reingeschleppt.",
-      "expressiveness": 2.0,
-      "notes": "Prüfpunkt: saubere Aussprache von 'Langsam' (nicht 'Langsom')."
+      "text": "Hey, ganz ruhig. Ich bin Voss. Weißt du noch, wie du heißt?",
+      "voxtral_input": "[emotion=warm][pace=moderate] Hey, ganz ruhig. Ich bin Voss. Weißt du noch, wie du heißt?",
+      "expressiveness": 2.45,
+      "notes": "Den Piloten beruhigen und dann auf seine Antwort warten."
     },
     {
       "id": "kestrel_wake_02_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Kein Name, keine Kennung, nichts im Register. Und in deinem Stack ist ’ne Ecke, die mir der Scanner nicht aufmacht.",
-      "voxtral_input": "[emotion=skeptical][pace=moderate] Kein Name, keine Kennung, nichts im Register. Und in deinem Stack ist ’ne Ecke, die mir der Scanner nicht aufmacht.",
-      "expressiveness": 2.2,
-      "notes": "Trocken und aufmerksam, ohne zu überziehen."
+      "text": "Schon gut. Dein Stack verrät mir auch nichts.",
+      "voxtral_input": "[emotion=concerned][pace=moderate] Schon gut. Dein Stack verrät mir auch nichts.",
+      "expressiveness": 2.45,
+      "notes": "Er reagiert auf das Schweigen und sieht zum Scanner."
     },
     {
       "id": "kestrel_wake_03_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Geht mich nichts an. Aber weißt du, wie wir so was hier draußen nennen? Lizenzleiche.",
-      "voxtral_input": "[emotion=calm][pace=moderate] Geht mich nichts an. Aber weißt du, wie wir so was hier draußen nennen? Lizenzleiche.",
+      "text": "Ohne Kennung drehen sie dir hier sogar die Luft ab. Wart mal, ich hab da was.",
+      "voxtral_input": "[emotion=calm][pace=moderate] Ohne Kennung drehen sie dir hier sogar die Luft ab. Wart mal, ich hab da was.",
       "expressiveness": 2.3,
-      "notes": "Kurze natürliche Pause vor 'Lizenzleiche'."
+      "notes": "Am offenen Spind kommt ihm eine Idee."
     },
     {
       "id": "kestrel_wake_04_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Ohne SIN gibt dir Kestrel keine Luft. Ich hab noch eine im Schrank: Kestrel-vier. Der Mann braucht sie nicht mehr.",
-      "voxtral_input": "[emotion=calm][pace=moderate] Ohne SIN gibt dir Kestrel keine Luft. Ich hab noch eine im Schrank: Kestrel-vier. Der Mann braucht sie nicht mehr.",
+      "text": "Kestrel vier. Die hat ’nem Kurier gehört. Bei dem war ich zu spät.",
+      "voxtral_input": "[emotion=calm][pace=moderate] Kestrel vier. Die hat ’nem Kurier gehört. Bei dem war ich zu spät.",
       "expressiveness": 2.1,
-      "notes": "Prüfpunkt: exakt 'Der Mann' (nicht 'denn man')."
+      "notes": "Die Kennung zeigen. Vor dem letzten Satz stockt er kurz."
     },
     {
       "id": "kestrel_wake_05_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Da hinten sind Wracks und Ersatzteile. Bei uns gibt’s nichts geschenkt. Wenn du wieder fliegen willst, musst du dafür arbeiten.",
-      "voxtral_input": "[emotion=calm][pace=moderate] Da hinten sind Wracks und Ersatzteile. Bei uns gibt’s nichts geschenkt. Wenn du wieder fliegen willst, musst du dafür arbeiten.",
-      "expressiveness": 2.2,
-      "notes": "Trocken, nicht unfreundlich, ohne Seufzer."
+      "text": "Siehst du die Wracks da hinten? Wenn du mit anpackst, kriegen wir eins davon wieder hoch.",
+      "voxtral_input": "[emotion=serious][pace=moderate] Siehst du die Wracks da hinten? Wenn du mit anpackst, kriegen wir eins davon wieder hoch.",
+      "expressiveness": 2.45,
+      "notes": "Er bietet dem Piloten Arbeit an."
     },
     {
       "id": "kestrel_wake_06_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Jeder Rumpf da hinten hat mal jemandem gehört, der mit AETHER noch ’ne Rechnung offen hatte. Siehst ja, wer kassiert hat. Meine ist übrigens auch noch offen.",
-      "phonetic_text": "Jeder Rumpf da hinten hat mal jemandem gehört, der mit Äther noch ’ne Rechnung offen hatte. Siehst ja, wer kassiert hat. Meine ist übrigens auch noch offen.",
-      "voxtral_input": "[emotion=calm][pace=moderate] Jeder Rumpf da hinten hat mal jemandem gehört, der mit Äther noch ’ne Rechnung offen hatte. Siehst ja, wer kassiert hat. [pace=slow] Meine ist übrigens auch noch offen.",
-      "expressiveness": 2.0,
-      "notes": "Prüfpunkt: keine künstlichen Atem-Seufzer (daher nicht emotion=tired); 'Äther' statt 'AETHER'."
+      "text": "Und wenn dir da draußen AETHER über den Weg läuft, ruf mich. Mit denen hab ich noch was zu klären.",
+      "phonetic_text": "Und wenn dir da draußen Äther über den Weg läuft, ruf mich. Mit denen hab ich noch was zu klären.",
+      "voxtral_input": "[emotion=somber][pace=moderate] Und wenn dir da draußen Äther über den Weg läuft, ruf mich. Mit denen hab ich noch was zu klären.",
+      "expressiveness": 2.45,
+      "notes": "Vertraulich. AETHER als Äther sprechen."
     }
   ]
 }

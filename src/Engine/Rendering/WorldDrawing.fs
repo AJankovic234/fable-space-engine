@@ -45,6 +45,8 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
 
     // Lichter: Alle Quellen melden Kandidaten; beginFrame waehlt die wichtigsten aus.
     Lights.clearPoints renderer.Lights
+    if scene.Trading && scene.Sector = MuensterwallLayout.sector then
+        MuensterwallDrawing.light renderer.Lights scene.World.Time
     pushFlashLights scene
     CombatLights.push scene.CombatLights renderer.Lights scene.World.Time
     CombatLights.bolts renderer.Lights scene.World scene.Brains (player.Overdrive > 0.0) (scene.Fleet.Kit = 2 && scene.Sortie.Role <> CapitalFlight.Bomber) backstep

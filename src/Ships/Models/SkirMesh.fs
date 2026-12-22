@@ -82,19 +82,21 @@ module SkirMesh =
     //  Farben: Knochen und Asche mit Umbra-Sätteln, darunter dunkelrotes Gewebe
     // ---------------------------------------------------------------------------------
 
-    let private bone = v 0.278 0.178 0.097
-    let private ash = v 0.141 0.112 0.082
-    let private umber = v 0.098 0.044 0.030
+    let private bone = v 0.450 0.350 0.232
+    let private ash = v 0.270 0.198 0.132
+    let private umber = v 0.086 0.030 0.022
 
     let private grown (p: Vec3) =
         let n = noise (p * 2.3 + v 3.0 7.0 2.0)
         let m = noise (p * 4.4 + v 8.0 1.0 6.0)
-        Vec3.lerp (Vec3.lerp bone ash (0.75 * smooth 0.40 0.78 n)) umber (0.80 * smooth 0.62 0.86 m)
+        // Dunkle Winkelbänder ziehen quer über den bleichen Rücken.
+        let band = smooth 0.30 0.95 (sin (p.Z * 6.2 - abs p.X * 3.4 + 2.6 * n))
+        Vec3.lerp (Vec3.lerp bone ash (0.70 * smooth 0.40 0.78 n)) umber (max (0.80 * smooth 0.62 0.86 m) (0.62 * band))
 
     let private coral k unrest = MeshColor.plasma (1.30 * k) (0.185 * k) (0.115 * k) unrest
     let private venom k = MeshColor.glass (0.80 * k) (0.075 * k) (0.035 * k) 0.85
     let private flesh shade = MeshColor.rubber (0.190 * shade) (0.034 * shade) (0.030 * shade)
-    let private coat = XenoKit.coat grown (coral 0.95 0.25)
+    let private coat = XenoKit.coat grown (v 0.640 0.540 0.400) (coral 0.95 0.25)
     let private shell = coat.Shell
     let private hem = coat.Hem
     let private saddle shade (p: Vec3) =
@@ -193,10 +195,10 @@ module SkirMesh =
             let ring rho lift k = (let a = tau * float (k % 8) / 8.0 in c + (side * cos a + up * sin a) * (r * rho) + n * (r * lift))
             let levels = [| 1.22, -0.35; 1.00, 0.10; 0.80, 0.58; 0.44, 0.90 |]
             let grid = levels |> Array.map (fun (rho, lift) -> Array.init 9 (ring rho lift))
-            let tones = [| iron; venom 0.35; venom 0.75; venom 1.10 |] |> Array.map (fun tone -> Array.create 9 tone)
+            let tones = [| iron; venom 0.45; venom 1.25; venom 0.30 |] |> Array.map (fun tone -> Array.create 9 tone)
             round pen (fun () ->
                 sheet pen grid tones (fun _ _ m -> m - c)
-                for k in 0 .. 7 do tri pen (c + n * r) (ring 0.44 0.90 k) (ring 0.44 0.90 (k + 1)) (venom 1.3) (venom 1.10) (venom 1.10) n)
+                for k in 0 .. 7 do tri pen (c + n * r) (ring 0.44 0.90 k) (ring 0.44 0.90 (k + 1)) (venom 0.02) (venom 0.30) (venom 0.30) n)
         let u, w = 0.052, 0.080
         let p, n = dome u w
         bead (p + n * 0.045) (Vec3.normalize (n + v 0.35 0.25 -0.25)) 0.072
@@ -364,9 +366,7 @@ module SkirMesh =
             let out, side = v (cos a) (sin a) 0.0, v -(sin a) (cos a) 0.0
             block pen (at -0.10 + out * 0.220) (side * 0.054) (out * 0.012) (Vec3.unitZ * 0.095) (if i % 2 = 0 then gunmetal else burnished)
         turned pen 16 exit [| 0.0, r; 0.0, r * 0.91 |] (fun _ -> iron) false
-        turned pen 16 exit [| 0.0, r * 0.91; -0.07, r * 0.86; -0.16, r * 0.74; -0.25, r * 0.60 |]
-            (fun i -> if i = 0 then MeshColor.glow 0.26 0.06 0.05 0.35 elif i = 1 then MeshColor.glow 0.75 0.18 0.14 0.60 else MeshColor.glow 1.0 0.52 0.40 0.85) true
-        disc pen 16 (at -0.25) (r * 0.60) (MeshColor.glow 1.0 0.86 0.76 1.0) Vec3.unitZ
+        bell pen 16 exit [| 0.0, r * 0.91; -0.07, r * 0.86; -0.16, r * 0.74; -0.25, r * 0.60 |] (v 0.90 0.09 0.05) (v 1.20 0.42 0.26)
         // Rippe des Schilds über der Trommel.
         horn pen [| v 0.86 0.10 0.70; v 0.90 0.20 1.02; v 0.92 0.18 1.34; v 0.90 0.10 1.62 |] 0.075 0.50 Vec3.unitZ 1.0
 
@@ -374,28 +374,30 @@ module SkirMesh =
     let private seat pen =
         let mount = ShipHardpoints.skirTurret
         let y = mount.Y - 0.48
-        let n, flat, brink = 28, 0.532, 0.640
+        let n, flat = 28, 0.532
+        // Vorn fällt der Hügel knapp vor den Scheitelaugen ab, seitlich und hinten läuft er breit aus.
+        let brink k = (let s = sin (tau * float (k % n) / float n) in 0.640 + 0.300 * smooth -0.45 0.55 s + (if k % 2 = 0 then 0.0 else 0.030 * smooth -0.3 0.4 s))
         let at r height k = (let a = tau * float (k % n) / float n in v (cos a * r) height (mount.Z + sin a * r))
         let sunk r k =
             let p = at r y k
             (deck p.X (max (front (p.X / wide) + 0.02) p.Z) 0.0).Y
         for k in 0 .. n - 1 do
             let p, q = at 0.300 y k, at 0.300 y (k + 1)
-            tri pen (v 0.0 y mount.Z) p q (saddle 1.1 p) (saddle 1.4 p) (saddle 1.4 q) Vec3.unitY
+            tri pen (v 0.0 y mount.Z) p q (saddle 0.9 p) (saddle 1.2 p) (saddle 1.2 q) Vec3.unitY
             if k % 4 <> 3 then
                 quad pen (at 0.205 (y + 0.005) k) (at 0.205 (y + 0.005) (k + 1)) (at 0.226 (y + 0.005) (k + 1)) (at 0.226 (y + 0.005) k) (coral 0.75 0.15) Vec3.unitY
         round pen (fun () ->
             let grid =
                 [| Array.init (n + 1) (at 0.300 y); Array.init (n + 1) (at 0.322 (y + 0.007)); Array.init (n + 1) (at 0.350 y)
                    Array.init (n + 1) (at flat y)
-                   Array.init (n + 1) (fun k -> at (mix flat brink 0.55) (mix y (sunk brink k) 0.30) k)
-                   Array.init (n + 1) (fun k -> at brink (sunk brink k + 0.012) k)
-                   Array.init (n + 1) (fun k -> at (brink - 0.03) (sunk brink k - 0.080) k) |]
+                   Array.init (n + 1) (fun k -> at (mix flat (brink k) 0.42) (mix y (sunk (brink k) k) (if k % 2 = 0 then 0.24 else 0.40)) k)
+                   Array.init (n + 1) (fun k -> at (brink k) (sunk (brink k) k + 0.058) k)
+                   Array.init (n + 1) (fun k -> at (brink k - 0.03) (sunk (brink k) k - 0.080) k) |]
             let tones =
                 grid |> Array.mapi (fun i ring ->
                     ring |> Array.mapi (fun k p ->
-                        let rib = if k % 4 = 0 then 1.12 else 0.94
-                        if i = 1 then hem 0.90 p elif i = 6 then dark elif i = 5 then hem 1.05 p
+                        let rib = if k % 2 = 0 then 1.15 else 0.42
+                        if i = 1 then hem 0.90 p elif i <= 3 then saddle (1.0 + 0.3 * rib) p elif i = 6 then dark elif i = 5 then hem 1.05 p
                         else shell ([| 0.70; 0.0; 0.80; 0.98; 1.04 |].[i] * rib) p))
             sheet pen grid tones (fun i _ m -> (if i <= 2 then Vec3.zero else v m.X 0.0 (m.Z - mount.Z)) + Vec3.unitY * (if i = 5 then -0.5 else 0.7)))
 
@@ -442,7 +444,7 @@ module SkirMesh =
     /// Rumpf und Vertexbereiche seiner Montageplatten.
     let mounted () : MeshData * LauncherPlates =
         let b, parts, plates = build ()
-        PlayerNormals.finish parts (b.Build()), plates
+        PlayerNormals.finish parts (b.Build()) |> XenoLight.bake, plates
 
     let model () : MeshData = fst (mounted ())
 

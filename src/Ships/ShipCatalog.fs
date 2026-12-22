@@ -32,9 +32,11 @@ module ShipCatalog =
     let Mhor = 8
     [<Literal>]
     let Skir = 9
+    [<Literal>]
+    let Nesh = 10
 
     /// Die Alien-Jäger verkauft nur der Schwarzmarkt.
-    let exotic index = index = Khar || index = Zhir || index = Skir
+    let exotic index = index = Khar || index = Zhir || index = Skir || index = Nesh
 
     /// Die Fregatte der Schen fliegt vorerst nur in Gefechten. Keine Werft verkauft sie.
     let combatOnly index = index = Mhor
@@ -118,13 +120,14 @@ module ShipCatalog =
 
     /// Ohne Waffenkit feuert der Khar-Vulkath seine gewachsenen Partikelwerfer, der
     /// Zhir-Ikath wirft Klingen, die Mhor-Ghalath brennt aus dem Schlund und der Skir-Uzath
-    /// schießt seinen Stachel.
+    /// schießt seinen Stachel und die Nesh-Arakath Dornen aus acht Knien.
     let hullEffect index kit =
         match shotEffect kit with
         | ShipBreakup.Cause.Laser when index = Khar -> ShipBreakup.Cause.Particle
         | ShipBreakup.Cause.Laser when index = Zhir -> ShipBreakup.Cause.Sickle
         | ShipBreakup.Cause.Laser when index = Mhor -> ShipBreakup.Cause.Beam
         | ShipBreakup.Cause.Laser when index = Skir -> ShipBreakup.Cause.Barb
+        | ShipBreakup.Cause.Laser when index = Nesh -> ShipBreakup.Cause.Thorn
         | effect -> effect
 
     /// Klangnummer der Bordwaffe: das Kit, bei den gewachsenen Werfern ihre Wirkung.
@@ -134,17 +137,21 @@ module ShipCatalog =
         | ShipBreakup.Cause.Sickle -> int ShipBreakup.Cause.Sickle
         | ShipBreakup.Cause.Beam -> int ShipBreakup.Cause.Beam
         | ShipBreakup.Cause.Barb -> int ShipBreakup.Cause.Barb
+        | ShipBreakup.Cause.Thorn -> int ShipBreakup.Cause.Thorn
         | _ -> kit
     let boltSpeedMultiplier kit =
         if kit = PhaseRailgun then 2.0 elif kit = ChenChen then 1.35 else 1.0
 
     let private sickles index kit = hullEffect index kit = ShipBreakup.Cause.Sickle
     let private barbed index kit = hullEffect index kit = ShipBreakup.Cause.Barb
+    let private thorned index kit = hullEffect index kit = ShipBreakup.Cause.Thorn
     let hullBoltSpeed index kit =
         boltSpeedMultiplier kit *
-        (if sickles index kit then ZhirSystems.bladeSpeed elif barbed index kit then SkirSystems.barbSpeed else 1.0)
+        (if sickles index kit then ZhirSystems.bladeSpeed elif barbed index kit then SkirSystems.barbSpeed
+         elif thorned index kit then NeshSystems.thornSpeed else 1.0)
     let hullInterval index kit =
-        if sickles index kit then ZhirSystems.throwInterval elif barbed index kit then SkirSystems.rest else fireInterval kit
+        if sickles index kit then ZhirSystems.throwInterval elif barbed index kit then SkirSystems.rest
+        elif thorned index kit then NeshSystems.thornInterval else fireInterval kit
 
     /// Schadensangabe für Werft und Hangar: Zahl der Rohre oder Klingen und Schaden je Treffer.
     let laserText index kit (damage: float) =
@@ -156,6 +163,7 @@ module ShipCatalog =
         else
             let count, damage =
                 if sickles index kit then sprintf "%d × " ZhirSystems.Blades, damage * ZhirSystems.bladeDamage
+                elif thorned index kit then sprintf "%d × " NeshSystems.Legs, damage
                 else laserPrefix index, damage
             count + number damage
     let magnetBonus kit = if kit = TractorRig then 55.0 else 0.0
@@ -248,7 +256,13 @@ module ShipCatalog =
              BaseHull = 75.0; BaseShield = 70.0; ShieldRate = 10.0
              Difficulty = "Exotisch"; StartingCredits = 60
              FlightBrief = "Feuer halten schießt den Stachel an einer lebenden Sehne. Sitzt er, hängst du am Gegner, saugst ihm den Schild ab und pumpst Gift hinein. Loslassen reißt ihn heraus. Boost holt dich heran."
-             Profile = { cutterProfile with Response = 9.0; Release = 13.0; Drift = 5.0; Brake = 10.0; Roll = 1.25 } } |]
+             Profile = { cutterProfile with Response = 9.0; Release = 13.0; Drift = 5.0; Brake = 10.0; Roll = 1.25 } }
+           { Name = "Nesh-Arakath"; Role = "Exotisch · Alien-Netzwerferin"; Art = "nesh-arakath"; Price = 240000
+             Hold = 8; Cruise = 90.0; Laser = 10.0; Handling = 1.35
+             BaseHull = 140.0; BaseShield = 130.0; ShieldRate = 15.0
+             Difficulty = "Exotisch"; StartingCredits = 60
+             FlightBrief = "Acht Beine schießen reihum Giftdornen, beim achten Treffer birst das Gift. J wirft ein Netz: Es bremst die Beute und näht eng fliegende Gegner zusammen, dann trifft jeder Schuss alle. Mit gehaltener Bremse bleibt das Netz als Falle stehen."
+             Profile = { cutterProfile with Response = 7.5; Release = 12.0; Drift = 4.5; Brake = 9.5; Roll = 1.2 } } |]
 
     /// Bremsverstärkung aus Rumpf (nur Sturmfalke) und Ausbildung.
     let brakeAssist index trained =

@@ -484,8 +484,10 @@ test('a Khar-Vulkath resumes with its throwers, adaptive hull and lance bolts in
   assert.equal(dest.w.Player.IsKhar, true);
   assert.deepEqual([dest.w.Player.MaxHull, dest.w.Player.MaxShield, dest.w.Player.ShotEffect], [240, 170, 21]);
   assert.equal(dest.w.Lasers.ShotEffect[0], 22);
-  data.Lasers.ShotEffects[0] = 25;
-  assert.equal(decode(json(data)).tag, 1);
+  for (const [effect, rejected] of [[25, 1], [26, 0], [27, 1]]) {
+    data.Lasers.ShotEffects[0] = effect;
+    assert.equal(decode(json(data)).tag, rejected, `effect ${effect}`);
+  }
 });
 
 test('a Zhir-Ikath resumes with all six blades back between its jaws', () => {
@@ -520,6 +522,17 @@ test('a Skir-Uzath resumes with its stinger sheathed at the tail', () => {
   restore(saved, dest.w, dest.brains, dest.wallet, dest.cargo, dest.markets, dest.levels, dest.turret, dest.pickups);
   const p = dest.w.Player;
   assert.deepEqual([p.MaxHull, p.MaxShield, p.ShotEffect, p.Skir.Stage, p.Skir.Prey], [75, 70, 25, 0, -1]);
+});
+
+test('a Nesh-Arakath resumes with folded legs and a full stock of nets', () => {
+  const source = rig();
+  Object.assign(source.w.Player, {Hull: 90, Shield: 50});
+  const data = snapshot(source, {...run(), Fleet: startFleet(10, '')});
+  data.Cargo.Capacity = 8;
+  const saved = read(data), dest = rig();
+  restore(saved, dest.w, dest.brains, dest.wallet, dest.cargo, dest.markets, dest.levels, dest.turret, dest.pickups);
+  const p = dest.w.Player;
+  assert.deepEqual([p.MaxHull, p.MaxShield, p.ShotEffect, p.Nesh.Leg, p.Nesh.Stock], [140, 130, 26, 0, 3]);
 });
 
 test('the four DAA turrets persist independently of the shop turret and reset for legacy saves', () => {

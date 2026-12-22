@@ -485,7 +485,7 @@ vec4 muensterwall(vec3 d, vec3 sun) {
     float coverage=0.0;
     float approach=length(cross(d,center));
     float halo=exp(-max(approach-radius,0.0)*12.0)*step(radius,approach)*step(0.0,dot(d,center));
-    color+=mix(vec3(0.42,0.48,0.34),vec3(0.74,0.68,0.48),0.36)*halo*0.56;
+    color+=mix(vec3(0.30,0.54,0.57),vec3(0.92,0.73,0.44),smoothstep(-0.2,0.4,dot(d,sun)))*halo*0.6;
     float planetT=sphere(d,center,radius);
     if (planetT<1e4) {
         coverage=1.0;
@@ -501,14 +501,16 @@ vec4 muensterwall(vec3 d, vec3 sun) {
         vec3 terrain=mix(moor,heath,smoothstep(0.32,0.62,landMask));
         terrain=mix(terrain,limestone,smoothstep(0.64,0.82,landMask+0.12*fine));
         vec3 water=mix(vec3(0.06,0.14,0.15),vec3(0.13,0.24,0.23),fine);
-        vec3 surface=mix(terrain,water,river*0.78);
-        // Ziehende, weiche weiße Regenfronten
+        // Tiefland, Flussläufe und über die Kalkplateaus ziehende Wolkenbänder.
+        float lowland=1.0-smoothstep(0.34,0.40,landMask+0.07*fine);
+        vec3 surface=mix(terrain,water,max(lowland,river*0.78));
         float frontWarp=fbm(n*4.0+vec3(1.1,2.8,5.5));
-        float clouds=smoothstep(0.52,0.78,fbm(n*8.2+vec3(frontWarp*2.2,0.4,0.0)));
-        surface=mix(surface,vec3(0.76,0.78,0.74),clouds*0.64);
+        float belt=sin(14.0*(n.y+0.24*n.x)+frontWarp*8.0);
+        float clouds=smoothstep(0.42,0.71,fbm(n*vec3(7.5,17.0,7.5)+vec3(frontWarp*2.2,0.4,0.0))+0.084*belt);
+        surface=mix(surface,vec3(0.82,0.86,0.84),clouds*0.82);
         float ndots=dot(n,sun);
         float daylight=max(ndots,0.0);
-        float night=smoothstep(0.12,-0.16,ndots);
+        float night=1.0-smoothstep(-0.16,0.12,ndots);
         float termT=(ndots+0.02)/0.17;
         float termGlow=exp(-termT*termT);
         // Dezente warme Stadt- und Stift-Lichter auf der Nachtseite
@@ -517,7 +519,7 @@ vec4 muensterwall(vec3 d, vec3 sun) {
         float limb=pow(1.0-max(dot(n,-d),0.0),3.0);
         vec3 sunTint=mix(vec3(1.0,0.82,0.56),vec3(1.04,0.98,0.86),smoothstep(0.0,0.34,daylight));
         color=surface*(vec3(0.028,0.036,0.032)+sunTint*daylight*0.95)+surface*vec3(0.36,0.28,0.14)*termGlow*0.36+lights;
-        color+=vec3(0.58,0.64,0.46)*limb*(0.16+daylight*0.72);
+        color+=vec3(0.38,0.67,0.74)*limb*(0.24+daylight*0.79);
     }
     return vec4(color,coverage);
 }

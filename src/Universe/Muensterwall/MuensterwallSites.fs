@@ -67,19 +67,36 @@ module MuensterwallSites =
         for s in sides do
             let tx = s * 56.
             b.Box (v tx -22. 0., v 30. 180. 32., sandstone)
-            b.Box (v tx 164. 0., v 33. 8. 35., chalkWarm)
-            b.Box (v tx 184. 0., v 28. 16. 30., slateRoof)
-            b.Box (v tx 204. 0., v 20. 6. 22., agedBrass)
-            b.Box (v tx 226. 0., v 6. 18. 6., copperInductor)
+            for y in [ -148.; -26.; 62.; 156. ] do
+                b.Box (v tx y 0., v 32. 2.4 34., chalkWarm)
+                b.Box (v tx (y-3.) 0., v 32. 0.9 34., agedBrass)
+            // Durchbrochene Glockenstube über dem massiven Westwerk.
+            for face in sides do
+                for j in -1 .. 1 do
+                    b.Box (v (tx+float j*26.) 184. (face*27.), v 2.6 27. 2.6, chalkWarm)
+                for dx in [-13.; 13.] do
+                    MuensterwallHabitats.archRib b (v (tx+dx) 191. (face*27.)) (v 13. 0. 0.) 15. 2.2 8 chalkWarm
+            CivilStations.tower b tx 0. [| 169.,17.; 175.,13.; 194.,9.; 202.,4. |] brassMetal
+            b.Box (v tx 205. 0., v 3. 6. 3., keelSteel)
+            b.Box (v tx 211. 0., v 32. 4. 34., slateRoof)
+            CivilStations.tower b tx 0. [| 215.,31.; 232.,19.; 236.,10. |] copperInductor
+            b.Box (v tx 240. 0., v 4. 5. 4., agedBrass)
             b.Box (v tx 246. 0., v 3.0 3.0 3.0, warmLantern)
             for face in sides do
                 facadeWindows b (v tx -120. (face * 32.5)) (v 0. 0. face) 46. 6.0 14 5 (if s < 0. then 5 else 11) chalkWarm true
+                for dx in [-26.; 26.] do
+                    b.Box (v (tx+dx) 4. (face*33.), v 2.4 152. 2.6, chalkWarm)
+                for i in -1 .. 1 do
+                    let px = tx + float i * 15.
+                    MuensterwallHabitats.lancet b (v px -14. (face*32.)) face 5.8 63. clearPane
+                    MuensterwallHabitats.lancet b (v px 73. (face*32.)) face 5.8 74. warmGlass
         // Zentrales Glockenschiff hoch oben + unterer Pendelbogen offen für Sync-Flug!
         b.Box (v 0. 98. 0., v 32. 24. 26., sandstoneDark)
         b.Box (v 0. 128. 0., v 36. 8. 28., slateRoof)
         // Großer Messing-Pendelbogen (Zifferblatt-Sockel)
         for face in sides do
             circularClockBezel b (v 0. 102. (face * 27.5)) (v 0. 0. face) 20. brassMetal warmLantern seamDark
+            MuensterwallHabitats.archRib b (v 0. 53. (face*27.)) (v 27. 0. 0.) 23. 3. 12 chalkWarm
         // Radiale Versorgungsarme & Brücken
         for s in sides do
             pressurizedBridge b (v (s * 84.) -170. 0.) (v (s * 124.) -170. 0.) 4.0)
@@ -164,6 +181,9 @@ module MuensterwallSites =
         b.Box (v 0. 77. 0., v 210. 3. 22., waterMirror)
         for i in 0 .. 2 do
             let bx = float (i - 1) * 115.
+            for face in sides do
+                MuensterwallHabitats.archRib b (v bx 28. (face*26.)) (v 47. 0. 0.) 30. 3.8 14 chalkWarm
+                MuensterwallHabitats.archRib b (v bx 28. (face*30.)) (v 47. 0. 0.) 30. 1. 14 agedBrass
             b.Box (v bx 54. 0., v 14. 2.2 28., amberWork))
 
     let ueberwasser =
@@ -494,10 +514,17 @@ module MuensterwallSites =
                 let a0 = tau * float i / 24.
                 let a1 = tau * float (i + 1) / 24.
                 beam b (v (cos a0 * r) (sin a0 * r) 0.) (v (cos a1 * r) (sin a1 * r) 0.) w col
-        for i in 0 .. 5 do
-            let a = tau * float i / 6.
-            beam b (v (cos a * -88.) (sin a * -88.) 0.) (v (cos a * 88.) (sin a * 88.) 0.) 1.8 brassMetal
-        b.Box (v 0. 0. 0., v 12. 12. 6., warmLantern))
+        for i in 0 .. 47 do
+            let a = tau * float i / 48.
+            let p r = v (cos a * r) (sin a * r) 0.
+            if i%8=0 then beam b (p 12.) (p 88.) 1.8 brassMetal
+            if i%4=0 then beam b (p 74.) (p 88.) 1.6 warmLantern
+            else beam b (p 83.) (p 88.) 1. agedBrass
+        tube b (v 0. 0. -5.) (v 0. 0. 5.) 16. 24 brassMetal
+        tube b (v 0. 0. 5.) (v 0. 0. 7.) 11. 24 warmLantern
+        // Der einzelne Himmelskörper macht die Drehung über 210 s ablesbar.
+        tube b (v 0. 68. -4.) (v 0. 68. 4.) 7. 16 copperInductor
+        tube b (v 0. 68. 4.) (v 0. 68. 6.) 4. 16 softIvory)
 
     /// Wachsender Resonanzring beim Geläut (skaliert in Main.fs per Radius).
     let gelaeutRingMesh = mesh (fun b ->
@@ -507,13 +534,33 @@ module MuensterwallSites =
             let a1 = tau * float (i + 1) / 32.
             beam b (v (cos a0) 0. (sin a0)) (v (cos a1) 0. (sin a1)) 0.016 glow)
 
-    /// Ziehender vertikaler Silikat-Schauer-Vorhang (feine additive Streifen).
+    /// Auslaufende Fäden und breitere Dunstschleier. Zwei gekreuzte Flächen
+    /// halten sie auch beim seitlichen Durchflug sichtbar, ohne Lichtberechnung.
     let showerCurtainMesh = mesh (fun b ->
-        let rain = MeshColor.glow 0.56 0.72 0.84 0.16
-        for i in 0 .. 23 do
-            let x = (float i - 11.5) * 48.
-            let z = sin (float i * 2.1) * 180.
-            beam b (v x -260. z) (v x 260. z) 1.6 rain)
+        let fade = MeshColor.glow 0. 0. 0. 1.
+        let noise k =
+            let f = sin (k*78.233 + 13.5) * 43758.5453
+            f - floor f
+        for i in 0 .. 223 do
+            let k = float i * 7.
+            let mist = i % 12 = 0
+            let x = 1550. * (noise k - 0.5)
+            let y = 410. * (noise (k+1.) - 0.5)
+            let z = 420. * (noise (k+2.) - 0.5) + 110. * sin (x*0.009)
+            let width = if mist then 42. + 80.*noise (k+3.) else 0.35 + 0.85*noise (k+3.)
+            let length = if mist then 260. else 22. + 70.*noise (k+4.)
+            let light = if mist then 0.054 else 0.28 + 0.56 * noise (k+5.)
+            let glow = MeshColor.glow (light*0.54) (light*0.78) light 1.
+            let mid = v x y z
+            let drift = v (-0.065 * length) length 0.
+            for axis in [| Vec3.unitX; Vec3.unitZ |] do
+                let edge = axis * width
+                for dir in sides do
+                    let tip = mid + drift * dir
+                    b.TriangleColors (mid, mid+edge, tip, glow, fade, fade)
+                    b.TriangleColors (mid, tip, mid-edge, glow, fade, fade)
+                    b.TriangleColors (mid, tip, mid+edge, glow, fade, fade)
+                    b.TriangleColors (mid, mid-edge, tip, glow, fade, fade))
 
     /// Schlichter-Korvette »Westfalia« (weiß-sandsteinfarbenes neutrales Leitschiff).
     let westfaliaLeadMesh = mesh (fun b ->

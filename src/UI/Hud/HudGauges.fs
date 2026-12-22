@@ -161,6 +161,26 @@ module HudGauges =
             elif hud.StingStage = SkirSystems.Ready then
                 fill ctx "#ff7a5c"
                 ctx.fillRect (first, baseY + 54.0, width, 1.5)
+        // Nesh-Arakath: rechts neben dem Tempo die Dornen im Ziel, darunter die Netze im Vorrat.
+        if hud.ThornsSet >= 0 && values.Alive then
+            let cell = if barW < 130.0 then 5.0 else 9.0
+            let width = float NeshSystems.Legs * cell - 2.0
+            let first = barX + barW - width
+            for i in 0 .. NeshSystems.Legs - 1 do
+                // Fehlt nur noch einer, leuchtet die Reihe weiß.
+                fill ctx (if i >= hud.ThornsSet then "rgba(150, 180, 235, 0.22)" elif hud.ThornsSet = NeshSystems.Legs - 1 then "#ffffff" else "#9fc0ff")
+                ctx.fillRect (first + float i * cell, baseY + 36.0, cell - 2.0, 6.0)
+            ctx.font <- "600 11px ui-monospace, Consolas, monospace"
+            fill ctx (if hud.NetsReady > 0 then "#dfe9ff" else "rgba(223, 233, 255, 0.45)")
+            ctx.fillText ("NETZE", first, baseY + 45.0, width)
+            let part = width / float (max 1 hud.NetsMax)
+            for i in 0 .. hud.NetsMax - 1 do
+                let x = first + float i * part
+                fill ctx "rgba(150, 180, 235, 0.22)"
+                ctx.fillRect (x, baseY + 56.0, part - 2.0, 4.0)
+                let share = if i < hud.NetsReady then 1.0 elif i = hud.NetsReady then hud.NetGrowth else 0.0
+                fill ctx (if share >= 1.0 then "#dfe9ff" else "#7f9ad0")
+                ctx.fillRect (x, baseY + 56.0, (part - 2.0) * share, 4.0)
         bar ctx barX (baseY + 86.0) barW 6.0 values.Throttle (if values.Brake then Red else Cyan)
         bar ctx barX (baseY + 104.0) barW 6.0 values.Boost (if values.BoostLocked then Red else Amber)
         if turnThrottle > 0.0 then

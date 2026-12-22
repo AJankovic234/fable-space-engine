@@ -33,6 +33,7 @@ module DuelFlight =
         | ShipCatalog.Zhir -> 4.5
         | ShipCatalog.Mhor -> 8.0
         | ShipCatalog.Skir -> 5.0
+        | ShipCatalog.Nesh -> 5.5
         | _ -> 6.0
 
     let configureLoadout (ship: Ship) hull kit pilot =
@@ -61,7 +62,7 @@ module DuelFlight =
     // Nachbrenner entfällt der zusätzliche Drehschub auch im optimalen Bereich.
     let turnFactor hull throttle boost =
         let offset = (throttle - Optimum) / 0.28
-        let agility = if hull = -1 then 1.25 elif hull = ShipCatalog.Khar then 1.1 elif hull = ShipCatalog.Zhir then 1.2 elif hull = ShipCatalog.Mhor then 0.9 elif hull = ShipCatalog.Skir then 1.15 else 1.0
+        let agility = if hull = -1 then 1.25 elif hull = ShipCatalog.Khar then 1.1 elif hull = ShipCatalog.Zhir then 1.2 elif hull = ShipCatalog.Mhor then 0.9 elif hull = ShipCatalog.Skir then 1.15 elif hull = ShipCatalog.Nesh then 1.05 else 1.0
         agility * (0.78 + 0.52 * (1.0 - boost) * exp (-offset * offset))
 
     let private strafeSpeed hull =
@@ -73,6 +74,7 @@ module DuelFlight =
         | ShipCatalog.Zhir -> 46.0
         | ShipCatalog.Mhor -> 22.0
         | ShipCatalog.Skir -> 38.0
+        | ShipCatalog.Nesh -> 40.0
         | _ -> 16.0
 
     let wraithSpeed throttle boost =
@@ -109,7 +111,7 @@ module DuelFlight =
                 if hull = -1 then wraithSpeed c.Throttle ship.Boost
                 else c.Throttle * ship.CruiseSpeed + ship.BoostSpeed * ship.Boost
             let struct (x, y) = if experimental && not c.Brake then struct (strafeX, strafeY) else struct (0.0, 0.0)
-            let thrust = FlightSystems.thrust ship.Systems
+            let thrust = FlightSystems.thrust ship.Systems * NeshSystems.thrust ship.Web
             let jets = FlightSystems.turn ship.Systems
             ship.Velocity <- maneuver hull ship.Rotation ship.Velocity (speed * thrust) ((ship.CruiseSpeed + ship.BoostSpeed) * thrust) drag coast (x*jets) (y*jets) dt
             ship.Position <- Vec3.mulAdd ship.Position ship.Velocity dt

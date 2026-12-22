@@ -46,7 +46,8 @@ import {
   MuensterwallCycle_westfaliaPose as westfaliaPose,
   MuensterwallCycle_inPeaceZone as inPeaceZone,
 } from '../../build/Universe/Muensterwall/MuensterwallLayout.js';
-import { all as habitats } from '../../build/Universe/Muensterwall/MuensterwallHabitats.js';
+import { all as habitats, promenade, prinzipal as arcade } from '../../build/Universe/Muensterwall/MuensterwallHabitats.js';
+import { cloudCover, light } from '../../build/Universe/Muensterwall/MuensterwallDrawing.js';
 import {
   all as sites,
   astrolabeMesh,
@@ -178,6 +179,59 @@ test('all Münsterwall habitats, sites and dynamic meshes build cleanly within U
     assert.ok(v.length > 0 && idx.length > 0);
     assert.ok(v.length / 10 < 65535);
     assert.ok(v.every(Number.isFinite));
+  }
+});
+
+test('both Promenade rails meet on every seam and the gate and arcade lanes stay open', () => {
+  const rail = promenade.Parts.find(p => !p.Glazed && p.Copies.length === 24);
+  const { Vertices: v } = rail.Mesh();
+  // Four distinct upper corners per running rail, on the two radial end planes.
+  const joints = new Map();
+  for (const copy of rail.Copies) {
+    const [pos, q] = pose(promenade, copy, rail.Motion, 0);
+    const seen = new Set();
+    for (let i = 0; i < v.length; i += 10) {
+      if (v[i+1] !== -14 || Math.abs(v[i+2]) < 190 || ![55, 73].includes(Math.abs(v[i]))) continue;
+      const p = rotate(q, new Vec3(v[i], v[i+1], v[i+2]));
+      seen.add([pos.X+p.X, pos.Z+p.Z].map(x => Math.round(x*100)).join(','));
+    }
+    assert.equal(seen.size, 8);
+    for (const k of seen) joints.set(k, (joints.get(k) ?? 0) + 1);
+  }
+  assert.equal(joints.size, 96);
+  for (const [k, n] of joints) assert.equal(n, 2, `open seam at ${k}`);
+
+  // Test whole triangles, including lintels whose endpoints lie outside the lane.
+  function clear(part, axis, halfWidth, low, high) {
+    const { Vertices: v, Indices: idx } = part.Mesh();
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i]*10, b = idx[i+1]*10, c = idx[i+2]*10;
+      if (Math.max(v[a+1], v[b+1], v[c+1]) <= low || Math.min(v[a+1], v[b+1], v[c+1]) >= high) continue;
+      assert.ok(Math.max(v[a+axis], v[b+axis], v[c+axis]) <= -halfWidth ||
+        Math.min(v[a+axis], v[b+axis], v[c+axis]) >= halfWidth, `obstruction at triangle ${i/3}`);
+    }
+  }
+  const gatehouse = promenade.Parts.find(p => p.Copies.length === 4);
+  clear(gatehouse, 0, 50, -40, 80);
+  clear(gatehouse, 2, 22, -9, 60);
+  for (const part of arcade.Parts) clear(part, 2, 55, -40, 35);
+});
+
+test('Schauer cools the sunlight smoothly and restores the clear palette without frame drift', () => {
+  const lights = { SunDirection: new Float32Array(3), SunColor: new Float32Array(3) };
+  light(lights, 30);
+  const clear = lights.SunColor.slice();
+  assert.ok(lights.SunDirection[2] > 0, 'sunlight reaches the port facade');
+  assert.equal(cloudCover(65), 0);
+  assert.ok(cloudCover(85) > 0 && cloudCover(85) < 1);
+  light(lights, 130);
+  assert.ok(lights.SunColor[0] < clear[0] && lights.SunColor[0] < lights.SunColor[2]);
+  light(lights, 195);
+  assert.deepEqual(lights.SunColor, clear);
+  for (let c = 1; c < 80; c++) {
+    const t = c * period;
+    if (outlier(t) === 1) assert.equal(cloudCover(t + 20), 1);
+    if (outlier(t) === 2) assert.equal(cloudCover(t + 130), 0);
   }
 });
 

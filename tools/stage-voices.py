@@ -397,8 +397,11 @@ def cmd_qa(bible: dict[str, Any], manifest: dict[str, Any], use_asr: bool) -> in
             tinfo["qa"] = res
             checked += 1
             asr_info = ""
-            if use_asr and res.get("asr", {}).get("available"):
-                asr_info = f"  WER={res['asr']['wer']:.2f}"
+            if use_asr:
+                heard = res["asr"]
+                wrong = heard.get("missing_words", []) + heard.get("extra_words", [])
+                asr_info = (f"  ASR FEHLT: {heard['error']}" if not heard["available"]
+                            else "  Sprache ok" if heard["ok"] else f"  FALSCH GESPROCHEN: {', '.join(wrong)}")
             print(f"  [{res['status']:4s}] {cid}:{tname:18s} {res.get('duration_s', 0):5.2f}s  "
                   f"{res.get('lufs', 0):5.1f} LUFS  TP {res.get('true_peak_dbtp', 0):5.1f}{asr_info}")
     _save_manifest(manifest)

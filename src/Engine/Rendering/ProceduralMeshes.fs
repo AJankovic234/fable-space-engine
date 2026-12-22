@@ -335,6 +335,24 @@ module ShipHardpoints =
     let skirRadius = 4.35
     let skirCockpit = Vec3(0.0,0.24,-1.72)
     let skirTurret = Vec3(0.0,0.90,-0.90)
+    // Nesh-Arakath, die Netzwerferin der Schen. Auf jedem der acht Knie sitzt ein Dornenwerfer,
+    // die Triebwerke hängen am Hinterleib, das Netz spannt sich zwischen den Vorderbeinen.
+    /// Dornen in Schussfolge: von vorn nach hinten, immer abwechselnd backbord und steuerbord.
+    let neshThorns =
+        [| Vec3(-1.36,0.31,-2.72); Vec3(1.36,0.31,-2.72)
+           Vec3(-2.14,0.43,-2.16); Vec3(2.14,0.43,-2.16)
+           Vec3(-2.44,0.61,-0.52); Vec3(2.44,0.61,-0.52)
+           Vec3(-1.70,0.55,0.22); Vec3(1.70,0.55,0.22) |]
+    let neshGunLeft = Vec3(-0.58,-0.30,-2.62)
+    let neshGunRight = Vec3(0.58,-0.30,-2.62)
+    /// Mitte des Netzes zwischen den Vorderbeinen.
+    let neshSilk = Vec3(0.0,-0.10,-3.52)
+    let neshDrives = [| Vec3(-1.02,-0.12,2.62),0.26; Vec3(1.02,-0.12,2.62),0.26 |]
+    let neshObbCenter = Vec3(0.0,0.08,-0.31)
+    let neshObbHalf = Vec3(3.30,0.74,3.72)
+    let neshRadius = 5.28
+    let neshCockpit = Vec3(0.0,0.34,-2.30)
+    let neshTurret = Vec3(0.0,0.97,-0.72)
     /// Lokale Austrittsmitten des beweglichen Turret-Kopfes (vor Rueckstoss).
     let turretGunLeft = Vec3(-0.30, 0.20, -1.60)
     let turretGunRight = Vec3(0.30, 0.20, -1.60)
@@ -364,6 +382,8 @@ module DeckCargo =
     let escortMounts = [| Vec3(-1.52,0.05,0.92); Vec3(1.52,0.05,0.92) |]
     let courierMounts = [| for z in [| -0.99; -0.27; 0.45 |] do for x in [| -1.36; 1.36 |] do yield Vec3(x,0.42,z) |]
     let skirMounts = [| Vec3(-1.06,0.20,0.46); Vec3(1.06,0.20,0.46) |]
+    /// Zwei eingesponnene Kisten auf dem Ende des Hinterleibs.
+    let neshMounts = [| Vec3(-0.33,0.65,1.98); Vec3(0.33,0.65,1.98) |]
     let mhorMounts = [| Vec3(-1.6,2.19,7.6); Vec3(1.6,2.19,7.6); Vec3(-1.6,2.01,8.6); Vec3(1.6,2.01,8.6) |]
     let daaMounts = [| for z in [| 3.87; 4.65 |] do for x in [| -1.32; 1.32 |] do yield Vec3(x,1.15,z) |]
     let raupeMounts = [| for z in [| -2.92; -2.16; -1.40 |] do for x in [| -1.43; 1.43 |] do yield Vec3(x,2.47,z) |]

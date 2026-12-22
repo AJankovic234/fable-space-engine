@@ -31,6 +31,7 @@ module Turret =
         elif ship.IsZhir then ShipHardpoints.zhirTurret
         elif ship.Mhor.IsSome then ShipHardpoints.mhorTurret
         elif ship.Skir.IsSome then ShipHardpoints.skirTurret
+        elif ship.Nesh.IsSome then ShipHardpoints.neshTurret
         else Mount
     let create () = { Cooldown = 0.0; Rotation = Quat.identity; Target = -1; LastBarrel = -1; Flash = 0.0 }
     let reset (turret: AutoTurret) =

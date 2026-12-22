@@ -171,6 +171,11 @@ type HudState =
       mutable StingVenom: float
       mutable StingStrain: float
       mutable StingFeeds: bool
+      /// Nesh-Arakath: Dornen im Ziel oder -1, Netze im Vorrat, Vorrat und Fortschritt des nächsten.
+      mutable ThornsSet: int
+      mutable NetsReady: int
+      mutable NetsMax: int
+      mutable NetGrowth: float
       mutable BoostLocked: bool
       /// Mausmodus fuer Pausentext und Stick-Anzeige.
       mutable HoldStick: bool

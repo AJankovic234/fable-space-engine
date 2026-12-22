@@ -15,7 +15,6 @@ Beispiele:
 from __future__ import annotations
 
 import argparse
-import base64
 import html
 import json
 import mimetypes
@@ -26,6 +25,8 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -46,7 +47,7 @@ TRANSITION_VIDEOS: list[tuple[str, bool, str]] = [
     ("public/assets/intro/kestrel-erwachen.mp4", False, "Film A · Aufwachen an Dock zwei"),
     ("public/assets/intro/kestrel-kennung.mp4", False, "Film C · Kennung Kestrel-04"),
     ("public/assets/intro/kestrel-wrackplatz.mp4", False, "Film D · Wrackplatz hinter Dock zwei"),
-    ("public/assets/intro/prolog-02c-stack-innen.mp4", True, "Film B · Stack-Versiegelung (Insert, 5,2 s genutzt)"),
+    ("public/assets/intro/prolog-schleier.mp4", False, "Schleier-0 · Sprung, Versiegelung und Auswurf"),
 ]
 
 TRANSITION_AUDIOS: list[tuple[str, str, str]] = [
@@ -54,7 +55,7 @@ TRANSITION_AUDIOS: list[tuple[str, str, str]] = [
     ("public/assets/sfx/kestrel_amb_dock2.mp3", "ambience", "T2 · Dock-2-Raumatmo"),
     ("public/assets/sfx/kestrel_sfx_scan_line.mp3", "ui", "T3 · Scanner-Zeile"),
     ("public/assets/sfx/kestrel_sfx_stamp.mp3", "foley", "T4 · Kennungsstempel"),
-    ("public/assets/sfx/prolog_sfx_stack_memory.mp3", "foley", "T5 · Stack-Erinnerungsfetzen"),
+    ("public/assets/sfx/prolog_sfx_seal.mp3", "foley", "T5 · Stack-Erinnerungsfetzen"),
     ("public/assets/sfx/kestrel_wake_01_voss.mp3", "voice", "Voss Satz 1"),
     ("public/assets/sfx/kestrel_wake_02_voss.mp3", "voice", "Voss Satz 2"),
     ("public/assets/sfx/kestrel_wake_03_voss.mp3", "voice", "Voss Satz 3"),
@@ -379,12 +380,46 @@ def analyze_video(
     return result
 
 
+_ONES = ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun", "zehn", "elf", "zwölf"]
+
+
+def _number_de(match: re.Match[str]) -> str:
+    n = int(match.group())
+    if n < len(_ONES):
+        return _ONES[n]
+    tens = ["", "zehn", "zwanzig", "dreißig", "vierzig", "fünfzig", "sechzig", "siebzig", "achtzig", "neunzig"]
+    if 20 <= n < 100:
+        one = {0: "", 1: "einund"}.get(n % 10, _ONES[n % 10] + "und")
+        return one + tens[n // 10]
+    return match.group()
+
+
 def _normalize_de(text: str) -> list[str]:
-    t = text.lower()
-    t = t.replace("äther", "aether").replace("kestrel-04", "kestrel vier").replace("kestrel-vier", "kestrel vier")
-    t = t.replace("’ne", "eine").replace("'ne", "eine")
+    t = re.sub(r"\[[^\]]*\]", " ", text.lower())  # Regieanweisungen wie [Rauschen]
+    t = t.replace("äther", "aether")
+    t = re.sub(r"\d+", _number_de, t)
+    t = re.sub(r"(?<![a-zäöüß])[’'](ne|nem|nen)\b", r"ei\1", t)
     t = re.sub(r"[^a-z0-9äöüß]+", " ", t)
     return [w for w in t.split() if w]
+
+
+def _sound_de(word: str) -> str:
+    """Schreibweisen gleicher Aussprache zusammenlegen: Voss/Foss, Wracks/Frax, Tariff/Tarif."""
+    for old, new in (("sch", "S"), ("ch", "X"), ("ck", "k"), ("chs", "ks"), ("x", "ks"), ("ph", "f"), ("th", "t"),
+                     ("ß", "s"), ("ie", "i"), ("ae", "e"), ("ä", "e"), ("qu", "kw"), ("c", "k"),
+                     ("v", "f"), ("w", "f"), ("z", "ts"), ("y", "i")):
+        word = word.replace(old, new)
+    word = re.sub(r"(?<=[aeiouöü])h", "", word)
+    return re.sub(r"(.)\1+", r"\1", word)
+
+
+def _misheard(expected: list[str], heard: list[str]) -> tuple[list[str], list[str]]:
+    """Wörter, die fehlen, und Wörter, die nicht im Text stehen. Getrennt/zusammen und ein e am Ende zählen nicht."""
+    def absent(words: list[str], others: list[str]) -> list[str]:
+        joined, single = "".join(map(_sound_de, others)), [_sound_de(w) for w in others]
+        return [w for w in words
+                if _sound_de(w) not in joined and _sound_de(w).rstrip("e") not in single]
+    return absent(expected, heard), absent(heard, expected)
 
 
 def _word_error_rate(expected_words: list[str], actual_words: list[str]) -> float:
@@ -418,56 +453,68 @@ def _load_dotenv() -> None:
             os.environ.setdefault(k, v)
 
 
-def asr_check(audio_path: Path, expected_text: str) -> dict[str, Any]:
+ASR_MODELS = ("voxtral-mini-transcribe-3-1", "voxtral-small-transcribe-3-1")
+MISTRAL_TRANSCRIBE_URL = "https://api.mistral.ai/v1/audio/transcriptions"
+
+
+def _mistral_key() -> str:
     _load_dotenv()
-    api_key = (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
-    if not api_key:
-        return {
-            "available": False,
-            "error": "GEMINI_API_KEY ist nicht gesetzt (ASR-Check übersprungen).",
-        }
+    key = (os.environ.get("MISTRAL_API_KEY") or "").strip()
+    if not key and sys.platform == "win32":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as env:
+                key = str(winreg.QueryValueEx(env, "MISTRAL_API_KEY")[0]).strip()
+        except OSError:
+            pass
+    return key
+
+
+def _transcribe(api_key: str, model: str, audio_path: Path) -> str:
+    mark = uuid.uuid4().hex
+    body = b"".join(
+        f'--{mark}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+        for name, value in (("model", model), ("language", "de")))
+    mime = mimetypes.guess_type(audio_path.name)[0] or "audio/mpeg"
+    body += (f'--{mark}\r\nContent-Disposition: form-data; name="file"; filename="clip{audio_path.suffix}"\r\n'
+             f"Content-Type: {mime}\r\n\r\n").encode() + audio_path.read_bytes() + f"\r\n--{mark}--\r\n".encode()
+    req = urllib.request.Request(MISTRAL_TRANSCRIBE_URL, data=body, method="POST", headers={
+        "Authorization": f"Bearer {api_key}", "Content-Type": f"multipart/form-data; boundary={mark}"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode("utf-8"))["text"].strip()
+
+
+def asr_check(audio_path: Path, expected_text: str) -> dict[str, Any]:
+    """Zwei Modelle hören unabhängig zu. Ein Wort gilt erst als falsch, wenn beide es nicht hören."""
     if not audio_path.exists():
         return {"available": False, "error": f"Datei fehlt: {audio_path}"}
-    mime = mimetypes.guess_type(str(audio_path))[0] or "audio/mpeg"
-    b64 = base64.b64encode(audio_path.read_bytes()).decode("ascii")
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
-    payload = {
-        "contents": [{
-            "parts": [
-                {"text": "Transkribiere diese deutsche Sprachaufnahme exakt wortwörtlich. Gib nur den gehörten Text zurück, ohne Kommentar."},
-                {"inline_data": {"mime_type": mime, "data": b64}},
-            ]
-        }]
-    }
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-        method="POST",
-    )
+    api_key = _mistral_key()
+    if not api_key:
+        return {"available": False, "error": "MISTRAL_API_KEY ist nicht gesetzt (ASR-Check übersprungen)."}
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        with ThreadPoolExecutor(len(ASR_MODELS)) as pool:
+            heard = list(pool.map(lambda model: _transcribe(api_key, model, audio_path), ASR_MODELS))
     except urllib.error.HTTPError as e:
         detail = e.read().decode("utf-8", errors="replace").replace(api_key, "[REDACTED]")[:300]
         return {"available": False, "error": f"HTTP {e.code}: {detail}"}
+    except (urllib.error.URLError, TimeoutError) as e:
+        return {"available": False, "error": f"Mistral nicht erreichbar: {e}"}
 
-    cands = data.get("candidates") or []
-    transcript = ""
-    if cands:
-        parts = cands[0].get("content", {}).get("parts", [])
-        transcript = " ".join(p.get("text", "") for p in parts).strip()
-    exp_words = _normalize_de(expected_text)
-    act_words = _normalize_de(transcript)
-    wer = round(_word_error_rate(exp_words, act_words), 3)
+    expected = _normalize_de(expected_text)
+    results = [_misheard(expected, _normalize_de(text)) for text in heard]
+    missing = [w for w in dict.fromkeys(expected) if all(w in result[0] for result in results)]
+    extra = results[0][1] if all(result[1] for result in results) else []
+    rates = [_word_error_rate(expected, _normalize_de(text)) for text in heard]
+    best = rates.index(min(rates))
     return {
         "available": True,
         "expected": expected_text,
-        "transcript": transcript,
-        "wer": wer,
-        "ok": wer <= 0.12,
-        "missing_words": [w for w in exp_words if w not in act_words],
-        "extra_words": [w for w in act_words if w not in exp_words],
+        "transcript": heard[best],
+        "transcripts": dict(zip(ASR_MODELS, heard)),
+        "wer": round(rates[best], 3),
+        "ok": not missing and not extra,
+        "missing_words": missing,
+        "extra_words": extra,
     }
 
 
@@ -604,7 +651,7 @@ def main() -> int:
     ap.add_argument("--json", help="JSON-Bericht unter diesem Pfad speichern.")
     ap.add_argument("--html", help="HTML-Berichtspfad (Standard bei --audit-transition: artifacts/media-qa/report.html).")
     ap.add_argument("--strict", action="store_true", help="Exit-Code 1 bei FAIL (oder WARN falls streng).")
-    ap.add_argument("--asr-check", help="Audio per Gemini 2.5 Flash gegen --expected rücktranskribieren.")
+    ap.add_argument("--asr-check", help="Audio von zwei Voxtral-Modellen gegen --expected prüfen lassen.")
     ap.add_argument("--expected", default="", help="Soll-Text für --asr-check.")
     args = ap.parse_args()
 

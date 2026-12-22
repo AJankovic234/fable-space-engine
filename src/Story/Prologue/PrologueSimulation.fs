@@ -100,10 +100,10 @@ module internal PrologueSimulation =
              Text = "Merian an gesamten Verband — AETHER-Kontakte aus dem toten Winkel! Wie zum Teufel haben die uns hier draußen geortet?! Alle Schiffe, sofort Gefechtsformation!" }
            { Id = "prolog_03_wolfram_flank"; Speaker = "FTA BOLLWERK (Brenner)"; Channel = "FTA ANALOG"; Faction = 1; Pan = -0.3; Clean = false; Duration = 5.92
              Text = "Bollwerk hat verstanden! Ich schieb den Brechkopf vor eure Steuerbordflanke — die müssen erst durch zehn Meter Stahl, bevor die an eure Kuppel kommen!" }
-           { Id = "prolog_04_aether_tariff_open"; Speaker = "AETHER TARIFF-04"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = -0.35; Clean = true; Duration = 13.04
-             Text = "Hier spricht AETHER Tariff Vier. Unregistrierte Schiffe — ihr dringt ohne Genehmigung in unseren Sperrkorridor ein. Schaltet sofort eure Triebwerke und Waffen ab. Jede Gegenwehr ist zwecklos und verlängert nur eure Abrechnung." }
-           { Id = "prolog_05_aether_audit_open"; Speaker = "AETHER AUDIT-09"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.35; Clean = true; Duration = 12.00
-             Text = "Erbärmlich — sie versuchen tatsächlich auszuweichen. Tariff Vier, spar dir die Beschlagnahme. Als schweren Schmuggel verbuchen und sofort räumen. Keine Überlebenden, keine Rückläufer." }
+           { Id = "prolog_04_aether_tariff_open"; Speaker = "AETHER TARIFF-04"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = -0.35; Clean = true; Duration = 3.83
+             Text = "Hier Tariff Vier. Triebwerke aus. Waffen sichern." }
+           { Id = "prolog_05_aether_audit_open"; Speaker = "AETHER AUDIT-09"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.35; Clean = true; Duration = 3.44
+             Text = "Tariff Vier, die fliegen weiter. Keine Gefangenen." }
            { Id = "prolog_06_rhodium_swarms"; Speaker = "BORA"; Channel = "FTA ANALOG"; Faction = 1; Pan = 0.25; Clean = false; Duration = 6.72
              Text = "Hier Bora! Zwei Schwärme Abfangjäger stürzen von oben rein! Die kleben sich direkt an Silex — deckt ihre Flanke!" }
            { Id = "prolog_07_beryllium_wing"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · COCKPIT"; Faction = 1; Pan = 0.20; Clean = false; Duration = 7.86
@@ -116,10 +116,10 @@ module internal PrologueSimulation =
              Text = "Kranich unter schwerem Beschuss! Backbord-Tank hat ’nen Volltreffer — wir verlieren Schub! Wenn uns keiner diese Bomber vom Hals hält, gehen wir hoch!" }
            { Id = "prolog_10_osm_shields"; Speaker = "FTA MERIAN (Reyes)"; Channel = "FTA ANALOG · STÖRUNG"; Faction = 1; Pan = -0.1; Clean = false; Duration = 7.12
              Text = "Kranich, sofort abdrehen hinter die Bollwerk! Unsere Schilde fallen unter fünfzig — die legen jedes Langstreckenband mit Störträgern zu!" }
-           { Id = "prolog_11_aether_tariff_id"; Speaker = "AETHER TARIFF-04"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = -0.35; Clean = true; Duration = 13.60
-             Text = "Der Schlepper ist bereits am Ende — kaum mehr als fliegender Schrott. Aber Audit Neun: Dieser schwarze Jäger trägt überhaupt keine Kennung. Weder FTA noch Gilde. Wer erlaubt sich hier draußen ohne Nummer zu fliegen?" }
-           { Id = "prolog_12_aether_audit_writeoff"; Speaker = "AETHER AUDIT-09"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.35; Clean = true; Duration = 9.44
-             Text = "Unbedeutend. Ein Schiff ohne Kennung wird nicht registriert — es wird sofort entfernt. Vollzug Eins — jage diesen Sonderposten und räume den Korridor. Sofort." }
+           { Id = "prolog_11_aether_tariff_id"; Speaker = "AETHER TARIFF-04"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = -0.35; Clean = true; Duration = 4.24
+             Text = "Audit Neun, der schwarze Jäger … dem fehlt die Kennung." }
+           { Id = "prolog_12_aether_audit_writeoff"; Speaker = "AETHER AUDIT-09"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.35; Clean = true; Duration = 3.76
+             Text = "Dann wird ihn keiner vermissen. Vollzug Eins, abschießen." }
            { Id = "prolog_12b_beryllium_hit"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · ALARM"; Faction = 1; Pan = 0.20; Clean = false; Duration = 6.40
              Text = "Merde! Steuerbord-Triebwerk brennt! Meine Schilde sind weg, ich krieg die nicht mehr aus dem Nacken — verdammt, das sind zu viele! Ich halt die Linie… bleib bei der Merian, hörst du?!" }
            { Id = "prolog_12c_bora_malfunction"; Speaker = "BORA"; Channel = "FTA ANALOG · STÖRUNG"; Faction = 1; Pan = 0.25; Clean = false; Duration = 10.00
@@ -128,8 +128,8 @@ module internal PrologueSimulation =
              Text = "Schildintegrität kritisch. Feindliche Feuerleitung priorisiert diese Einheit." }
            { Id = "prolog_14_wolfram_capitals"; Speaker = "FTA BOLLWERK (Brenner)"; Channel = "FTA ANALOG"; Faction = 1; Pan = -0.25; Clean = false; Duration = 6.32
              Text = "Verdammt nochmal — AETHER-Kreuzer direkt voraus! Das ist ’ne ganze Sperrflotte! Alle Jäger, raus aus der Hauptachse!" }
-           { Id = "prolog_15_aether_smilodon"; Speaker = "AETHER TILGUNG"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.0; Clean = true; Duration = 14.72
-             Text = "Hier Sperrkreuzer AETHER Tilgung. Eure Zeit ist abgelaufen. Ihr seid umstellt, eure Schilde sind bedeutungslos und eure Existenz wird in diesem Augenblick beendet. Hauptbatterien auf die Merian — Feuer frei." }
+           { Id = "prolog_15_aether_smilodon"; Speaker = "AETHER TILGUNG"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.0; Clean = true; Duration = 4.66
+             Text = "Hier Sperrkreuzer Tilgung. Hauptbatterie auf die Merian. Feuer frei." }
            { Id = "prolog_16_niob_wolfram_burning"; Speaker = "HAGEL"; Channel = "FTA ANALOG"; Faction = 1; Pan = 0.2; Clean = false; Duration = 4.40
              Text = "Bollwerk brennt! Der halbe Bug ist weg — oh Gott, die schneiden einfach durch uns durch!" }
            { Id = "prolog_16a_bollwerk_flee"; Speaker = "FTA BOLLWERK (Brenner)"; Channel = "FTA ANALOG · NOTFALL"; Faction = 1; Pan = -0.25; Clean = false; Duration = 9.04
@@ -138,8 +138,8 @@ module internal PrologueSimulation =
              Text = "Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! Banshee — dreh ab, ich zieh die Staffel auf mich…" }
            { Id = "prolog_16c_kranich_surrender"; Speaker = "FTA KRANICH"; Channel = "FTA ANALOG · NOTRUF"; Faction = 1; Pan = 0.30; Clean = false; Duration = 11.20
              Text = "AETHER, hört auf — wir ergeben uns! Unsere Schilde sind unten, wir fahren alle Waffen runter! Nehmt die Fracht, nehmt alles — lasst nur die Leute leben!" }
-           { Id = "prolog_16d_aether_reject"; Speaker = "AETHER TILGUNG"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.0; Clean = true; Duration = 11.92
-             Text = "Kapitulation abgelehnt. Ihr stellt keine Bedingungen. Eure Schiffe gehören dem Schrott, eure Fracht ist wertlos und euer Flehen ist irrelevant. Die Räumung wird ohne Ausnahme vollzogen." }
+           { Id = "prolog_16d_aether_reject"; Speaker = "AETHER TILGUNG"; Channel = "AETHER · 0 % RAUSCHEN"; Faction = 2; Pan = 0.0; Clean = true; Duration = 3.57
+             Text = "Kapitulation abgelehnt. Räumung fortsetzen." }
            { Id = "prolog_16e_hagel_panic"; Speaker = "HAGEL"; Channel = "FTA ANALOG · ALARM"; Faction = 1; Pan = -0.20; Clean = false; Duration = 5.84
              Text = "Die lassen niemanden raus! Mein Antrieb überhitzt — Notausstieg klemmt! Alle fliehen, sofort auseinanderbrechen — die vernichten uns alle!" }
            { Id = "prolog_17_osm_breach"; Speaker = "FTA MERIAN (Reyes)"; Channel = "FTA ANALOG · ABRISS"; Faction = 1; Pan = -0.15; Clean = false; Duration = 6.32
@@ -148,24 +148,24 @@ module internal PrologueSimulation =
              Text = "Merian ist weg! Alles was noch fliegt — raus hier! Banshee, bitte — lauf! Hinter dir, die schalten alle auf dich— [Signal abgerissen]" }
            { Id = "prolog_19_wraith_multilock"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · BORDINTERN"; Faction = 0; Pan = 0.0; Clean = true; Duration = 4.48
              Text = "Mehrfach-Aufschaltung. Ausweichwahrscheinlichkeit: null." }
-           { Id = "prolog_20_wraith_schleier"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · SCHLEIER-0"; Faction = 0; Pan = 0.0; Clean = true; Duration = 7.04
-             Text = "Hüllenintegrität kritisch. Pilotensteuerung gesperrt. Protokoll Schleier-Null aktiviert." }
-           { Id = "prolog_21_wraith_jump"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · SCHLEIER-0"; Faction = 0; Pan = 0.0; Clean = true; Duration = 6.00
-             Text = "Autonome Evakuierung. Torloses Sprungfeld aufgebaut. Sprung." }
-           { Id = "prolog_22_wraith_seal"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · SCHLEIER-0"; Faction = 0; Pan = 0.0; Clean = true; Duration = 10.64
-             Text = "Randsektor erreicht. Niedrige Registerdichte bestätigt. Kortikal-Stack wird versiegelt — Einsatz- und Herkunftsdaten gesperrt." }
-           { Id = "prolog_23_wraith_destruct"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · SCHLEIER-0"; Faction = 0; Pan = 0.0; Clean = true; Duration = 5.04
-             Text = "Kapsel-Auswurf abgeschlossen. Spurenvernichtung eingeleitet." }
-           { Id = "prolog_24_ader_hail"; Speaker = "SCHÜRFER „KALTE ADER“"; Channel = "GÜTSEL UKW · AUSSENRAND"; Faction = 3; Pan = -0.18; Clean = false; Duration = 13.76
-             Text = "Kalte Ader an Kestrel Dispo… kommst du durch? Ich bin ganz draußen am äußeren Rand, noch hinter Zeche Null. Hier treibt ’ne Rettungskapsel im toten Gestein." }
-           { Id = "prolog_25_voss_check"; Speaker = "KESTREL DISPO (Voss)"; Channel = "KESTREL ANALOGBAND"; Faction = 3; Pan = 0.2; Clean = false; Duration = 5.04
-             Text = "Voss hier. Schon wieder ein Wrack? Oder läuft da ’ne Schleife?" }
-           { Id = "prolog_26_ader_anomaly"; Speaker = "SCHÜRFER „KALTE ADER“"; Channel = "GÜTSEL UKW · AUSSENRAND"; Faction = 3; Pan = -0.18; Clean = false; Duration = 14.16
-             Text = "Nee, das isses ja — weit und breit kein Wrack, nicht mal ’n Splitter. Keine Kennung auf dem Blech, kein Puffer-Loop auf dem Band. Nur ’n ganz nackter Vitalpuls im Doppeltakt." }
-           { Id = "prolog_27_ader_clamp"; Speaker = "SCHÜRFER „KALTE ADER“"; Channel = "GÜTSEL UKW · AUSSENRAND"; Faction = 3; Pan = -0.15; Clean = false; Duration = 7.68
-             Text = "Ich hab sie in der Zange. Anzeige sagt, da atmet noch wer drin… aber frag mich nicht, wo die Kiste hergefallen ist." }
-           { Id = "prolog_28_voss_dock"; Speaker = "KESTREL DISPO (Voss)"; Channel = "KESTREL ANALOGBAND"; Faction = 3; Pan = 0.2; Clean = false; Duration = 8.16
-             Text = "Gut. Zieh sie rein, Dock zwei bleibt für dich offen. Und halt den Kanal klein — AETHER dreht heute wieder Runden am Tor." } |]
+           { Id = "prolog_20_wraith_schleier"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · SCHLEIER-0"; Faction = 0; Pan = 0.0; Clean = true; Duration = 3.74
+             Text = "Steuerung gesperrt. Schleier Null aktiviert." }
+           { Id = "prolog_21_wraith_jump"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · SCHLEIER-0"; Faction = 0; Pan = 0.0; Clean = true; Duration = 2.84
+             Text = "Kein Tor in Reichweite. Sprung." }
+           { Id = "prolog_22_wraith_seal"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · SCHLEIER-0"; Faction = 0; Pan = 0.0; Clean = true; Duration = 4.32
+             Text = "Kortikal-Stack versiegelt. Herkunftsdaten gesperrt." }
+           { Id = "prolog_23_wraith_destruct"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · SCHLEIER-0"; Faction = 0; Pan = 0.0; Clean = true; Duration = 3.06
+             Text = "Kapsel frei. Spurenvernichtung." }
+           { Id = "prolog_24_ader_hail"; Speaker = "SCHÜRFER „KALTE ADER“"; Channel = "GÜTSEL UKW · AUSSENRAND"; Faction = 3; Pan = -0.18; Clean = false; Duration = 5.80
+             Text = "Kestrel, hier Kalte Ader. Ich hab ’ne Kapsel. Hinter Zeche Null." }
+           { Id = "prolog_25_voss_check"; Speaker = "KESTREL DISPO (Voss)"; Channel = "KESTREL ANALOGBAND"; Faction = 3; Pan = 0.2; Clean = false; Duration = 2.60
+             Text = "Hier Voss. Hat die Kapsel ’ne Kennung?" }
+           { Id = "prolog_26_ader_anomaly"; Speaker = "SCHÜRFER „KALTE ADER“"; Channel = "GÜTSEL UKW · AUSSENRAND"; Faction = 3; Pan = -0.18; Clean = false; Duration = 6.38
+             Text = "Da ist keine. Kein Wrack, keine Trümmer. Warte … hörst du das?" }
+           { Id = "prolog_27_ader_clamp"; Speaker = "SCHÜRFER „KALTE ADER“"; Channel = "GÜTSEL UKW · AUSSENRAND"; Faction = 3; Pan = -0.15; Clean = false; Duration = 3.00
+             Text = "Hab sie. Da drin atmet jemand." }
+           { Id = "prolog_28_voss_dock"; Speaker = "KESTREL DISPO (Voss)"; Channel = "KESTREL ANALOGBAND"; Faction = 3; Pan = 0.2; Clean = false; Duration = 2.69
+             Text = "Nimm Dock zwei. Und mach die Bake aus." } |]
 
     // Alle vier Banshee-Zeilen sind vertont und freigegeben.
     let awaitingVoice (_id: string) = false
@@ -173,8 +173,6 @@ module internal PrologueSimulation =
     let private findLine id =
         scriptLines |> Array.find (fun l -> l.Id = id)
 
-    // Bildwechsel folgen den Aufnahmen. Die Filme liegen als zwei zusammenhängende
-    // Achtsekünder vor, längere Dialoge bekommen zusätzliche Kamerafahrten.
     let private duration id = (findLine id).Duration
     let private warningAt = duration "prolog_17_osm_breach"
     let private lockAt = warningAt + duration "prolog_18_beryllium_lost"
@@ -182,29 +180,29 @@ module internal PrologueSimulation =
     let private jumpOrder = duration "prolog_20_wraith_schleier"
     let silentAt = jumpOrder + duration "prolog_21_wraith_jump"
     let snapAt = silentAt + 0.6
-    // Takt des Films prolog-02b (16 s): Cockpit ab 0 s, Außenansicht ab 3,5 s, Phasenriss
-    // bei 7,4 s, Ankunft ab 8 s, Kapselauswurf bei 11,25 s, Implosion bei 14,6 s.
-    // Die Spielszenen folgen demselben Takt, damit Film und Engine dasselbe zeigen.
-    let private reelSnap = 7.4
-    let private reelEject = 11.25
-    let private reelImplode = 14.6
-    /// Der Film setzt so ein, dass sein Phasenriss auf den Sprung fällt.
-    let jumpReelAt = snapAt - reelSnap
-    let EmergencyJumpDuration = snapAt + (8.0 - reelSnap)
-    let ejectAt = duration "prolog_22_wraith_seal"
-    /// Ankunft im Film, danach hält die Engine die Szene bis kurz vor dem Auswurf.
-    let arrivalEnd = 3.0
-    let ejectReelAt = ejectAt - (reelEject - 11.0)
-    let implodeAt = ejectAt + (reelImplode - reelEject)
-    let GuetselEjectDuration = ejectAt + 5.8
-    let private clampAt =
-        1.5 + duration "prolog_24_ader_hail" + duration "prolog_25_voss_check" + duration "prolog_26_ader_anomaly"
-    let titleAt = clampAt + duration "prolog_27_ader_clamp" + duration "prolog_28_voss_dock" + 0.5
-    /// Der Bergungsfilm (16 s) zeigt den Greiferschlag bei 12,5 s.
-    let salvageReelAt = clampAt - 12.5
+    // prolog-schleier.mp4 läuft ohne Quellenwechsel durch beide Phasen.
+    // Schnittliste in tools/cut-prologue.py, 24 Bilder/s, erstes Bild = 0.
+    let private frame n = float n / 24.0
+    let jumpReelAt = snapAt - frame 108
+    let EmergencyJumpDuration = jumpReelAt + frame 122
+    let private afterJump n = frame (n - 122)
+    let memoryAt = afterJump 167
+    let ejectAt = afterJump 269
+    let implodeAt = afterJump 334
+    let GuetselEjectDuration = afterJump 384
+    // Nach „Hörst du das?“ antwortet nur die Bake. Die Zange ersetzt den nächsten Puls.
+    let hailAt = 1.5
+    let anomalyAt = hailAt + duration "prolog_24_ader_hail" + duration "prolog_25_voss_check"
+    let private answerAt = anomalyAt + duration "prolog_26_ader_anomaly"
+    let clampAt = ceil (answerAt / BeaconPeriod) * BeaconPeriod
+    let winchAt = clampAt - 1.30
+    let private securedAt = clampAt + 0.42
+    let private dockCall = securedAt + duration "prolog_27_ader_clamp"
+    let beaconOff = dockCall + 1.9
+    let titleAt = dockCall + duration "prolog_28_voss_dock" + 0.5
     /// Suchposition des Schürfers und der Punkt über der Kapsel, an dem er anhält.
-    let tugFar = v -160.0 150.0 -520.0
-    let tugHold = v 0.0 46.0 -70.0
+    let tugFar = v -83.0 66.0 -285.0
+    let tugHold = v 0.0 12.0 -45.0
     let SalvagePickupDuration = titleAt + 5.0
 
     let jumpSilence (s: PrologueState) =
@@ -272,8 +270,7 @@ module internal PrologueSimulation =
                 { Calm = 0.0; Combat = 0.0; Aether = 0.0; CombatRate = 1.0; FilterHz = 18000.0 }
             else
                 let t = clamp 0.0 1.0 ((s.PhaseTime - 6.5) / 6.0)
-                let dockCall = clampAt + duration "prolog_27_ader_clamp"
-                let fade = clamp 0.0 1.0 ((dockCall - s.PhaseTime - 0.6) / 3.0)
+                let fade = clamp 0.0 1.0 ((answerAt - 1.0 - s.PhaseTime) / 2.3)
                 { Calm = 0.24 * t * fade; Combat = 0.0; Aether = 0.0; CombatRate = 1.0; FilterHz = 18000.0 }
         | Done ->
             { Calm = 0.0; Combat = 0.0; Aether = 0.0; CombatRate = 1.0; FilterHz = 18000.0 }
@@ -699,7 +696,6 @@ module internal PrologueSimulation =
               SigPingTimer = 0.0
               BeaconTimer = 0.0
               BeaconPulseIndex = -1
-              GlitchTimer = 0.0
               HitMarkerTimer = 0.0
               KillFlashTimer = 0.0
               Shake = 0.0
@@ -1541,13 +1537,20 @@ module internal PrologueSimulation =
             ally.Rotation <- Quat.slerp ally.Rotation (Quat.lookRotation direction up) (1.0 - exp (-5.0 * dt))
         ally.Position <- Vec3.mulAdd ally.Position s.ClaireVelocity dt
 
+    // Bei frühem Durchbruch der dritten Welle rückt auch das Finale vor.
+    // Nach Hagels letztem Ruf bleibt so keine zusätzliche Viertelminute Funkstille.
+    // Die volle Entlastung durch schwere Abschüsse kommt in beiden Fällen dazu.
+    let private breachAt (s: PrologueState) =
+        let start = if s.Wave3Spawned then min EscalationStart (s.WaveAt + 80.0) else EscalationStart
+        start + s.Relief
+
     let private updateEscalation (s: PrologueState) dt =
         let flagship = s.Allies.[int AllyKind.AllyOsmium]
         let claire = s.Allies.[int AllyKind.AllyBeryllium]
         if not s.EscalationStarted then
             s.EscalationStarted <- true
             // Der Bruch beginnt auf die Sekunde: wie im Drehbuch, plus erkämpfte Zeit.
-            let planned = EscalationStart + s.Relief
+            let planned = breachAt s
             s.EscalationAt <- if s.BattleTime - dt < planned then planned else s.BattleTime
             s.BreachHull <- flagship.Hull
             s.FireFree <- true
@@ -2334,7 +2337,7 @@ module internal PrologueSimulation =
         // Abschuss schiebt den Bruch nach hinten, höchstens um zwanzig Sekunden.
         if not s.EscalationStarted then
             flagship.Hull <- max FlagshipFloor (flagship.Hull - flagshipStrain s * dt)
-        let due = s.BattleTime >= EscalationStart + s.Relief
+        let due = s.BattleTime >= breachAt s
         if s.EscalationStarted || due then updateEscalation s dt
         returnToFleet s dt
 
@@ -2889,7 +2892,6 @@ module internal PrologueSimulation =
             ShipBreakup.expire s.Breakups s.TotalTime
             s.PhaseTime <- s.PhaseTime + dt
             if s.SigPingTimer > 0.0 then s.SigPingTimer <- max 0.0 (s.SigPingTimer - dt)
-            if s.GlitchTimer > 0.0 then s.GlitchTimer <- max 0.0 (s.GlitchTimer - dt)
             if s.HitMarkerTimer > 0.0 then s.HitMarkerTimer <- max 0.0 (s.HitMarkerTimer - dt)
             if s.KillFlashTimer > 0.0 then s.KillFlashTimer <- max 0.0 (s.KillFlashTimer - dt)
             if s.Shake > 0.01 then s.Shake <- s.Shake * exp (-7.0 * dt)
@@ -2907,6 +2909,8 @@ module internal PrologueSimulation =
                 else s.SpectreAlpha <- 0.0
                 s.SpectrePos <- v (420.0 + s.PhaseTime * 18.0) 95.0 (-820.0 - s.PhaseTime * 22.0)
 
+                if s.PhaseTime >= OpeningAmbush && s.PhaseTime - dt < OpeningAmbush then
+                    s.AudioCues.Add(Flyby)
                 stepOpening s dt
                 if s.PhaseTime >= OpeningDuration then
                     enterBattle s
@@ -2946,8 +2950,9 @@ module internal PrologueSimulation =
                 w.HitFlash <- max 0.0 (w.HitFlash - dt * 1.4)
                 w.DamageFlash <- max 0.0 (w.DamageFlash - dt * 1.2)
                 if s.DuelNote > 0.0 then s.DuelNote <- max 0.0 (s.DuelNote - dt)
+                if reel >= 0.0 && reel - dt < 0.0 then s.AudioCues.Add(CanopyHit)
                 if t >= jumpOrder then queueRadio s "prolog_21_wraith_jump"
-                if t >= silentAt - 2.8 && not s.JumpChargeEmitted then
+                if t >= silentAt - 2.55 && not s.JumpChargeEmitted then
                     s.JumpChargeEmitted <- true
                     s.AudioCues.Add(PhaseJumpCharge)
                 if t >= snapAt && not s.JumpSnapEmitted then
@@ -2955,9 +2960,9 @@ module internal PrologueSimulation =
                     s.Shake <- 1.1
                     s.AudioCues.Add(PhaseJumpSnap)
                     addBlast s (w.Position + Quat.forward w.Rotation * 18.0) 2.2 68.0 1
-                elif reel > 5.5 && not s.JumpSnapEmitted then
+                elif t > snapAt - 1.25 && not s.JumpSnapEmitted then
                     s.Shake <- max s.Shake 0.35
-                w.Boost <- clamp 0.2 1.0 ((reel - 3.5) / 2.0)
+                w.Boost <- clamp 0.2 1.0 ((reel - 2.5) / 1.6)
                 s.VeilColor <- 1
                 s.VeilAlpha <- clamp 0.0 1.0 ((t - snapAt + 0.3) / 0.35)
                 if s.PhaseTime >= EmergencyJumpDuration then
@@ -2977,8 +2982,6 @@ module internal PrologueSimulation =
                     addBlast s (v 0.0 0.0 58.0) 2.6 96.0 1
                     s.AudioCues.Add(StackGlitch)
                     s.StackGlitchEmitted <- true
-                    s.GlitchTimer <- 2.2
-                    forceRadio s "prolog_22_wraith_seal"
 
             | GuetselEject ->
                 let t = s.PhaseTime
@@ -2991,22 +2994,19 @@ module internal PrologueSimulation =
                 if t < 0.6 then
                     s.VeilColor <- 1
                     s.VeilAlpha <- max 0.0 (1.0 - t / 0.6)
-                elif t >= 10.12 && t < ejectReelAt + 0.08 then
-                    // Saubere schwarze Brücke zwischen Film B (Ende 10,2 s) und Auswurf-Reel 02b ohne WebGL-Blitzer.
-                    s.VeilColor <- 0
-                    s.VeilAlpha <- clamp 0.0 1.0 (min ((t - 10.12) / 0.08) ((ejectReelAt + 0.08 - t) / 0.08))
                 else
                     s.VeilColor <- 0
-                    s.VeilAlpha <- clamp 0.0 1.0 (t - ejectAt - 4.3)
+                    s.VeilAlpha <- clamp 0.0 1.0 ((t - GuetselEjectDuration + 0.5) / 0.5)
 
-                if t >= 5.0 && not s.StackMemoryEmitted then
+                if t >= memoryAt - 0.45 then queueRadio s "prolog_22_wraith_seal"
+                if t >= memoryAt && not s.StackMemoryEmitted then
                     s.StackMemoryEmitted <- true
                     s.AudioCues.Add(StackMemory)
                 if t >= ejectAt && not s.EjectEmitted then
                     s.EjectEmitted <- true
                     s.Shake <- max s.Shake 0.3
                     s.AudioCues.Add(CapsuleEject)
-                    queueRadio s "prolog_23_wraith_destruct"
+                if t >= ejectAt + 0.14 then queueRadio s "prolog_23_wraith_destruct"
                 if s.EjectEmitted then
                     // Die Kapsel löst sich nach steuerbord und trudelt langsam weg.
                     let te = t - ejectAt
@@ -3036,43 +3036,42 @@ module internal PrologueSimulation =
             | SalvagePickup ->
                 let t = s.PhaseTime
                 s.VeilColor <- 0
-                // Aufblende, Schwarz vor dem Bergungsfilm (er beginnt selbst im Dunkeln), Abblende zum Titel.
-                let dip = min ((t - salvageReelAt + 0.8) / 0.8) (1.0 - (t - salvageReelAt) / 1.2)
-                s.VeilAlpha <- clamp 0.0 1.0 (max (1.0 - t / 1.8) (max dip ((t - titleAt + 1.6) / 1.6)))
-                if t >= 1.5 then
+                s.VeilAlpha <- clamp 0.0 1.0 (max (1.0 - t / 0.85) ((t - titleAt + 1.2) / 1.2))
+                if t >= hailAt then
                     queueRadio s "prolog_24_ader_hail"
                     queueRadio s "prolog_25_voss_check"
                     queueRadio s "prolog_26_ader_anomaly"
 
-                if t < clampAt then
+                if t >= winchAt && t - dt < winchAt then s.AudioCues.Add(Winch)
+                if t < beaconOff then
                     s.BeaconTimer <- t
                     let pulseIdx = int (t / BeaconPeriod)
                     if pulseIdx <> s.BeaconPulseIndex then
                         s.BeaconPulseIndex <- pulseIdx
-                        s.AudioCues.Add(BeaconDoublePulse)
-                    s.CapsuleRot <- Quat.fromAxisAngle (Vec3.normalize (v 0.2 1.0 0.3)) (0.4 + t * 0.16)
+                        if abs (float pulseIdx * BeaconPeriod - clampAt) > 0.1 then
+                            s.AudioCues.Add(BeaconDoublePulse)
+                if t < clampAt then
+                    let tumble = Quat.fromAxisAngle (Vec3.normalize (v 0.2 1.0 0.3)) (0.4 + t * 0.16)
+                    s.CapsuleRot <- Quat.slerp tumble (Quat.fromAxisAngle Vec3.unitY Math.PI) (smooth ((t - winchAt) / 1.30))
                 elif not s.TugClampEmitted then
                     s.TugClampEmitted <- true
+                    s.Shake <- 0.32
                     s.AudioCues.Add(TugClamp)
+                if t >= securedAt then
                     queueRadio s "prolog_27_ader_clamp"
                     queueRadio s "prolog_28_voss_dock"
 
-                // Der Schürfer sucht erst von fern das Signal und hält über der Kapsel an.
-                // Mit dem Film senkt er sich von oben auf sie herab, wie es die Aufnahme zeigt.
-                // Ab dem Greiferschlag bewegen sich Kapsel und Schürfer als Einheit.
-                let departure = max 0.0 (t - clampAt - 2.0)
-                s.CapsulePos <- v 0.0 0.08 0.52 * (departure * departure)
+                // Erst das Signal einpeilen, dann auf die Längsachse einschwenken.
+                // Der Schlepper steht, bevor die Hydraulik anzieht.
+                let departure = max 0.0 (t - securedAt - 0.8)
+                s.CapsulePos <- v 0.0 0.16 0.98 * (departure * departure)
                 let goal = s.CapsulePos + v 0.0 0.0 -14.6
-                let level = Quat.fromAxisAngle Vec3.unitY Math.PI
-                if t < salvageReelAt then
-                    s.TugPos <- Vec3.lerp tugFar tugHold (smooth (t / salvageReelAt))
-                    s.TugRot <- Quat.lookRotation (Vec3.normalize (s.CapsulePos - s.TugPos)) Vec3.unitY
-                else
-                    let descent = smooth ((t - salvageReelAt) / (clampAt - salvageReelAt))
-                    s.TugPos <- Vec3.lerp tugHold goal descent
-                    s.TugRot <-
-                        if descent >= 1.0 then level
-                        else Quat.slerp (Quat.lookRotation (Vec3.normalize (s.CapsulePos - tugHold)) Vec3.unitY) level (smooth (descent * 1.6))
+                let turnAt = anomalyAt - 1.2
+                let approach = smooth (t / turnAt)
+                let descent = smooth ((t - turnAt) / (winchAt - turnAt))
+                s.TugPos <- Vec3.lerp (Vec3.lerp tugFar tugHold approach) goal descent
+                let bearing = Quat.lookRotation (Vec3.normalize (s.CapsulePos - s.TugPos)) Vec3.unitY
+                s.TugRot <- Quat.slerp bearing (Quat.fromAxisAngle Vec3.unitY Math.PI) descent
 
                 if t >= SalvagePickupDuration && s.ActiveRadio.IsNone && s.RadioQueue.Count = 0 then
                     s.Phase <- Done

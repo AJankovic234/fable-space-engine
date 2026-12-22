@@ -152,6 +152,8 @@ module internal PrologueRender =
         InstanceBatch.clear batches.Spectre
         InstanceBatch.clear batches.Capsule
         InstanceBatch.clear batches.Tug
+        InstanceBatch.clear batches.Shoes
+        InstanceBatch.clear batches.Guides
         for b in batches.Allies do InstanceBatch.clear b
         for b in batches.Enemies do InstanceBatch.clear b
 
@@ -212,9 +214,9 @@ module internal PrologueRender =
                     GpuParticles.emit gpuParticles ParticleRecipes.rockDust s.TotalTime wound.X wound.Y wound.Z back.X (back.Y + 0.8) back.Z 2.6 4.2 0.4 0.41 0.45
                     if sin (phase * 0.7) > 0.2 then
                         GpuParticles.emit gpuParticles ParticleRecipes.spark s.TotalTime wound.X wound.Y wound.Z (w.Velocity.X * 0.6 + spark.X) (w.Velocity.Y * 0.6 + spark.Y) (w.Velocity.Z * 0.6 + spark.Z) 0.5 1.0 1.0 0.7 0.3
-                if reel > 5.3 then
+                if reel > 2.5 then
                     // Das Sprungfeld lädt an den Flügelkanten, voraus reißt der Raum auf.
-                    let charge = clamp 0.0 1.0 ((reel - 5.3) / 2.0)
+                    let charge = smooth ((reel - 2.5) / 2.0)
                     for side in [ -1.0; 1.0 ] do
                         for along in [ 0.45; 0.75; 1.0 ] do
                             let edge = w.Position + Quat.rotateVec3 w.Rotation (v (side * 7.6 * along) 0.2 (1.0 + 2.2 * along))
@@ -230,6 +232,13 @@ module internal PrologueRender =
             if s.Phase = Opening && s.SpectreAlpha > 0.02 then
                 let a = s.SpectreAlpha
                 InstanceBatch.push batches.Spectre s.SpectrePos (Quat.fromAxisAngle Vec3.unitY -0.6) (Vec3.one * 2.5) a a a (a * 0.25)
+            if s.Phase = Opening && s.BurstPingEmitted then
+                let u = smooth ((s.PhaseTime - 5.5) / 1.1)
+                if u < 1.0 then
+                    let origin = v 519.0 95.0 -941.0
+                    let fade = 1.0 - u
+                    InstanceBatch.push rings origin camera.Rotation (Vec3.one * (8.0 + 240.0 * u)) (0.25 * fade) (0.80 * fade) fade 1.0
+                    InstanceBatch.push halo origin camera.Rotation (Vec3.one * (22.0 * fade)) 0.36 0.94 1.35 1.0
 
             // FTA-Verband
             let smokeDue = s.TotalTime - s.LastSmoke >= 0.03
@@ -404,20 +413,28 @@ module internal PrologueRender =
                         InstanceBatch.push halo pos camera.Rotation (Vec3.one * ((2.0 + 13.0 * surge * surge) * flicker)) (0.3 * surge) (1.5 * surge) (1.9 * surge) 1.0
                     Lights.addPoint renderer.Lights w.Position.X w.Position.Y (w.Position.Z + 6.0) 90.0 0.2 0.9 1.0 (4.0 * surge)
             if s.Phase = SalvagePickup || s.EjectEmitted then
-                // Im Bergungsfilm ist die Kapsel bereift: heller als beim Auswurf.
+                // Inzwischen hat sich Reif auf der Kapsel gebildet.
                 let frost = if s.Phase = SalvagePickup then 2.3 else 1.0
                 InstanceBatch.push batches.Capsule s.CapsulePos s.CapsuleRot Vec3.one frost frost (frost * 1.06) 0.0
                 let strobeOn =
-                    if s.Phase = SalvagePickup then not s.TugClampEmitted && beaconActive s.BeaconTimer
-                    else beaconActive s.PhaseTime
+                    s.Phase = SalvagePickup && s.PhaseTime < beaconOff &&
+                    (s.PhaseTime < clampAt || s.PhaseTime >= clampAt + BeaconPeriod) && beaconActive s.BeaconTimer
                 if strobeOn then
                     let sp = s.CapsulePos + Quat.rotateVec3 s.CapsuleRot (v 0.0 1.38 0.18)
+                    InstanceBatch.push halo sp camera.Rotation (Vec3.one * 0.62) 2.3 0.55 0.42 1.0
                     InstanceBatch.push halo sp camera.Rotation (Vec3.one * 3.4) 1.25 0.12 0.08 1.0
                     Lights.addPoint renderer.Lights sp.X sp.Y sp.Z 32.0 1.0 0.14 0.10 1.8
             if s.Phase = SalvagePickup then
-                InstanceBatch.push batches.Tug s.TugPos s.TugRot Vec3.one 0.52 0.44 0.37 0.0
+                InstanceBatch.push batches.Tug s.TugPos s.TugRot Vec3.one 0.88 0.79 0.67 0.0
+                let close = smooth ((s.PhaseTime - winchAt) / (clampAt - winchAt))
+                for side in [-1.0; 1.0] do
+                    let rot = if side > 0.0 then s.TugRot else Quat.multiply s.TugRot (Quat.fromAxisAngle Vec3.unitY Math.PI)
+                    let at x = s.TugPos + Quat.rotateVec3 s.TugRot (v (side * x) 0.0 -14.6)
+                    InstanceBatch.push batches.Guides (at 5.28) rot Vec3.one 1.0 1.0 1.0 0.0
+                    InstanceBatch.push batches.Shoes (at (3.15 - close * 1.82)) rot Vec3.one 1.0 1.0 1.0 0.0
+                let thrust = 0.2 + 0.8 * smooth ((s.PhaseTime - clampAt - 0.8) / 0.68)
                 for nz, rad in CivilTrafficMeshes.tugDrives do
-                    pushDrivePlume exhaust halo camera.Rotation s.TugPos s.TugRot nz (rad * 2.8 * flicker) (rad * 0.85) 0.28 0.78 1.0
+                    pushDrivePlume exhaust halo camera.Rotation s.TugPos s.TugRot nz (rad * 6.4 * flicker * thrust) (rad * 0.85) 0.28 0.78 1.0
                 // Warme gelbe Natrium-Scheinwerfer des Rand-Schürfers „Kalte Ader“. Aus der Ferne
                 // sind es zwei Lichtpunkte, erst über der Kapsel fällt ihr Kegel auf das Gestein.
                 let range = Vec3.distance s.TugPos s.CapsulePos
@@ -432,10 +449,12 @@ module internal PrologueRender =
                         let samples = min 60 (max 6 (int (Vec3.distance lampPos s.CapsulePos * 0.8)))
                         for j in 1 .. samples do
                             let u = float j / float samples
-                            let p = Vec3.lerp lampPos s.CapsulePos u
+                            let sweep = sin (s.PhaseTime * 1.8) * (1.0 - near) * 13.0
+                            let p = Vec3.lerp lampPos (s.CapsulePos + v sweep 0.0 0.0) u
                             let power = 0.011 * near * (1.0 - 0.85 * u)
                             InstanceBatch.push halo p camera.Rotation (Vec3.one * (3.8 + u * 5.0)) power (power * 0.64) (power * 0.18) 1.0
-                Lights.addPoint renderer.Lights (s.CapsulePos.X) (s.CapsulePos.Y + 4.0) (s.CapsulePos.Z - 10.0) 85.0 1.0 0.72 0.28 (3.0 * near)
+                Lights.addPoint renderer.Lights s.CapsulePos.X (s.CapsulePos.Y + 4.0) (s.CapsulePos.Z - 5.0) 42.0 1.0 0.63 0.28 (3.0 * near)
+                Lights.addPoint renderer.Lights (s.CapsulePos.X - 5.0) (s.CapsulePos.Y + 3.0) (s.CapsulePos.Z + 4.0) 24.0 0.40 0.55 0.85 1.3
             // Schwebender Eisstaub fängt das wenige Licht.
             let motes = dustMotes.Force()
             for i in 0 .. motes.Length - 1 do
@@ -489,6 +508,8 @@ module internal PrologueRender =
         Renderer.draw renderer batches.Spectre
         Renderer.draw renderer batches.Capsule
         Renderer.draw renderer batches.Tug
+        Renderer.draw renderer batches.Guides
+        Renderer.draw renderer batches.Shoes
         for b in batches.Allies do Renderer.draw renderer b
         for b in batches.Enemies do Renderer.draw renderer b
         Renderer.draw renderer plates

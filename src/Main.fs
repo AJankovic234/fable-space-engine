@@ -134,7 +134,7 @@ let private frame (timestamp: float) =
             elif confirm then
                 match scene.ResumeJson with
                 | Some json -> loadFlight scene json
-                | None -> startPrologue scene true
+                | None -> handleSaveAction scene "newgame" "" false
         | PlayingPrologue ->
             match scene.Wake, scene.Prologue with
             | Some wake, _ ->
@@ -515,6 +515,7 @@ let private frame (timestamp: float) =
                 SubsystemTarget.update world (if tactical && scene.Phase = Fighting then scene.Hud.Target else -1) 0.0
                 // Die Brut der Fregatte geht zuerst auf das erfasste Ziel.
                 world.Player.Mhor |> Option.iter (fun mother -> mother.Favored <- scene.Hud.Target)
+                world.Player.Nesh |> Option.iter (fun weaver -> weaver.Favored <- scene.Hud.Target)
                 if tactical then Physics.stepWithPilot world PhysicsStep (Squadron.fly input scene.Fleet.Active)
                 else Physics.step world PhysicsStep
                 // Erst jetzt liegen Start- und Endpunkt der Ziele für diesen Schritt vor.
@@ -559,6 +560,12 @@ let private frame (timestamp: float) =
                     scene.Hud.MissileRange <- scene.Missiles.Profile.Range * FlightSystems.range ship.Systems
                     scene.Hud.MissileReload <- scene.Missiles.ReloadTimer / max 1.0 scene.Missiles.ReloadInterval
                     scene.Hud.MissileLock <- if weapons.Target = scene.Hud.Target then weapons.Lock else 0.0
+                    // Die Nesh-Arakath trägt Netze statt Raketen.
+                    world.Player.Nesh |> Option.iter (fun weaver ->
+                        scene.Hud.MissileAmmo <- weaver.Stock
+                        scene.Hud.MissileCapacity <- weaver.Capacity
+                        scene.Hud.MissileRange <- NeshSystems.netRange
+                        scene.Hud.MissileReload <- weaver.Spin / weaver.SpinTime)
                     // Gegnerzustände ohne Text: Mündungsglühen, Nachbrenner, Düsen, Schildschimmer, Heckwarnung.
                     CombatCues.update scene.Squadron.Cues world scene.Brains Array.empty
                     if CombatCues.takeTail scene.Squadron.Cues then Sound.tailWarning scene.Sound
@@ -694,15 +701,20 @@ let private frame (timestamp: float) =
             | Some wake, _ ->
                 // Das Prologbild bleibt schwarz stehen; die Szene liegt als Overlay darüber.
                 scene.Input.UiMode <- true
-                KestrelWake.step wake dt
+                KestrelWake.step wake (min 0.25 elapsed)
                 KestrelWake.playCues wake scene.Sound
                 KestrelWake.sync wake
                 if KestrelWake.isDone wake then finishPrologue scene
             | None, Some p ->
                 Prologue.captureInput p input
-                scene.Accumulator <- scene.Accumulator + simulationDelta (p.Phase = Battle) dt
+                // Auch bei 10–15 Bildern/s müssen die Filmschnitte im Takt des Tons bleiben.
+                // Nur im spielbaren Gefecht greifen Zeitfaktor und Physikbudget.
+                let combat = p.Phase = Battle
+                let limit = if combat then MaxStepsPerFrame else 30
+                let delta = if combat then simulationDelta true dt else min 0.25 elapsed
+                scene.Accumulator <- scene.Accumulator + delta
                 let mutable pSteps = 0
-                while scene.Accumulator >= PhysicsStep && pSteps < MaxStepsPerFrame do
+                while scene.Accumulator >= PhysicsStep && pSteps < limit do
                     Prologue.stepControlled p input scene.Camera PhysicsStep
                     scene.Accumulator <- scene.Accumulator - PhysicsStep
                     pSteps <- pSteps + 1
@@ -714,9 +726,7 @@ let private frame (timestamp: float) =
                 Input.relaxLook input dt
                 Prologue.updateCameraWithLook p scene.Camera dt (Input.isDown input GameAction.LookBack) input.LookX input.LookY
                 Prologue.syncUi p scene.Input
-                if Prologue.isDone p then
-                    if scene.PrologueNewGame then beginWake scene p
-                    else finishPrologue scene
+                if Prologue.isDone p then beginWake scene p
             | None, None -> finishPrologue scene
 
         // Menüs bleiben animiert; Kampfzeit und Aufrüstungswahl bleiben eingefroren.

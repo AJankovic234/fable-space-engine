@@ -144,7 +144,10 @@ module internal PrologueAudio =
             phaseCharge: "/assets/sfx/prolog_sfx_phase_charge.mp3",
             phaseSnap: "/assets/sfx/prolog_sfx_phase_snap.mp3",
             stackGlitch: "/assets/sfx/prolog_sfx_stack_glitch.mp3",
-            stackMemory: "/assets/sfx/prolog_sfx_stack_memory.mp3",
+            stackMemory: "/assets/sfx/prolog_sfx_seal.mp3",
+            flyby: "/assets/sfx/prolog_sfx_flyby.mp3",
+            canopy: "/assets/sfx/prolog_sfx_canopy.mp3",
+            winch: "/assets/sfx/prolog_sfx_winch.mp3",
             capsuleEject: "/assets/sfx/prolog_sfx_capsule_eject.mp3",
             wraithImplode: "/assets/sfx/prolog_sfx_wraith_implode.mp3",
             beaconPulse: "/assets/sfx/prolog_sfx_beacon_pulse.mp3",
@@ -217,6 +220,7 @@ module internal PrologueAudio =
             tryIdx(0);
         };
         const preloadAllSfx = () => { Object.keys(sfxFiles).forEach(loadSfx); };
+        const oneShots = new Set();
         const playBuf = (key, gainVal) => {
             const c = ensure(); if (!c) return false;
             preloadAllSfx();
@@ -227,6 +231,8 @@ module internal PrologueAudio =
             const g = c.createGain();
             g.gain.value = gainVal;
             src.connect(g); g.connect(output);
+            oneShots.add(src);
+            src.onended = () => oneShots.delete(src);
             src.start();
             return true;
         };
@@ -262,6 +268,9 @@ module internal PrologueAudio =
         const api = {
             preload() { preloadAllSfx(); },
             warm(id) { loadVoice(id); },
+            flyby() { playBuf("flyby", getVol("sfx") * 0.75); },
+            canopy() { playBuf("canopy", getVol("sfx") * 0.46); },
+            winch() { playBuf("winch", getVol("sfx") * 0.58); },
             silence(value) {
                 if (silent === value) return;
                 silent = value;
@@ -322,11 +331,7 @@ module internal PrologueAudio =
                 for (let i = 0; i < 4; i++) tone(380 + i * 210, 0.06, "square", v * 0.16, i * 0.08, 180);
             },
             stackMemory() {
-                const v = getVol("sfx") * 0.45;
-                if (v <= 0.001) return;
-                if (playBuf("stackMemory", v)) return;
-                tone(95, 1.4, "sine", v * 0.12, 0.1, 48);
-                tone(1120, 0.05, "triangle", v * 0.12, 4.8, 620);
+                playBuf("stackMemory", getVol("sfx") * 0.36);
             },
             wakeHatch() {
                 wakeScanIdx = 0;
@@ -467,15 +472,15 @@ module internal PrologueAudio =
                                 const wakeLp = c.createBiquadFilter();
                                 wakeLp.type = "lowpass";
                                 wakeLp.Q.value = 0.7;
-                                wakeLp.frequency.setValueAtTime(1350, c.currentTime);
-                                wakeLp.frequency.exponentialRampToValueAtTime(18000, c.currentTime + 2.4);
+                                wakeLp.frequency.setValueAtTime(2600, c.currentTime);
+                                wakeLp.frequency.exponentialRampToValueAtTime(18000, c.currentTime + 0.85);
                                 hp.connect(wakeLp);
                                 voiceOut = wakeLp;
                             }
                             voiceOut.connect(g); g.connect(p); p.connect(output);
                             const wet = c.createGain();
-                            wet.gain.value = 0.16;
-                            voiceOut.connect(wet);
+                            wet.gain.value = 0.09;
+                            g.connect(wet);
                             wet.connect(getDockReverb(c));
                             getDockReverb(c).connect(output);
                         } else {
@@ -495,11 +500,11 @@ module internal PrologueAudio =
                             blip.start(c.currentTime); blip.stop(c.currentTime + 0.075);
                         }
                     } else {
-                        const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 320;
-                        const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3100;
+                        const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = faction === 3 ? 175 : 270;
+                        const lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = faction === 3 ? 5100 : 3900;
                         const sh = c.createWaveShaper(); sh.curve = warmCurve;
                         limit.connect(hp); hp.connect(lp); lp.connect(sh); sh.connect(g); g.connect(p); p.connect(output);
-                        playStaticBed(c, dec.duration, v * (faction === 1 ? 0.045 : 0.028), p.pan.value);
+                        playStaticBed(c, dec.duration, v * (faction === 1 ? 0.024 : 0.010), p.pan.value);
                         // Authentic VHF PTT click-in and squelch-out tail for FTA & Gütsel analog radio
                         const sq = sfxBuffers.radioSquelch;
                         if (sq) {
@@ -563,6 +568,8 @@ module internal PrologueAudio =
             },
             stopMusic() {
                 musicActive = false;
+                for (const src of oneShots) src.stop();
+                oneShots.clear();
                 if (ctx && musicBus) {
                     try { musicBus.gain.setTargetAtTime(0.0, ctx.currentTime, 0.12); } catch {}
                 }
@@ -596,6 +603,9 @@ module internal PrologueAudio =
             for cue in s.AudioCues do
                 match cue with
                 | BurstPing -> if not sound.Muted then api?burstPing()
+                | Flyby -> if not sound.Muted then api?flyby()
+                | CanopyHit -> if not sound.Muted then api?canopy()
+                | Winch -> if not sound.Muted then api?winch()
                 | WraithLaser pos -> Sound.laserAt sound true pos false 1 2 -1
                 | ArcDischarge targets -> if not sound.Muted then api?arcDischarge(targets)
                 | FtaIntercept pos -> Sound.laserAt sound false pos false 0 0 1

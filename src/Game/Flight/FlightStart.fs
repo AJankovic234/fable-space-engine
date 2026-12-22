@@ -32,7 +32,6 @@ let internal initializeFlight () : Scene option =
             if document.activeElement.tagName = "BUTTON" && (key.key = "Enter" || key.code = "Space") then e.stopPropagation())
         (document.getElementById "menu-launch").addEventListener ("click", fun _ -> scene.Input.Clicked <- true)
         (document.getElementById "menu-new-game").addEventListener ("click", fun _ -> handleSaveAction scene "newgame" "" false)
-        (document.getElementById "menu-prologue").addEventListener ("click", fun _ -> startPrologue scene scene.ResumeJson.IsNone)
         // Ein Klick irgendwo in die Szene (auch auf „Weiter“) springt zum nächsten Satz.
         (document.getElementById "kestrel-wake").addEventListener ("click", fun _ ->
             scene.Wake |> Option.iter KestrelWake.advance)

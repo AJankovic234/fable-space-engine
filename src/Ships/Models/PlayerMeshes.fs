@@ -2218,8 +2218,8 @@ module PlayerMeshes =
 
 
     /// Rümpfe in der Reihenfolge von ShipCatalog.hulls.
-    let models = [| cutter; hauler; sparrow; kingfisher; stormFalcon; sozialraupe; KharMesh.model; ZhirMesh.model; MhorMesh.model; SkirMesh.model |]
-    let hulls = [| cutterHull; haulerHull; sparrowHull; kingfisherHull; stormHull; raupeHull; KharMesh.hull; ZhirMesh.hull; MhorMesh.hull; SkirMesh.hull |]
+    let models = [| cutter; hauler; sparrow; kingfisher; stormFalcon; sozialraupe; KharMesh.model; ZhirMesh.model; MhorMesh.model; SkirMesh.model; NeshMesh.model |]
+    let hulls = [| cutterHull; haulerHull; sparrowHull; kingfisherHull; stormHull; raupeHull; KharMesh.hull; ZhirMesh.hull; MhorMesh.hull; SkirMesh.hull; NeshMesh.hull |]
 
 /// Lebenszeichen am eigenen Schiff ohne eigene Partikel: Positionslichter, Blitzer,
 /// nachglühende Düsen und Bremsdüsen. Nutzt die vorhandenen additiven Batches.
@@ -2261,6 +2261,7 @@ module ShipLife =
                 elif obj.ReferenceEquals(hull, ZhirMesh.hull) then 0.14, 1.05, 0.62
                 elif obj.ReferenceEquals(hull, MhorMesh.hull) then 1.20, 0.46, 0.08
                 elif obj.ReferenceEquals(hull, SkirMesh.hull) then 1.22, 0.22, 0.12
+                elif obj.ReferenceEquals(hull, NeshMesh.hull) then 0.72, 0.92, 1.24
                 else 1.25, 0.40, 0.05
             for engine, radius in hull.Engines do
                 glow (engine + Vec3(0.0, 0.0, 0.04)) (radius * 1.82) (r * afterglow) (g * afterglow) (b * afterglow)

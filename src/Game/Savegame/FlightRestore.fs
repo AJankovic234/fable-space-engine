@@ -202,12 +202,10 @@ let internal chooseStartShip (scene: Scene) trading =
     scene.PendingOrigin <- None
     chooseStartShipAt scene trading false
 
-/// `newGame`: Der Prolog eröffnet einen neuen Flug und führt über Kestrel in die Schiffswahl.
-/// Sonst (erneutes Ansehen bei laufendem Flug) endet er im Menü und lässt den Spielstand unberührt.
-let internal startPrologue (scene: Scene) newGame =
+/// Der Prolog eröffnet einen neuen Flug und führt über Kestrel in die Schiffswahl.
+let private startPrologue (scene: Scene) =
     Hud.resetImpacts scene.Hud
     closeSaves scene
-    scene.PrologueNewGame <- newGame
     scene.Wake <- None
     KestrelWake.hide ()
     Sound.unlock scene.Sound
@@ -231,7 +229,7 @@ let internal beginWake (scene: Scene) (p: PrologueState) =
     KestrelWake.sync wake
 
 let internal finishPrologue (scene: Scene) =
-    let fromWake = scene.PrologueNewGame && scene.Wake.IsSome
+    let fromWake = scene.Wake.IsSome
     scene.PendingOrigin <- scene.Wake |> Option.map (fun w -> w.Tally)
     scene.Prologue <- None
     scene.Wake <- None
@@ -243,8 +241,7 @@ let internal finishPrologue (scene: Scene) =
     scene.Camera.Jolt <- Quat.identity
     applySectorAtmosphere scene
     setState scene States.menu
-    if fromWake then chooseStartShipAt scene true true
-    elif scene.PrologueNewGame then chooseStartShip scene true
+    chooseStartShipAt scene true fromWake
 
 let internal handleSaveAction (scene: Scene) action slot confirmed =
     let ui = scene.Saves
@@ -260,8 +257,8 @@ let internal handleSaveAction (scene: Scene) action slot confirmed =
     | "newgame" ->
         if not confirmed && (scene.ResumeJson.IsSome || canSave scene) then
             openSaves scene
-            ask action "" "Neues Spiel mit dem Prolog beginnen? Der automatische Spielstand wird ersetzt, sobald du auf Kestrel ein Schiff wählst. Deine manuellen Speicherplätze bleiben erhalten."
-        else startPrologue scene true
+            ask action "" "Neues Spiel mit dem Prolog beginnen? Erst beim Start mit deinem Schiff auf Kestrel wird der automatische Spielstand ersetzt. Deine manuellen Speicherplätze bleiben erhalten."
+        else startPrologue scene
     | "save" when canSave scene && Array.contains slot SaveStore.slots ->
         let existing = readSlot slot
         if slot <> "auto" && not confirmed && (existing.Json.IsSome || existing.Error <> "") then

@@ -17,6 +17,8 @@ module ShipBreakup =
         | Sickle = 24
         // Skir-Uzath: Stachel an der Sehne.
         | Barb = 25
+        // Nesh-Arakath: Giftdorn und Schaden, den ein vernähtes Schiff von seinem Nachbarn erbt.
+        | Thorn = 26 | Silk = 27
     type Hull = Drone = 0 | Fighter = 1 | Heavy = 2 | Capital = 3
 
     type Fragment =
@@ -74,6 +76,7 @@ module ShipBreakup =
         | Cause.Spore -> Vec3(2.9, 0.42, 2.9)
         | Cause.Sickle -> Vec3(0.45, 3.6, 2.1)
         | Cause.Barb -> Vec3(3.7, 0.52, 0.30)
+        | Cause.Thorn | Cause.Silk -> Vec3(1.5, 2.2, 3.6)
         | Cause.Scout | Cause.Hostile -> Vec3(3.6, 0.25, 0.14)
         | Cause.Torpedo | Cause.Battery -> Vec3(3.9, 1.1, 0.12)
         | _ -> Vec3(3.2, 1.6, 0.38)
@@ -98,6 +101,7 @@ module ShipBreakup =
         | Cause.Lance -> Vec3(0.40, 0.13, 0.78)
         | Cause.Sickle -> Vec3(0.09, 0.66, 0.40)
         | Cause.Barb -> Vec3(0.86, 0.12, 0.06)
+        | Cause.Thorn | Cause.Silk -> Vec3(0.30, 0.46, 0.78)
         | _ -> Vec3.zero
 
     // Ein Stück Außenhaut mit versteifter Rückseite und glühender Bruchkante.

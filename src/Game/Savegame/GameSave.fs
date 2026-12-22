@@ -168,7 +168,7 @@ module GameSave =
     let private formerHulls =
         // Die Alien-Schiffe kamen erst mit den heutigen Regeln und behalten ihre Werte.
         let current index = (let hull = ShipCatalog.hulls.[index] in hull.BaseHull, hull.BaseShield)
-        [| 100.0, 100.0; 160.0, 80.0; 80.0, 110.0; 90.0, 120.0; 180.0, 180.0; 260.0, 120.0; current ShipCatalog.Khar; current ShipCatalog.Zhir; current ShipCatalog.Mhor; current ShipCatalog.Skir |]
+        [| 100.0, 100.0; 160.0, 80.0; 80.0, 110.0; 90.0, 120.0; 180.0, 180.0; 260.0, 120.0; current ShipCatalog.Khar; current ShipCatalog.Zhir; current ShipCatalog.Mhor; current ShipCatalog.Skir; current ShipCatalog.Nesh |]
 
     let private currentRules (s: SaveData) = s.HullProfiles.IsSome && s.ModuleShares.IsSome
 
@@ -352,7 +352,8 @@ module GameSave =
         && items 512 (intRange 0 (int Team.Wingman)) s.Lasers.Teams && numbers (s.Lasers.Teams.Length*12) -1e9 1e9 s.Lasers.Data
         && (s.Lasers.Teams |> Array.mapi (fun i _ -> range 0.0 5.0 s.Lasers.Data.[i*12+10] && range 0.0 10000.0 s.Lasers.Data.[i*12+11]) |> Array.forall id)
         && Option.forall (items 512 (fun i -> intRange 0 (s.Lasers.Teams.Length - 1) i && s.Lasers.Teams.[i] = 0)) s.Lasers.Piercing
-        && Option.forall (fun effects -> items 512 (intRange 1 (int ShipBreakup.Cause.Sickle)) effects
+        // Der Stachel hängt am Schiff und fliegt nie als freies Geschoss, Dornen schon.
+        && Option.forall (fun effects -> items 512 (fun effect -> intRange 1 (int ShipBreakup.Cause.Sickle) effect || effect = int ShipBreakup.Cause.Thorn) effects
                                          && effects.Length = s.Lasers.Teams.Length) s.Lasers.ShotEffects
         && items 96 (fun p -> vec p.Position && numbers 3 -1000.0 1000.0 p.Velocity && intRange 1 6 p.Kind && intRange 1 (if p.Kind = 2 then 2 else 1) p.Quantity && range 0.0 90.0 p.Life) s.Pickups
         && validTurret s.Turret

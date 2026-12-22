@@ -3,8 +3,10 @@ namespace SpaceEngine
 // =====================================================================================
 //  KharMesh.fs  -  XENO-HSF "Khar-Vulkath", schwerer Alien-Jäger (Schen-Technologie)
 //
-//  Kein Werftbau, sondern gewachsener Panzer: Rückenschuppen überlappen wie Dachziegel,
-//  darunter liegt dunkles Muskelgewebe. Statt einer Kanzel trägt der Kopf ein Facettenauge.
+//  Kein Werftbau, sondern gewachsener Panzer nach Art eines Gelbrandkäfers: Halsschild und
+//  zwei glatte Flügeldecken mit gelbem Rand, darunter glimmt der Luftvorrat. Vorn greifen zwei
+//  Fangbeine, hinten rudern zwei Schwimmbeine mit Borstensaum. Statt einer Kanzel trägt der
+//  Kopf ein Facettenauge.
 //  Alle Formen sind Flächen über zwei Parametern. Gebaut wird die Steuerbordseite,
 //  `Pen.Side` spiegelt sie nach Backbord.
 //  Schiffskonvention: Bug -Z, oben +Y, backbord -X. Maße in Metern.
@@ -29,13 +31,13 @@ module KharMesh =
 
     let hull : PlayerHull =
         { Engines = ShipHardpoints.kharDrives
-          PortLight = v -3.40 -0.135 0.70
-          StarboardLight = v 3.40 -0.135 0.70
-          Beacon = v 0.0 0.700 3.36
+          PortLight = v -3.40 -0.044 1.45
+          StarboardLight = v 3.40 -0.044 1.45
+          Beacon = v 0.0 0.800 3.30
           Retros = pair 0.93 -0.02 -1.30
           Shield = pair 1.82 0.258 0.78
-          Armour = pair 0.30 0.905 -0.30
-          Relay = v 0.0 0.866 2.45
+          Armour = pair 0.42 0.920 0.26
+          Relay = v 0.0 0.880 2.45
           TorpedoMounts = [| launcher -2.72; launcher 2.72 |]
           FlareMounts = [| flare -2.42; flare 2.42 |] }
 
@@ -46,17 +48,26 @@ module KharMesh =
     //  Farben
     // ---------------------------------------------------------------------------------
 
-    let private bronze = v 0.128 0.092 0.066
-    let private violet = v 0.090 0.066 0.096
-    let private teal = v 0.052 0.084 0.086
+    let private olive = v 0.026 0.032 0.012
+    let private umber = v 0.046 0.026 0.010
+    let private slate = v 0.012 0.038 0.033
 
     let private grown (p: Vec3) =
         let n = noise (p * 1.7 + v 3.0 1.0 7.0)
         let m = noise (p * 2.9 + v 11.0 5.0 2.0)
-        Vec3.lerp (Vec3.lerp bronze violet (0.85 * smooth 0.38 0.72 n)) teal (0.62 * smooth 0.54 0.82 m)
+        Vec3.lerp (Vec3.lerp olive umber (0.80 * smooth 0.38 0.72 n)) slate (0.70 * smooth 0.50 0.82 m)
+
+    /// Der gelbe Rand, nach dem der Käfer heißt; `shade` dunkelt ab.
+    let private yellow shade (p: Vec3) =
+        let c = Vec3.lerp (v 0.560 0.315 0.040) (v 0.400 0.185 0.022) (smooth 0.35 0.80 (noise (p * 3.3))) * (shade * (0.88 + 0.24 * noise (p * 6.1)))
+        MeshColor.chitin c.X c.Y c.Z
 
     /// Panzer und Saum; `shade` dunkelt überdeckte Stellen ab.
-    let private coat = XenoKit.coat grown (MeshColor.plasma 1.05 0.30 0.52 0.22)
+    let private coat = XenoKit.coat grown (v 0.170 0.115 0.040) (MeshColor.plasma 0.78 0.42 1.12 0.22)
+    /// Dunkler Panzer mit gelbem Saum.
+    let private rimmed = { coat with Hem = yellow }
+    /// Bernsteinfarbene Unterseite und Beine.
+    let private amber = { XenoKit.coat (fun p -> Vec3.lerp (v 0.190 0.088 0.020) (v 0.105 0.042 0.012) (noise (p * 2.3))) (v 0.480 0.260 0.050) coat.Glyph with Hem = yellow }
     let private shell = coat.Shell
     let private hem = coat.Hem
     let private plasma k = MeshColor.plasma (0.50 * k) (0.24 * k) (1.02 * k) 0.55
@@ -95,7 +106,11 @@ module KharMesh =
                 Array.init (n + 1) (fun k ->
                     let p, out = skin (z i) (tau * float (k % n) / float n)
                     p - out * (if i % 2 = 0 then 0.035 else 0.068)))
-        let tones = grid |> Array.mapi (fun i ring -> ring |> Array.mapi (fun k _ -> sinew ((if i % 2 = 0 then 0.95 else 0.34) * (if k % 2 = 0 then 1.0 else 0.72))))
+        let tones =
+            grid |> Array.mapi (fun i ring ->
+                ring |> Array.mapi (fun k _ ->
+                    if i % 2 = 1 && z i > 1.55 then calm 0.62
+                    else sinew ((if i % 2 = 0 then 0.95 else 0.34) * (if k % 2 = 0 then 1.0 else 0.72))))
         round pen (fun () ->
             sheet pen grid tones (fun i _ m ->
                 let z = (z i + z (i + 1)) * 0.5
@@ -103,32 +118,76 @@ module KharMesh =
             for k in 1 .. n - 2 do
                 tri pen grid.[steps].[0] grid.[steps].[k] grid.[steps].[k + 1] dark dark dark Vec3.unitZ)
 
-    /// Schwanzschuppe von z0 bis z1. Vorn taucht sie unter die vorige, die hintere Kante hebt
-    /// ab und läuft in drei Spitzen aus. Ein Grat zieht über die Mitte, zwei flache daneben.
-    let private tail pen z0 z1 spread lift spike =
-        let at u w =
-            let a = abs w
-            let rear = z1 + spike * Math.Pow(1.0 - a, 1.3) + spike * 0.62 * bump 0.62 0.17 a - spike * 0.75 * a
-            skin (mix z0 rear u) (w * rad spread)
-        let height u w =
-            let a = abs w
-            let rise = Math.Pow(u, 1.35)
-            -0.012 + lift * rise + (0.050 * bump 0.0 0.11 a + 0.032 * bump 0.62 0.15 a) * (0.25 + 0.75 * u)
-            - 0.020 * bump 0.32 0.14 a * u
-        scute pen 5 10 at height (0.060 + lift * 0.42) (fun u w -> (0.20 + 0.92 * smooth 0.05 0.46 u) * (1.0 - 0.16 * abs w))
+    // ---------------------------------------------------------------------------------
+    //  Halsschild und Flügeldecken
+    // ---------------------------------------------------------------------------------
 
-    /// Schuppenreihe: Kielplatte in der Mitte, zwei Seitenplatten leicht nach achtern versetzt.
-    /// Jede läuft hinten in eine freie Spitze aus.
-    let private scales pen z0 z1 spread lift spike =
-        let plate centre half back rise lean nu nw =
-            let at u w =
-                let a = abs (w - lean) / (1.0 + abs lean)
-                skin (mix (z0 + back) (z1 + back + spike * Math.Pow(1.0 - a, 1.25) - spike * 0.70 * a) u) ((centre + w * half) * rad spread)
-            let height u w =
-                rise + lift * Math.Pow(u, 1.35) + 0.046 * bump lean 0.30 w * (0.30 + 0.70 * u) - 0.018 * w * w
-            scute pen nu nw at height (0.062 + lift * 0.42) (fun u w -> (0.18 + 0.98 * smooth 0.05 0.44 u) * (1.0 - 0.10 * abs w))
-        for s in sides do plate (s * 0.70) 0.36 0.09 -0.014 (s * 0.25) 4 5
-        plate 0.0 0.42 0.0 0.024 0.0 5 6
+    /// Ab hier trägt die Decke quer den gelben Rand.
+    let private brink = 0.80
+
+    /// Querschnitt einer Decke: Kuppel von der Mitte (w = 0) bis zum flach ausgestellten Rand (1).
+    let private arch top low half (w: float) =
+        let a = abs w
+        let x, y =
+            if a <= brink then
+                let t = rad 78.0 * a / brink
+                let floor = cos (rad 78.0)
+                0.84 * sin t / sin (rad 78.0), mix low top (Math.Pow((cos t - floor) / (1.0 - floor), 0.92))
+            else
+                let t = (a - brink) / (1.0 - brink)
+                0.84 + 0.16 * t, low - 0.055 * t * t
+        half * x * float (sign w), y
+
+    /// Punkt und Normale einer nach oben gewölbten Fläche.
+    let private raised (f: float -> float -> Vec3) u w =
+        let e = 0.004
+        let n = Vec3.normalize (Vec3.cross (f (min 1.0 (u + e)) w - f (max 0.0 (u - e)) w) (f u (min 1.0 (w + e)) - f u (max -1.0 (w - e))))
+        f u w, (if n.Y < 0.0 then -n else n)
+
+    /// Halsschild. Die vorderen Ecken umfassen den Kopf, hinten liegt er auf den Decken.
+    let private neck u w =
+        let z = mix -1.24 -0.20 u - 0.20 * w * w * (1.0 - u) + 0.07 * (1.0 - w * w) * u
+        let x, y = arch (mix 0.555 0.915 (Math.Pow(u, 0.80))) (mix 0.10 0.335 u) (mix 0.70 1.115 (Math.Pow(u, 0.72))) w
+        v x y z
+
+    let private pronotum pen =
+        let us = [| 0.0; 0.035; 0.115; 0.135; 0.28; 0.45; 0.62; 0.78; 0.875; 0.895; 0.965; 1.0 |]
+        let half = [| 0.0; 0.16; 0.33; 0.50; 0.66; 0.785; 0.805; 0.90; 1.0 |]
+        let ws = Array.append (half |> Array.skip 1 |> Array.rev |> Array.map (fun w -> -w)) half
+        carapace pen us ws (raised neck) (fun u w -> 0.030 - 0.022 * bump 0.0 0.10 w * smooth 0.0 0.3 u + 0.016 * bump 0.45 0.22 (abs w)) 0.075 (fun i j p ->
+            if us.[i] < 0.125 || us.[i] > 0.885 || abs ws.[j] > brink then yellow 1.0 p else shell (0.72 + 0.42 * us.[i]) p)
+
+    let private coverTop =
+        curve [| -0.40, 0.790; 0.0, 0.915; 0.55, 0.975; 1.25, 0.985; 1.90, 0.955; 2.45, 0.895; 3.00, 0.810; 3.50, 0.725; 3.90, 0.650 |]
+    let private coverLow =
+        curve [| -0.40, 0.300; 0.55, 0.385; 1.25, 0.405; 1.80, 0.500; 2.30, 0.640; 2.80, 0.680; 3.30, 0.660; 3.90, 0.615 |]
+    let private coverHalf =
+        curve [| -0.40, 1.020; 0.0, 1.125; 0.60, 1.235; 1.25, 1.300; 1.80, 1.305; 2.35, 1.190; 2.90, 0.930; 3.40, 0.585; 3.72, 0.310; 3.90, 0.110 |]
+
+    /// Flügeldecke: u läuft vom Halsschild zum Heck, w von der Mittelnaht zum Rand.
+    let private cover u w =
+        let z = mix -0.40 3.90 u
+        let x, y = arch (coverTop z) (coverLow z) (coverHalf z) w
+        v x y z
+
+    /// Drei flache Längsrippen je Decke. Zum Heck, unter dem Halsschild und am Drehkranz laufen sie aus.
+    let private furrow u w =
+        let p = cover u w
+        let free = smooth 0.55 1.00 (sqrt (p.X * p.X + (p.Z - ShipHardpoints.kharTurret.Z) * (p.Z - ShipHardpoints.kharTurret.Z)))
+        let rib = 0.021 * cos (tau * w / 0.267) * (1.0 - smooth 0.60 0.97 u) * smooth 0.05 0.14 u * (1.0 - smooth 0.62 0.78 w)
+        (0.022 + rib) * free - 0.030 * (1.0 - free)
+
+    let private elytron pen =
+        let us = [| 0.0; 0.02; 0.10; 0.19; 0.28; 0.37; 0.46; 0.55; 0.64; 0.73; 0.81; 0.88; 0.94; 0.98; 1.0 |]
+        let ws = [| 0.016; 0.045; 0.133; 0.20; 0.267; 0.334; 0.40; 0.467; 0.534; 0.61; 0.70; 0.79; 0.81; 0.90; 1.0 |]
+        carapace pen us ws (raised cover) furrow 0.070 (fun i j p ->
+            if ws.[j] > brink then yellow 1.0 p elif j = 0 then hem 1.0 p else shell (if j % 4 = 2 then 1.30 elif j % 4 = 0 then 0.66 else 0.98) p)
+
+    /// Leuchtende Mittelnaht unter den Decken.
+    let private seam pen =
+        let n = 12
+        let at i s = (let u = mix 0.01 0.97 (float i / float n) in let p = cover u 0.0 in v (s * 0.030) (p.Y - 0.014) p.Z)
+        for i in 0 .. n - 1 do quad pen (at i -1.0) (at i 1.0) (at (i + 1) 1.0) (at (i + 1) -1.0) (calm 0.80) Vec3.unitY
 
     /// Schuppe an Schulter oder Lende zwischen zwei Winkeln.
     let private lateral pen z0 z1 a0 a1 lift =
@@ -167,44 +226,21 @@ module KharMesh =
         let at u w = band (mix t0 (t1 + 0.018 * bump 0.55 0.35 w) u) w
         scute pen 5 5 at (fun u w -> 0.012 + lift * u + 0.016 * bump -0.2 0.3 w) 0.080 (fun u w -> (0.44 + 0.66 * smooth 0.0 0.42 u) * (1.0 - 0.14 * w))
 
-    let private gillAxis (s: float) = v (mix 1.045 0.90 s) (mix 0.265 0.585 s) (mix -0.02 1.50 s)
-    let private gillUp = Vec3.normalize (v -0.50 0.86 0.0)
-    let private gillOut = Vec3.normalize (v 0.86 0.50 0.0)
-    let private gillHalf (s: float) = 0.158 * Math.Pow(max 0.0 (sin (Math.PI * clamp01 s)), 0.70)
-
-    /// Mandelförmige Öffnung mit glühenden Kiemen, darüber ein spitz auslaufendes Lid.
-    let private gill pen =
-        let rows, cols = 13, 4
+    /// Der Luftvorrat des Käfers: ein glühender Spalt zwischen Flügeldecke und Flanke.
+    let private breath pen =
+        let rows = 16
         let grid =
             Array.init (rows + 1) (fun i ->
-                let s = float i / float rows
-                Array.init (cols + 1) (fun j ->
-                    let q = 2.0 * float j / float cols - 1.0
-                    gillAxis s + gillUp * (q * gillHalf s * 1.08) + gillOut * (-0.045 + 0.075 * (1.0 - q * q))))
+                let t = float i / float rows
+                let low = bandTop (mix 0.10 1.0 t)
+                let high = cover ((low.Z + 0.40) / 4.30) 0.90
+                [| low - v 0.05 0.05 0.0; Vec3.lerp low high 0.5 - v 0.035 0.0 0.0; high - v 0.05 0.045 0.0 |])
         let tones =
-            grid |> Array.map (fun row ->
-                row |> Array.mapi (fun j _ ->
-                    let q = 2.0 * float j / float cols - 1.0
-                    let k = 1.0 - q * q
-                    let k = k * k
-                    MeshColor.plasma (mix 0.16 1.02 k) (mix 0.014 0.33 k) (mix 0.004 0.050 k) 0.10))
-        round pen (fun () -> sheet pen grid tones (fun _ _ _ -> gillOut))
-        for i in 0 .. 8 do
-            let s = 0.085 + float i * 0.102
-            let h = gillHalf s * 1.10
-            let foot = gillAxis s
-            strand pen 5 -1 2 4
-                (fun t ->
-                    let q = 2.0 * t - 1.0
-                    foot + gillUp * (q * h) + gillOut * (-0.01 + 0.062 * (1.0 - q * q)) + Vec3.unitZ * (0.055 * q * q))
-                gillOut (fun t -> 0.026 + 0.012 * (1.0 - abs (2.0 * t - 1.0)), 0.028)
-                (fun t _ _ -> sinew (0.40 + 0.75 * (1.0 - abs (2.0 * t - 1.0)))) false false
-        let lid u w =
-            let s = mix -0.10 1.16 u
-            let k = (w + 1.0) * 0.5
-            let reach = mix 0.185 0.0 (Math.Pow(clamp01 (u * 1.02), 2.2))
-            gillAxis s + gillUp * (gillHalf s + 0.004 + k * reach) + gillOut * (0.052 - 0.05 * k + 0.02 * u), gillOut
-        scute pen 7 3 lid (fun u w -> 0.03 * (1.0 - w * w) + 0.03 * u) 0.07 (fun u w -> 0.80 + 0.24 * u - 0.10 * w)
+            grid |> Array.mapi (fun i ring ->
+                let t = float i / float rows
+                let k = 0.35 + 0.95 * sin (Math.PI * clamp01 (t * 0.92 + 0.04))
+                ring |> Array.mapi (fun j _ -> plasma (if j = 1 then k else 0.45 * k)))
+        round pen (fun () -> sheet pen grid tones (fun _ _ _ -> v 1.0 0.25 0.0))
 
     // ---------------------------------------------------------------------------------
     //  Kopf
@@ -221,7 +257,8 @@ module KharMesh =
         eyeCentre + v (d.X * (eyeAxes.X + lift)) (d.Y * (eyeAxes.Y + lift)) (d.Z * (eyeAxes.Z + lift)),
         Vec3.normalize (v (d.X / eyeAxes.X) (d.Y / eyeAxes.Y) (d.Z / eyeAxes.Z))
 
-    /// Facettenauge: sechseckige Linsen aus Glas mit eigenem Licht, dunkle Stege dazwischen.
+    /// Facettenauge: sechseckige Linsen aus Glas, dunkle Stege dazwischen. Um eine senkrechte
+    /// Schlitzpupille brennt die Iris, zum Rand hin verlischt sie.
     let private eye pen =
         let pitch = 0.405
         let place (x: float) (y: float) lift = onEye (sqrt (x * x + y * y)) (atan2 y x) lift
@@ -230,24 +267,28 @@ module KharMesh =
                 let x, y = pitch * (float i + 0.5 * float (abs j % 2)), pitch * 0.866 * float j
                 let rho = sqrt (x * x + y * y)
                 if rho < 1.44 then
-                    let h = hash (float i * 1.7) (float j * 2.3) 4.0
-                    let rim = smooth 0.35 1.45 rho
-                    let c = Vec3.lerp (v 0.40 0.62 1.05) (v 0.36 0.20 0.82) (clamp01 (rim * 0.85 + 0.35 * (h - 0.4)))
-                    let c = c * (0.78 + 0.44 * hash (float j) (float i * 3.1) 9.0) * (1.0 - 0.30 * rim)
-                    let tone k = MeshColor.glass (min 1.4 (c.X * k)) (min 1.4 (c.Y * k)) (min 1.4 (c.Z * k)) 0.66
-                    let corner k (scale: float) (lift: float) =
+                    let own = 0.72 + 0.56 * hash (float j) (float i * 3.1) 9.0
+                    let tone x y k =
+                        let slit = sqrt (x * x / 0.17 + y * y / 1.30)
+                        let rho = sqrt (x * x + y * y)
+                        let fire = smooth 0.55 1.15 slit * (1.0 - smooth 0.55 1.35 rho) * own
+                        let c = Vec3.lerp (v 0.030 0.012 0.085) (Vec3.lerp (v 0.46 0.05 0.98) (v 1.25 0.40 0.95) (fire * fire)) fire * k
+                        MeshColor.glass (min 1.4 c.X) (min 1.4 c.Y) (min 1.4 c.Z) (0.18 + 0.74 * fire)
+                    let plan k (scale: float) =
                         let a = rad (30.0 + 60.0 * float k)
                         let r = pitch * 0.5774 * scale
-                        fst (place (x + cos a * r) (y + sin a * r) lift)
+                        x + cos a * r, y + sin a * r
+                    let corner k scale lift = let x, y = plan k scale in fst (place x y lift)
+                    let shine k light = let x, y = plan k 0.83 in tone x y light
                     let top, out = place x y 0.034
                     round pen (fun () ->
                         for k in 0 .. 5 do
-                            tri pen top (corner k 0.83 0.020) (corner (k + 1) 0.83 0.020) (tone 1.45) (tone 0.92) (tone 0.92) out)
+                            tri pen top (corner k 0.83 0.020) (corner (k + 1) 0.83 0.020) (tone x y 1.25) (shine k 0.95) (shine (k + 1) 0.95) out)
                     for k in 0 .. 5 do
                         let a, c = corner k 0.83 0.020, corner (k + 1) 0.83 0.020
                         let p, q = corner k 1.0 -0.012, corner (k + 1) 1.0 -0.012
-                        tri pen a c q (tone 0.42) (tone 0.42) dark out
-                        tri pen a q p (tone 0.42) dark dark out
+                        tri pen a c q (shine k 0.42) (shine (k + 1) 0.42) dark out
+                        tri pen a q p (shine k 0.42) dark dark out
 
     /// Haubenplatte am Rand des Auges zwischen zwei Azimutwinkeln.
     let private hood pen a0 a1 r0 r1 peak nw =
@@ -263,13 +304,18 @@ module KharMesh =
         horn pen [| v 0.060 -0.40 -1.86; v 0.070 -0.54 -1.98; v 0.048 -0.67 -2.00 |] 0.042 0.9 Vec3.unitY 1.0
         horn pen [| v 0.455 -0.16 -1.22; v 0.560 -0.36 -1.48; v 0.570 -0.58 -1.76; v 0.475 -0.78 -1.98 |] 0.135 0.62 Vec3.unitY 1.0
         // Wangenplatten übereinander.
-        hood pen 6.0 54.0 92.0 146.0 12.0 6
+        hood { pen with Coat = rimmed } 6.0 54.0 92.0 146.0 12.0 6
         hood pen -40.0 4.0 86.0 142.0 14.0 6
+        // Fadenfühler mit verdickten Gliedern.
+        let feeler = spline [| v 0.40 0.24 -1.34; v 0.66 0.47 -1.78; v 1.10 0.66 -2.22; v 1.66 0.74 -2.50; v 2.26 0.68 -2.62 |]
+        limb pen 6 18 feeler Vec3.unitY
+            (fun t -> (let r = mix 0.046 0.012 t * (if int (floor (t * 18.0 + 0.5)) % 2 = 0 then 0.72 else 1.12) in r, r))
+            (fun t _ p -> yellow (0.62 + 0.45 * t) p) true true
 
     let private skull pen =
         limb pen 10 4 (spline [| v 0.0 -0.30 -1.02; v 0.0 -0.36 -1.45; v 0.0 -0.37 -1.84 |]) Vec3.unitY
             (fun t -> mix 0.46 0.20 (t * t), mix 0.30 0.10 (t * t)) (fun t k _ -> sinew (0.35 + 0.25 * float (k % 2) + 0.2 * t)) true true
-        hood pen 54.0 126.0 84.0 150.0 24.0 8
+        hood { pen with Coat = rimmed } 54.0 126.0 84.0 150.0 24.0 8
 
     // ---------------------------------------------------------------------------------
     //  Fangarme mit Plasmaklingen
@@ -297,7 +343,7 @@ module KharMesh =
                 let s = float i / float steps
                 ring |> Array.mapi (fun k p ->
                     if k = 5 then hem 0.55 p
-                    elif k <= 1 || k = 10 then hem (0.72 + 0.35 * s) p
+                    elif k <= 1 || k = 10 then yellow (0.70 + 0.30 * s) p
                     else shell (0.80 + 0.30 * s - (if k > 5 then 0.30 else 0.0)) p))
         round pen (fun () ->
             sheet pen grid tones (fun i _ m ->
@@ -351,7 +397,7 @@ module KharMesh =
         limb pen 8 11 coil Vec3.unitY (fun t -> (let r = 0.086 * (if t < 0.05 || t > 0.95 then 0.65 else 1.0) in r, r))
             (fun t _ _ ->
                 let k = int (floor (t * 11.0 + 0.5))
-                if k = 2 || k = 3 || k = 5 || k = 6 || k = 8 || k = 9 then MeshColor.plasma 0.74 0.15 0.66 0.10 else gunmetal) true true
+                if k = 2 || k = 3 || k = 5 || k = 6 || k = 8 || k = 9 then calm 1.15 else gunmetal) true true
 
     let private armPath = spline [| v 0.86 -0.28 -0.36; v 1.12 -0.40 -0.62; v 1.33 -0.52 -0.96; v 1.42 -0.62 -1.30 |]
 
@@ -436,16 +482,16 @@ module KharMesh =
         rod pen 8 (v x (y - 0.02) -1.10) (v 0.60 -0.28 -0.92) 0.060 (sinew 0.8)
 
     // ---------------------------------------------------------------------------------
-    //  Sichelflügel mit Energiekanal
+    //  Schwimmbeine mit Energiekanal und Borstensaum
     // ---------------------------------------------------------------------------------
 
     let private leading =
-        spline [| v 0.90 -0.04 0.06; v 1.52 0.05 0.40; v 2.14 0.09 0.48; v 2.78 0.01 0.24; v 3.37 -0.27 -0.16; v 3.93 -0.72 -0.58; v 4.36 -1.27 -1.00 |]
+        spline [| v 0.90 -0.04 0.06; v 1.52 0.05 0.40; v 2.14 0.09 0.48; v 2.74 0.03 0.66; v 3.27 -0.13 1.08; v 3.72 -0.40 1.78; v 4.03 -0.76 2.72 |]
     let private trailing =
-        spline [| v 0.90 0.02 2.02; v 1.52 0.07 2.02; v 2.14 0.09 1.86; v 2.78 0.02 1.52; v 3.37 -0.25 0.96; v 3.93 -0.70 0.20; v 4.37 -1.28 -0.97 |]
+        spline [| v 0.90 0.02 2.02; v 1.52 0.07 2.02; v 2.14 0.09 1.86; v 2.68 0.04 1.78; v 3.10 -0.11 2.02; v 3.56 -0.40 2.42; v 4.02 -0.77 2.80 |]
     let private wingThick = curve [| 0.0, 0.175; 0.28, 0.135; 0.55, 0.092; 0.80, 0.055; 1.0, 0.010 |]
 
-    /// Punkt und Normale der Flügelhaut; `face` 1 = oben, -1 = unten.
+    /// Punkt und Normale der Beinhaut; `face` 1 = oben, -1 = unten.
     let private wing face (s: float) (c: float) =
         let chord = trailing s - leading s
         let span = leading (min 1.0 (s + 0.01)) + trailing (min 1.0 (s + 0.01)) - leading (max 0.0 (s - 0.01)) - trailing (max 0.0 (s - 0.01))
@@ -467,7 +513,8 @@ module KharMesh =
                     if face > 0.0 then sinew (if j % 2 = 0 then 0.62 else 0.34) else shell (0.40 + 0.16 * float (j % 2)) p))
             round pen (fun () -> sheet pen grid tones (fun i j _ -> snd (wing face ((float i + 0.5) / float rows) ((float j + 0.5) / float cols))))
         // Vordere und hintere Plattenreihe, dazwischen der Kanal. Hinten stehen Dornen über die Kante.
-        let plate s0 s1 c0 c1 (barb: float) lift nu =
+        let front, blade = { pen with Coat = rimmed }, { pen with Coat = amber }
+        let plate pen s0 s1 c0 c1 (barb: float) lift nu =
             let at u w =
                 let s = mix s0 s1 u
                 let k = (w + 1.0) * 0.5
@@ -479,17 +526,33 @@ module KharMesh =
                 let bay = barb * 0.36 * k * k * bump 0.45 0.32 u
                 p + (trailing s - leading s) * ((thorn - bay) / 1.6) + v (0.62 * thorn) (-0.10 * thorn) 0.0, n
             scute pen nu 5 at (fun u w -> 0.014 + lift * u + 0.014 * (1.0 - w * w)) 0.055 (fun u w -> (0.46 + 0.64 * smooth 0.0 0.40 u) * (0.94 + 0.10 * w))
-        plate 0.06 0.31 -1.0 -1.0 0.0 0.044 5
-        plate 0.30 0.52 -1.0 -1.0 0.0 0.038 5
-        plate 0.51 0.77 -1.0 -1.0 0.0 0.030 5
-        plate 0.04 0.30 0.0 1.0 0.62 0.044 6
-        plate 0.29 0.50 0.0 1.0 0.66 0.038 6
-        plate 0.49 0.77 0.0 1.0 0.62 0.030 6
-        // Klauenspitze aus einem Stück.
-        scute pen 6 6
+        plate front 0.06 0.31 -1.0 -1.0 0.0 0.044 5
+        plate front 0.30 0.52 -1.0 -1.0 0.0 0.038 5
+        plate front 0.51 0.77 -1.0 -1.0 0.0 0.030 5
+        plate pen 0.04 0.30 0.0 1.0 0.40 0.044 6
+        plate pen 0.29 0.50 0.0 1.0 0.34 0.038 6
+        plate blade 0.49 0.77 0.0 1.0 0.0 0.030 6
+        // Ruderblatt aus einem Stück.
+        scute blade 6 6
             (fun u w -> wing 1.0 (mix 0.76 0.998 u) (mix 0.0 1.0 ((w + 1.0) * 0.5)))
             (fun u w -> 0.020 * (1.0 - 0.7 * u) + 0.014 * bump 0.0 0.35 w * (1.0 - u)) 0.034 (fun u _ -> 0.92 + 0.25 * u)
-        // Energiekanal: innen violett, zur Spitze hin orange Entladung.
+        // Borstensaum: gebogene Haare am hinteren Rand, zur Spitze hin kürzer und dichter angelegt.
+        let hairs = 44
+        for i in 0 .. hairs - 1 do
+            let s = mix 0.43 0.985 (Math.Pow(float i / float (hairs - 1), 0.92))
+            let root, up = wing 1.0 s 0.955
+            let back = Vec3.normalize (trailing s - leading s)
+            let out = Vec3.normalize (trailing (min 1.0 (s + 0.02)) - trailing (s - 0.02))
+            let reach = mix 0.62 0.34 ((s - 0.43) / 0.555) * smooth 0.40 0.50 s * (0.86 + 0.28 * hash (float i) 2.0 5.0)
+            let bend = root + (back * 0.90 + out * 0.20) * (reach * 0.55) - up * 0.020
+            let tip = root + (back * 0.86 + out * 0.62) * reach - up * 0.075
+            let wide = Vec3.normalize (Vec3.cross up back)
+            let foot, joint = wide * 0.021, wide * 0.016
+            let hair k = MeshColor.rubber (0.460 * k) (0.255 * k) (0.034 * k)
+            for face in sides do
+                quad pen (root - foot) (root + foot) (bend + joint) (bend - joint) (hair 0.60) (up * face)
+                tri pen (bend - joint) (bend + joint) tip (hair 0.80) (hair 0.80) (hair 1.15) (up * face)
+        // Energiekanal: innen violett, zur Spitze hin fast weiß.
         let heat s = smooth 0.20 0.62 s
         let along s0 s1 lift t =
             let s = mix s0 s1 t
@@ -499,12 +562,12 @@ module KharMesh =
             (fun t -> (let r = mix 0.092 0.020 (Math.Pow(t, 0.9)) in r * 1.12, r))
             (fun t k _ ->
                 let h = heat t
-                let c = Vec3.lerp (v 0.50 0.22 1.00) (v 1.18 0.40 0.10) h
+                let c = Vec3.lerp (v 0.50 0.22 1.00) (v 0.98 0.48 1.22) h
                 let k = if k % 4 = 0 then 0.72 else 1.0
                 MeshColor.plasma (c.X * k) (c.Y * k) (c.Z * k) (mix 0.80 0.62 h)) false false
         for s in [ 0.075; 0.135; 0.205 ] do
             limb pen 8 1 (along s (s + 0.022) 0.012) Vec3.unitY (fun _ -> 0.118, 0.106) (flat burnished) true true
-            limb pen 8 1 (along (s + 0.022) (s + 0.029) 0.012) Vec3.unitY (fun _ -> 0.110, 0.099) (flat (MeshColor.plasma 1.15 0.42 0.12 0.2)) false false
+            limb pen 8 1 (along (s + 0.022) (s + 0.029) 0.012) Vec3.unitY (fun _ -> 0.110, 0.099) (flat (MeshColor.plasma 1.05 0.60 0.10 0.2)) false false
         // Verästelungen auf den Platten.
         let crack (points: (float * float)[]) =
             for k in 1 .. points.Length - 1 do
@@ -512,7 +575,7 @@ module KharMesh =
                 let p, n = place points.[k - 1]
                 let q, _ = place points.[k]
                 let w = Vec3.normalize (Vec3.cross (q - p) n) * mix 0.013 0.005 (float k / float points.Length)
-                quad pen (p - w) (p + w) (q + w) (q - w) (MeshColor.plasma 1.20 0.42 0.12 0.35) n
+                quad pen (p - w) (p + w) (q + w) (q - w) (MeshColor.plasma 0.80 0.34 1.18 0.35) n
         crack [| 0.56, 0.52; 0.575, 0.60; 0.60, 0.63; 0.605, 0.74; 0.635, 0.78 |]
         crack [| 0.605, 0.68; 0.625, 0.66; 0.64, 0.70 |]
         crack [| 0.66, 0.44; 0.68, 0.36; 0.665, 0.29; 0.69, 0.22 |]
@@ -558,9 +621,7 @@ module KharMesh =
             quad pen (edge 1.0 -0.86 0.010) (edge 1.0 0.86 0.010) (edge 1.0 0.86 -0.022) (edge 1.0 -0.86 -0.022) iron Vec3.unitZ
         // Glocke: glühende Wand und heller Kern.
         turned pen 20 exit [| 0.0, r; 0.0, r * 0.93 |] (fun _ -> iron) false
-        turned pen 20 exit [| 0.0, r * 0.93; -0.10, r * 0.88; -0.26, r * 0.78; -0.40, r * 0.66 |]
-            (fun i -> if i = 0 then MeshColor.glow 0.16 0.07 0.34 0.35 elif i = 1 then MeshColor.glow 0.40 0.18 0.80 0.60 else MeshColor.glow 0.66 0.36 1.0 0.85) true
-        disc pen 20 (at -0.40) (r * 0.66) lamp Vec3.unitZ
+        bell pen 20 exit [| 0.0, r * 0.93; -0.10, r * 0.88; -0.26, r * 0.78; -0.40, r * 0.66 |] (v 0.40 0.08 1.15) (v 0.86 0.42 1.45)
         // Sehnen halten die Trommel am Rumpf.
         for y0, y1, z0, z1 in [ 0.52, 0.42, 1.80, 2.66; -0.06, -0.12, 1.86, 2.70 ] do
             limb pen 6 3 (spline [| v 0.44 y0 z0; v 0.56 (mix y0 y1 0.4 + 0.05) (mix z0 z1 0.5); v 0.70 y1 z1 |]) Vec3.unitY
@@ -614,16 +675,17 @@ module KharMesh =
 
     let private stern pen =
         engine pen
-        let top, low = Vec3.normalize (v 0.42 1.0 0.0), Vec3.normalize (v 0.75 -1.0 0.0)
-        let fin = winglet pen (v 1.12 0.70 2.06) (v 1.40 0.98 3.98) top 0.36 0.115
-        // Registerplatte des Verbunds, auf die fremde Flosse geschraubt.
-        let place a y w = let p: Vec3 = fin a y w in Vec3(p.X * pen.Side, p.Y, p.Z)
-        let inside = place 0.36 0.36 0.0
-        pen.B.PolygonOutward([| place 0.242 0.14 1.09; place 0.462 0.14 1.04; place 0.462 0.62 1.04; place 0.242 0.62 1.09 |], inside, gunmetal)
-        PlayerKit.sinMark pen.B (place 0.252 0.22 1.10) (place 0.452 0.22 1.05) (place 0.452 0.54 1.05) (place 0.252 0.54 1.10) inside 0.004
+        let low = Vec3.normalize (v 0.75 -1.0 0.0)
+        // Registerplatte des Verbunds, auf die fremde Flügeldecke geschraubt.
+        let centre, up = raised cover 0.795 0.44
+        let aft = Vec3.normalize (raised cover 0.83 0.44 |> fst |> fun p -> p - centre)
+        let side = Vec3.cross up aft
+        let place a w lift = let p: Vec3 = centre + aft * a + side * w + up * lift in Vec3(p.X * pen.Side, p.Y, p.Z)
+        let inside = place 0.0 0.0 -0.5
+        pen.B.PolygonOutward([| place -0.15 -0.095 0.050; place 0.15 -0.095 0.050; place 0.15 0.095 0.050; place -0.15 0.095 0.050 |], inside, gunmetal)
+        PlayerKit.sinMark pen.B (place -0.125 -0.070 0.052) (place 0.125 -0.070 0.052) (place 0.125 0.070 0.052) (place -0.125 0.070 0.052) inside 0.004
         winglet pen (v 1.24 -0.36 2.16) (v 1.70 -0.66 3.92) low 0.27 0.095 |> ignore
-        for a, c, r in [ v 1.18 0.72 2.50, v 1.04 0.46 2.62, 0.060; v 1.21 0.74 2.86, v 1.05 0.48 2.92, 0.050
-                         v 1.32 -0.38 2.58, v 1.10 -0.22 2.66, 0.055; v 1.38 -0.41 2.88, v 1.12 -0.24 2.94, 0.045 ] do
+        for a, c, r in [ v 1.32 -0.38 2.58, v 1.10 -0.22 2.66, 0.055; v 1.38 -0.41 2.88, v 1.12 -0.24 2.94, 0.045 ] do
             rod pen 8 a c r gunmetal
 
     let private spores pen =
@@ -638,6 +700,18 @@ module KharMesh =
         block pen (v 2.045 -0.195 0.42) (Vec3.unitX * 0.175) (Vec3.unitY * 0.055) (Vec3.unitZ * 0.300) iron
         block pen (v 2.045 -0.085 0.55) (Vec3.unitX * 0.085) (Vec3.unitY * 0.085) (Vec3.unitZ * 0.250) gunmetal
 
+    /// Mittelbein, unter dem Bauch nach hinten angelegt.
+    let private leg pen =
+        let pen = { pen with Coat = amber }
+        let part a c r0 r1 =
+            limb pen 8 5 (fun t -> Vec3.lerp a c t + Vec3.unitY * (0.05 * sin (Math.PI * t))) Vec3.unitY
+                (fun t -> (let r = mix r0 r1 t * (1.0 + 0.22 * sin (Math.PI * t)) in r, r * 0.72))
+                (fun t k p -> if t > 0.9 then yellow 0.9 p elif k = 1 || k = 2 then amber.Shell 1.25 p else shell (0.9 + 0.3 * t) p) true true
+        let hip, knee, ankle = v 0.92 -0.46 0.42, v 1.66 -0.66 0.86, v 1.98 -0.92 1.62
+        part hip knee 0.150 0.105
+        part knee ankle 0.100 0.062
+        horn pen [| ankle; v 2.10 -1.06 1.94; v 2.12 -1.17 2.26; v 2.02 -1.22 2.52 |] 0.062 0.7 Vec3.unitY 1.0
+
     /// Vier glühende Schlitze im unteren Flankengewebe hinter dem Arm.
     let private lowerGill pen =
         let at u w =
@@ -648,7 +722,7 @@ module KharMesh =
             let u = 0.16 + float i * 0.155
             let p w = let p, n = at (u + 0.03 * w) w in p + n * 0.030
             let n = snd (at u 0.0)
-            quad pen (p -0.62) (p -0.62 + Vec3.unitZ * 0.052) (p 0.62 + Vec3.unitZ * 0.052) (p 0.62) (MeshColor.plasma 1.20 0.46 0.10 0.20) n
+            quad pen (p -0.62) (p -0.62 + Vec3.unitZ * 0.052) (p 0.62 + Vec3.unitZ * 0.052) (p 0.62) (calm 1.15) n
 
     /// Runde Knochenplatte im Rücken: Sitz des Geschützturms, eben auf Flanschhöhe.
     let private sigil pen =
@@ -692,24 +766,21 @@ module KharMesh =
         core middle
         skull middle
         eye middle
-        // Rückenschuppen vom Nacken bis vor den Drehkranz, dahinter der Schwanz.
-        for z0, z1, spread, lift, spike in
-            [ -1.22, -0.76, 74.0, 0.125, 0.17; -0.84, -0.32, 78.0, 0.150, 0.21; -0.40, 0.12, 80.0, 0.155, 0.21; 0.04, 0.58, 78.0, 0.085, 0.08 ] do
-            scales middle z0 z1 spread lift spike
+        seam middle
+        pronotum middle
         sigil middle
-        for i in 0 .. 5 do
-            let z = 1.72 + 0.345 * float i
-            tail middle z (z + 0.39) (74.0 - 1.5 * float i) (0.120 - 0.011 * float i) (0.14 - 0.010 * float i)
-        for z0, z1 in [ -1.10, -0.30; -0.42, 0.42; 0.28, 1.14; 1.00, 1.86; 1.72, 2.62 ] do belly middle z0 z1
+        for z0, z1 in [ -1.10, -0.30; -0.42, 0.42; 0.28, 1.14; 1.00, 1.86; 1.72, 2.62 ] do belly { middle with Coat = amber } z0 z1
         for side in sides do
             let pen = { middle with Side = side }
             head pen
-            for z0, z1, a0, a1 in [ -1.06, -0.50, 70.0, 108.0; -0.62, -0.02, 74.0, 104.0; 1.46, 2.02, 66.0, 112.0; 1.90, 2.52, 66.0, 116.0 ] do
+            for z0, z1, a0, a1 in [ -1.06, -0.50, 70.0, 108.0; -0.62, -0.02, 74.0, 104.0 ] do
                 lateral pen z0 z1 a0 a1 0.05
             for t0, t1 in [ 0.0, 0.175; 0.165, 0.335; 0.325, 0.50; 0.49, 0.665; 0.655, 0.835; 0.825, 0.985 ] do bandPlate pen t0 t1 0.030
             write pen (fun x y -> let p, n = band (0.578 + 0.050 * x) (0.10 - 0.62 * y) in p + n * 0.052, n) 0.0095 seal
             write pen (fun x y -> let p, n = band (0.745 + 0.050 * x) (0.10 - 0.60 * y) in p + n * 0.052, n) 0.0090 rune
-            gill pen
+            elytron pen
+            breath pen
+            leg pen
             lowerGill pen
             arm pen
             claw pen
@@ -717,9 +788,6 @@ module KharMesh =
             wingPart pen
             stern pen
             spores pen
-            horn pen [| v 0.62 0.56 -0.50; v 0.78 0.84 0.00; v 0.86 1.02 0.52; v 0.80 1.14 1.12 |] 0.118 0.80 Vec3.unitY 1.0
-            horn pen [| v 0.72 0.56 1.52; v 0.86 0.92 1.74; v 0.94 1.22 2.00; v 0.98 1.42 2.32 |] 0.165 0.52 Vec3.unitZ 1.0
-            horn pen [| v 1.02 0.24 1.62; v 1.18 0.44 1.80; v 1.28 0.62 2.06; v 1.32 0.76 2.40 |] 0.115 0.70 Vec3.unitZ 1.0
         fittings b parts
         let torpedo = hull.TorpedoMounts |> Array.map (PlayerKit.torpedoPlate b PlayerKit.classI)
         let flares = hull.FlareMounts |> Array.map (fun m -> PlayerKit.flareCassette b PlayerKit.classI m 0.10)
@@ -728,6 +796,6 @@ module KharMesh =
     /// Rumpf und Vertexbereiche seiner Montageplatten.
     let mounted () : MeshData * LauncherPlates =
         let b, parts, plates = build ()
-        PlayerNormals.finish parts (b.Build()), plates
+        PlayerNormals.finish parts (b.Build()) |> XenoLight.bake, plates
 
     let model () : MeshData = fst (mounted ())

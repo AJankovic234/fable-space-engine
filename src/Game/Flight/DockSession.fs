@@ -102,6 +102,12 @@ let internal syncMissileRack (scene: Scene) =
         (Research.has scene.Research Research.CapacitorCooling)
         (Research.has scene.Research Research.SwarmMissiles)
     if scene.Fleet.Active = ShipCatalog.Khar || scene.Fleet.Active = ShipCatalog.Mhor then Missiles.loadSpores scene.Missiles
+    // Leitwerk, Nachlader und Kühlung helfen auch den Spinndrüsen.
+    scene.World.Player.Nesh |> Option.iter (fun weaver ->
+        NeshSystems.provision weaver
+            (scene.Fleet.Kit = ShipCatalog.MissilePod)
+            (Economy.hasAddon scene.Wallet Economy.AddonMissileLoader)
+        if Research.has scene.Research Research.CapacitorCooling then weaver.SpinTime <- weaver.SpinTime * 0.85)
 
 /// Zoll-Scan beim Andocken in Morgenlicht oder Kronwerk mit Schattenfracht an Bord (Customs.scan, Freight.confiscate).
 let private inspectShadow (scene: Scene) =

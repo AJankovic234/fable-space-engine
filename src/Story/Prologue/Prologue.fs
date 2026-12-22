@@ -1,15 +1,15 @@
 namespace SpaceEngine
 
 // =====================================================================================
-//  Prologue.fs  -  Spielbarer Prolog „NULL-SIGNATUR“ (v1, In-Engine + Two-Reel Hook)
+//  Prologue.fs  -  Spielbarer Prolog „NULL-SIGNATUR“
 //
 //  Ablauf (siehe STORY_INTRO_2601AE.md):
 //    Opening       (16 s) : FTA-Verband um die Osmium, Spectre-Abtauch-Ping, AETHER-Hinterhalt
 //    Battle        (max.) : Spielbare Wraith-Schlacht ohne Game Over und ohne Tarn-Taste
-//    EmergencyJump (~19 s): Protokoll [SCHLEIER-0], autonomer torloser Sprung
-//    GuetselEject  (~18 s): Außenrand Gütsel, Stack-Versiegelung, Kapsel-Auswurf, Implosion
-//    SalvagePickup (~63 s): Doppelpuls-Notbake, Bergung durch „Kalte Ader“, Titel
-//    Done                 : Übergabe an die Basis-Schiffswahl (StartHangar)
+//    EmergencyJump (~8 s) : Protokoll [SCHLEIER-0], autonomer torloser Sprung
+//    GuetselEject  (~11 s): Außenrand Gütsel, Stack-Versiegelung, Kapsel-Auswurf, Implosion
+//    SalvagePickup (~31 s): Doppelpuls-Notbake, Bergung durch „Kalte Ader“, Titel
+//    Done                 : Aufwachen auf Kestrel, danach Schiffswahl
 //
 //  Reine Simulation (create/step/skip/skipOpening/obsidianCapsuleMesh) läuft ohne DOM/WebGL
 //  und ist in tests/Story/prologue.test.mjs direkt überprüfbar.

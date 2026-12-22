@@ -13,7 +13,7 @@ module Damage =
     let CriticalHull = 0.30
 
     /// Schaden an einem Schiff: erst der Schild, der Rest geht auf die Huelle.
-    let hitShipAt (world: World) (target: Ship) (amount: float) (pierces: bool) cause direction contact =
+    let private wound (world: World) (target: Ship) (amount: float) (pierces: bool) cause direction contact =
         if target.Alive && amount > 0.0 then
             let sector =
                 if world.DamageEnabled && target.Systems.Directed && Vec3.lengthSq contact > 1e-8 then
@@ -91,6 +91,27 @@ module Damage =
             if world.DamageEnabled && target.Alive && cause = ShipBreakup.Cause.Cryo then
                 target.Velocity <- target.Velocity * 0.72
                 target.ShieldDelay <- max target.ShieldDelay Combat.ShieldRegenDelay
+
+    /// Schaden an einem Schiff. Hat ein Netz es mit anderen vernäht, spüren auch die einen Teil.
+    let hitShipAt (world: World) (target: Ship) (amount: float) (pierces: bool) cause direction contact =
+        let group = if target.Alive && amount > 0.0 && cause <> ShipBreakup.Cause.Silk then target.Web.Group else 0
+        wound world target amount pierces cause direction contact
+        if group <> 0 then
+            let echo (mate: Ship) =
+                if mate.Alive && mate.Web.Group = group && not (obj.ReferenceEquals(mate, target)) then
+                    let before = mate.Hull + mate.Shield
+                    wound world mate (amount * NeshSystems.shared) false ShipBreakup.Cause.Silk Vec3.zero Vec3.zero
+                    match world.LaserTrial with
+                    | Some trial ->
+                        let side = if mate.Team = Team.Enemy then Team.Player else Team.Enemy
+                        trial.Fired side 1
+                        trial.Hit side (max 0.0 (before - (mate.Hull + mate.Shield)))
+                    | None -> ()
+            if target.Team = Team.Enemy then
+                for mate in world.Enemies do echo mate
+            else
+                echo world.Player
+                world.Wingman |> Option.iter echo
 
     let hitShipFrom world (target: Ship) amount pierces cause direction =
         let contact = if Vec3.lengthSq direction < 1e-8 then Vec3.zero else target.Velocity - direction

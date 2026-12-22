@@ -13,7 +13,7 @@ import { Turret_create as createTurret, Turret_update as updateTurret,
   Turret_updateBattery as updateBattery } from '../build/Game/Combat/Turret.js';
 import { DT, createSim, spawnAhead, step as stepSim } from '../tests/combat-sim.mjs';
 
-const names = ['Kutter', 'Lastkahn', 'Sperber', 'Eisvogel', 'Sturmfalke', 'Sozialraupe', 'Khar-Vulkath', 'Zhir-Ikath', 'Mhor-Ghalath', 'Skir-Uzath'];
+const names = ['Kutter', 'Lastkahn', 'Sperber', 'Eisvogel', 'Sturmfalke', 'Sozialraupe', 'Khar-Vulkath', 'Zhir-Ikath', 'Mhor-Ghalath', 'Skir-Uzath', 'Nesh-Arakath'];
 const overcharge = 9;
 const mask = ids => ids.reduce((bits, id) => bits | (1 << id), 0);
 

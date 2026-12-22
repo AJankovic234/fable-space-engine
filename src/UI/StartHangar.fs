@@ -56,7 +56,7 @@ module StartHangar =
             (get "start-rate").textContent <- sprintf "+%g/s" hull.ShieldRate
         options.innerHTML <- ""
         // Die Alien-Jäger gibt es im Handelsflug nur auf dem Schwarzmarkt, die Fregatte gar nicht.
-        for index in [| 3; 0; 1; 2; ShipCatalog.Raupe; ShipCatalog.Daa; if not trading then yield! [ ShipCatalog.Khar; ShipCatalog.Zhir; ShipCatalog.Skir; ShipCatalog.Mhor ] |] do
+        for index in [| 3; 0; 1; 2; ShipCatalog.Raupe; ShipCatalog.Daa; if not trading then yield! [ ShipCatalog.Khar; ShipCatalog.Zhir; ShipCatalog.Skir; ShipCatalog.Nesh; ShipCatalog.Mhor ] |] do
             let hull = ShipCatalog.hulls.[index]
             let card = document.createElement "label"
             card.className <- "start-option"
