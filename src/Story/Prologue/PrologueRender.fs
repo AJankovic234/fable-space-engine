@@ -79,6 +79,16 @@ module internal PrologueRender =
                 if free then rocks.Add(struct (p, radius, axis, spin))
             rocks.ToArray())
 
+    // Dieselben Felsen wie in anflug-ferne.py. Der Korridor für alle drei Maschinen
+    // bleibt offen, und vor der Warteposition endet das Geröllfeld.
+    let private approachRocks =
+        [| v -74.0 91.0 1590.0, 43.0; v 85.0 65.0 1530.0, 48.0
+           v -91.0 32.0 1320.0, 51.0; v -136.0 88.0 1230.0, 28.0
+           v 147.0 32.0 978.0, 67.0; v 53.0 134.0 815.0, 16.0
+           v -125.0 35.0 632.0, 37.0; v -210.0 105.0 584.0, 56.0
+           v 232.0 48.0 532.0, 74.0 |]
+        |> Array.map (fun (p, r) -> struct (p, r, Vec3.unitY, 0.008))
+
     let private dustMotes =
         lazy (
             let mutable seed = 4201
@@ -88,6 +98,37 @@ module internal PrologueRender =
             Array.init 110 (fun _ ->
                 struct (v ((next () - 0.5) * 120.0) ((next () - 0.5) * 60.0) ((next () - 0.5) * 140.0 + 10.0), 0.10 + next () * 0.22)))
 
+
+    // Die Wraith reicht lokal von -8 m bis +8 m. Der leuchtende Saum
+    // verlässt die Düsen vollständig, bevor der Schub einsetzt.
+    let private sweepWidth = 1.6
+    let private sweepFront reveal = -8.0 + (16.0 + sweepWidth) * reveal
+
+    let pushWraiths (s: PrologueState) (camera: Camera) hulls exhaust halo lights flicker =
+        let reveal = wraithReveal s
+        if reveal > 0.0 then
+            let w = s.Wraith
+            let opening = s.Phase = Opening
+            let ignition = if opening then smooth ((s.PhaseTime - launchAt) / 0.14) else 1.0
+            let push position rotation flash burn =
+                let tint = 1.0 + flash * 0.45
+                InstanceBatch.push hulls position rotation Vec3.one tint tint tint (flash * 0.25)
+                if reveal < 1.0 then
+                    let scan = position + Quat.rotateVec3 rotation (v 0.0 2.2 (sweepFront reveal))
+                    Lights.addPoint lights scan.X scan.Y scan.Z 10.0 0.12 0.76 1.0 (2.4 * sin (Math.PI * reveal))
+                elif ignition > 0.0 then
+                    for nz, rad in StealthWingMeshes.wraithDrives do
+                        pushDrivePlume exhaust halo camera.Rotation position rotation nz (burn * flicker * ignition) (rad * 0.95 * ignition) 0.18 0.88 1.0
+
+            let burn = 5.2 + w.Boost * 10.5
+            if not (s.Phase = Battle && camera.Mode = Cockpit) then
+                push w.Position w.Rotation w.HitFlash burn
+            for i = PrologueWing.firstWraith to s.Allies.Length - 1 do
+                let a = s.Allies.[i]
+                if a.Alive then
+                    push a.Position a.Rotation a.HitFlash (if opening then burn else 5.0)
+            if ignition > 0.0 then
+                Lights.addPoint lights w.Position.X w.Position.Y w.Position.Z 48.0 0.16 0.85 1.0 (1.4 * ignition)
 
     let render
         (renderer: Renderer)
@@ -160,57 +201,8 @@ module internal PrologueRender =
         let flicker = 0.92 + 0.08 * sin (s.TotalTime * 68.0)
 
         if not inGuetsel then
-            // Wraith (im Cockpit-Modus ausblenden, damit die Haube nicht in der Linse klebt)
+            pushWraiths s camera batches.Wraith exhaust halo renderer.Lights flicker
             let w = s.Wraith
-            // In der Eröffnung fällt das Tarnfeld: erst zeichnet eine Cyan-Linie die Kanten von der
-            // Nase zum Heck nach, dann tritt der Rumpf aus dem Schwarz hervor.
-            let reveal = wraithReveal s
-            let shown = smooth ((reveal - 0.25) / 0.75)
-            if not (s.Phase = Battle && camera.Mode = Cockpit) then
-                if shown > 0.0 then
-                    let tint = (1.0 + w.HitFlash * 0.45) * shown
-                    InstanceBatch.push batches.Wraith w.Position w.Rotation Vec3.one tint tint tint (w.HitFlash * 0.25)
-                    let pLen = (5.2 + w.Boost * 10.5) * flicker * shown
-                    for nz, rad in StealthWingMeshes.wraithDrives do
-                        pushDrivePlume exhaust halo camera.Rotation w.Position w.Rotation nz pLen (rad * 0.95) 0.18 0.88 1.0
-            // Derselbe Tarnsaum zeichnet alle drei Silhouetten. Die beiden
-            // Begleiter bleiben auch aus dem Cockpit ihrer Führung sichtbar.
-            let cloak (position: Vec3) rotation =
-                if reveal < 1.0 then
-                    let front = reveal * 2.4
-                    let fade = 1.0 - smooth ((reveal - 0.5) / 0.5)
-                    // Getarnt bleibt nur ein Flimmern an den Kanten.
-                    let idle (along: float) = if reveal <= 0.0 then 0.28 + 0.14 * sin (s.TotalTime * 23.0 + along * 9.0) else 0.0
-                    let edge (a: Vec3) (b: Vec3) (along: float) =
-                        let power = max (idle along) (clamp 0.0 1.0 ((front - along) * 4.0) * fade)
-                        if power > 0.01 then
-                            let from = position + Quat.rotateVec3 rotation a
-                            let axis = Quat.rotateVec3 rotation (b - a)
-                            InstanceBatch.push beams from (Quat.lookRotation axis Vec3.up) (Vec3(0.11, 0.11, Vec3.length axis)) (0.22 * power) (1.25 * power) (1.55 * power) 1.0
-                    edge (v 0.0 0.9 -5.6) (v 0.0 1.1 1.1) 0.15
-                    edge (v 0.0 1.1 1.1) (v 0.0 0.9 7.0) 0.57
-                    for side in [ -1.0; 1.0 ] do
-                        edge (v 0.0 0.1 -8.0) (v (side * 1.8) 0.0 -2.8) 0.0
-                        edge (v (side * 1.8) -0.05 -2.8) (v (side * 3.8) -0.1 -0.8) 0.32
-                        edge (v (side * 3.8) -0.1 -0.8) (v (side * 6.85) 0.26 3.8) 0.45
-                        edge (v (side * 6.85) 0.26 3.8) (v (side * 6.85) 0.26 5.85) 0.74
-                        edge (v (side * 6.85) 0.26 5.85) (v (side * 1.8) -0.05 5.4) 0.84
-                    if reveal > 0.0 && front < 1.0 then
-                        // Die Abtastfront wandert von der Nase zum Heck.
-                        let scan = position + Quat.rotateVec3 rotation (v 0.0 0.6 (-8.0 + 16.0 * front))
-                        InstanceBatch.push glow scan camera.Rotation (Vec3.one * 2.6) 0.2 1.1 1.4 1.0
-                        Lights.addPoint renderer.Lights scan.X scan.Y scan.Z 26.0 0.2 0.9 1.0 2.2
-            cloak w.Position w.Rotation
-            for i = PrologueWing.firstWraith to s.Allies.Length - 1 do
-                let a = s.Allies.[i]
-                if a.Alive then
-                    cloak a.Position a.Rotation
-                    if shown > 0.0 then
-                        let tint = shown * (1.0 + a.HitFlash * 0.45)
-                        InstanceBatch.push batches.Wraith a.Position a.Rotation Vec3.one tint tint tint (a.HitFlash * 0.25)
-                        for nz, rad in StealthWingMeshes.wraithDrives do
-                            pushDrivePlume exhaust halo camera.Rotation a.Position a.Rotation nz (5.0 * shown * flicker) (rad * 0.95) 0.18 0.88 1.0
-            Lights.addPoint renderer.Lights w.Position.X w.Position.Y w.Position.Z 48.0 0.16 0.85 1.0 (1.4 * shown)
             if s.Phase = EmergencyJump then
                 // Die getroffene Maschine zieht Rauch und Funken nach, bis das Sprungfeld lädt.
                 let reel = s.PhaseTime - jumpReelAt
@@ -538,11 +530,12 @@ module internal PrologueRender =
         Renderer.beginFrame renderer camera.View camera.Projection camera.Position
         SkyBackdrop.draw renderer sky camera (if inGuetsel then 0 else -1)
 
-        if inGuetsel then
+        let approaching = s.Phase = Opening && s.PhaseTime < OpeningPing
+        if inGuetsel || approaching then
             for ab in asteroids do
                 InstanceBatch.clear ab
             if asteroids.Length > 0 then
-                let rocks = rockField.Force()
+                let rocks = if approaching then approachRocks else rockField.Force()
                 for i in 0 .. rocks.Length - 1 do
                     let struct (pos, rad, axis, spin) = rocks.[i]
                     let batch = asteroids.[i % asteroids.Length]
@@ -551,7 +544,11 @@ module internal PrologueRender =
                 for ab in asteroids do
                     if ab.Count > 0 then Renderer.draw renderer ab
 
-        Renderer.draw renderer batches.Wraith
+        let reveal = wraithReveal s
+        if reveal > 0.0 && reveal < 1.0 then
+            Renderer.drawSweep renderer batches.Wraith (sweepFront reveal) sweepWidth
+        else
+            Renderer.draw renderer batches.Wraith
         Renderer.draw renderer batches.Spectre
         Renderer.draw renderer batches.Capsule
         Renderer.draw renderer batches.Tug

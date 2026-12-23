@@ -25,19 +25,23 @@ module internal PrologueCamera =
             cam.Bank <- 0.0
             cam.Jolt <- Quat.identity
             let observe () =
-                // Totale aus der Deckung: vorn die drei getarnten Konturen, weit voraus der ganze
-                // Verband und die einschlagenden Salven.
+                // Aus der Deckung sieht man nur den Verband und die einschlagenden Salven.
                 let drift = sin (s.TotalTime * 0.39)
                 let eye = w.Position + v (drift * 4.0) (34.0 + drift) 92.0
                 lookAtCamera cam eye (w.Position + v 0.0 -24.0 -110.0) 0.75
             if t < OpeningPing then
-                // Totale: der ganze Verband in seiner Gefechtsformation, die Wraith wartet achtern.
-                observe ()
+                // Mit der getarnten Staffel durch das Geröll. Die Merian bleibt im Blick,
+                // während der Verband aus den fernen Positionslichtern hervortritt.
+                let u = smooth (t / OpeningPing)
+                let eye = w.Position + Vec3.lerp (v -14.0 6.0 43.0) (v 5.0 20.0 87.0) u
+                lookAtCamera cam eye (v 18.0 -10.0 -260.0) 0.75
             elif t < OpeningAmbush then
-                // Am Sektorrand taucht die Spectre ab.
-                let u = smooth ((t - OpeningPing) / (OpeningAmbush - OpeningPing))
-                let mark = Vec3.lerp s.SpectrePos (v 533.0 95.0 -958.0) (smooth ((t - 5.5) / 0.75))
-                lookAtCamera cam (Vec3.lerp (v 160.0 208.0 -230.0) (v 225.0 196.0 -270.0) u) mark (0.50 - 0.07 * u)
+                // Über die Backbordflanke der Bollwerk. Der unbekannte Kontakt bleibt
+                // außerhalb der Einstellung, nur sein kurzer Funkimpuls kommt an.
+                let u = smooth ((t - OpeningPing + 1.33) / 5.42)
+                let eye = Vec3.lerp (v 53.0 14.0 -360.0) (v 123.0 32.0 -533.0) u
+                let mark = Vec3.lerp (v 199.0 -7.0 -327.0) (v 189.0 -4.0 -401.0) u
+                lookAtCamera cam eye mark 0.56
             elif t < OpeningImpact && s.Enemies.Count > 0 then
                 // Von hinten durch den Angriffsverband: über die Ocelots hinweg zu den Jägerrotten,
                 // weit voraus die Lichter des Verbands.
@@ -52,21 +56,19 @@ module internal PrologueCamera =
                 lookAtCamera cam (Vec3.lerp (v -122.0 119.0 -525.0) (v -106.0 112.0 -500.0) u) (v 40.0 0.0 -250.0) 0.8
             elif t <= OpeningLaunch then observe ()
             else
-                // Start: um die Wraith herum bis in die Verfolgerposition, mit der das Gefecht beginnt.
-                let u = clamp 0.0 1.0 ((t - OpeningLaunch) / (OpeningDuration - OpeningLaunch))
+                // Von schräg oben bleiben alle drei Rümpfe bis zur Zündung im Bild.
+                // Erst im Anflug sinkt die Kamera dicht ans Heck der Führungsmaschine.
+                let drift = (t - OpeningLaunch) / (launchAt - OpeningLaunch)
+                let chase = smooth ((t - launchAt) / (OpeningDuration - launchAt))
                 cam.ChaseOffset <- launchChase
                 cam.CockpitOffset <- Vec3(0.0, 1.05, -3.35)
                 Camera.snap cam w.Position w.Rotation
-                let endPos, endRot, endFov = cam.Position, cam.Rotation, cam.Fov
-                let k = smooth u
-                let angle = 2.25 * (1.0 - k) + 0.06
-                let radius = 27.0 - 12.0 * k
-                let orbit = w.Position + v (sin angle * radius) (2.0 + 2.4 * k) (cos angle * radius)
-                let pos = Vec3.lerp orbit endPos (smooth ((u - 0.6) / 0.4))
-                let target = w.Position + v 0.0 1.0 (-40.0 * smooth ((u - 0.6) / 0.4))
-                cam.Position <- pos
-                cam.Rotation <- Quat.slerp (Quat.lookRotation (Vec3.normalize (target - pos)) Vec3.unitY) endRot (smooth ((u - 0.6) / 0.4))
-                cam.Fov <- 0.75 + (endFov - 0.75) * k
+                let eye = w.Position + v (-21.0 + 5.0 * drift) (38.0 - 2.0 * drift) 50.0
+                let target = w.Position + v 1.8 -1.5 11.0
+                let wide = Quat.lookRotation (Vec3.normalize (target - eye)) Vec3.unitY
+                cam.Position <- Vec3.lerp eye cam.Position chase
+                cam.Rotation <- Quat.slerp wide cam.Rotation chase
+                cam.Fov <- 0.9 + (cam.Fov - 0.9) * chase
         | Battle ->
             let w = s.Wraith
             // Die Eröffnung endet dicht am Heck der Wraith: Von dort fährt die Kamera in die Verfolgerposition zurück.

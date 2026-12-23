@@ -39,19 +39,27 @@ module internal PrologueSimulation =
     let battleEaseIn = 1.8
 
     // ---- Eröffnung: fünf Einstellungen in der Engine, mit den Abständen des Gefechts ----
-    /// Schnitte: Verband, Abtauch-Ping, AETHER im Anflug, Verband unter Feuer, Start der Wraith.
+    /// Schnitte: Verband, Bollwerk, AETHER im Anflug, Verband unter Feuer, Start der Wraith.
     let OpeningPing = 4.2
     let OpeningAmbush = 7.0
     let OpeningImpact = 10.6
     let OpeningLaunch = 12.4
-    /// Die Staffel hält getarnt weit hinter dem Verband und sieht dem Gefecht zu. Mit dem letzten
-    /// Schnitt fällt das Tarnfeld, dann zünden die Triebwerke; sie stößt in gut zweieinhalb Sekunden
-    /// heran und fängt sich am Startpunkt mit Gefechtsfahrt (45 m/s).
+    /// Erst nach der vollständigen Enttarnung stößt die Staffel zum Verband vor.
     let private decloakAt = 12.9
     let private decloakTime = 0.9
-    let private launchAt = 13.3
+    let launchAt = decloakAt + decloakTime
     let private launchRun = 320.0
+    // Aus dem äußeren Geröllfeld zur Warteposition 620 m achtern der Merian.
+    // Die Ableitung der Strecke liefert die Fluggeschwindigkeit bis zum Stillstand.
+    let private observationPost = battleStart + v 0.0 0.0 launchRun
+    let private approachDistance = 1320.0
+    let private shadowFlight t =
+        let u = t / OpeningPing
+        let remaining = (1.0 - u) * (1.0 - u) * (1.0 + 0.5 * u)
+        let speed = 1.5 * approachDistance * (1.0 - u * u) / OpeningPing
+        struct (observationPost + v 0.0 0.0 (approachDistance * remaining), v 0.0 0.0 (-speed))
     /// Claire kämpft schon beim Verband und kommt mit derselben Fahrt an ihrem Platz an.
+    let private claireStart = 13.3
     let private claireRun = 60.75
     /// Claire fliegt links hinter der Wraith.
     let private claireWing = v -108.0 24.0 82.0
@@ -97,6 +105,10 @@ module internal PrologueSimulation =
     let scriptLines : RadioCueDef[] =
         [| { Id = "prolog_shadow_two"; Speaker = "WRAITH 02"; Channel = "STAFFEL · VERSCHLÜSSELT"; Faction = 5; Pan = -0.46; Clean = true; Duration = 4.65
              Text = "Zwei an Führung. Tarnung steht. Die sehen uns nicht." }
+           { Id = "prolog_fta_bollwerk_kontakt"; Speaker = "FTA BOLLWERK (Brenner)"; Channel = "FTA ANALOG · ABGEHÖRT"; Faction = 1; Pan = -0.30; Clean = false; Duration = 2.77
+             Text = "Bollwerk an Merian! Jäger, elf Uhr hoch!" }
+           { Id = "prolog_fta_kranich_mayday"; Speaker = "FTA KRANICH"; Channel = "FTA ANALOG · NOTRUF"; Faction = 1; Pan = 0.32; Clean = false; Duration = 4.36
+             Text = "Mayday! Mayday! Hier Kranich! Wir brauchen Deckung!" }
            { Id = "prolog_shadow_three"; Speaker = "WRAITH 03"; Channel = "STAFFEL · VERSCHLÜSSELT"; Faction = 5; Pan = 0.46; Clean = true; Duration = 3.87
              Text = "Drei an Führung. Die zerlegen die Eskorte. Greifen wir ein?" }
            { Id = "prolog_shadow_order"; Speaker = "WRAITH 01 · DU"; Channel = "STAFFEL · VERSCHLÜSSELT"; Faction = 5; Pan = 0.0; Clean = true; Duration = 2.77
@@ -200,6 +212,11 @@ module internal PrologueSimulation =
     // prolog-schleier.mp4 läuft ohne Quellenwechsel durch beide Phasen.
     // Schnittliste in tools/film/shots/schleier.py, 24 Bilder/s, erstes Bild = 0.
     let private frame n = float n / 24.0
+    // anflug-lang.py: Auf die Kranich folgen die Treffer auf der Merian. Ab
+    // Bild 420 gehört der Schnitt dem Spieler, auch wenn er schon früher eingreift.
+    let openingWaitAt = frame 370
+    let openingOrderAt = frame 420
+    let openingFlightAt = frame 487
     let jumpReelAt = snapAt - frame 108
     let EmergencyJumpDuration = jumpReelAt + frame 122
     let private afterJump n = frame (n - 122)
@@ -678,10 +695,11 @@ module internal PrologueSimulation =
         s.TargetIdx <- if following >= 0 && nextHidden = hidden then following else start
 
     let create () : PrologueState =
+        let struct (start, velocity) = shadowFlight 0.0
         let wraith =
-            { Position = battleStart
-              PrevPosition = battleStart
-              Velocity = v 0.0 0.0 -30.0
+            { Position = start
+              PrevPosition = start
+              Velocity = velocity
               Rotation = Quat.identity
               PrevRotation = Quat.identity
               PitchRate = 0.0
@@ -919,6 +937,13 @@ module internal PrologueSimulation =
                 s.Bolts.Clear()
                 s.Blasts.Clear()
                 s.PhaseTime <- OpeningLaunch
+                // Ein früher Befehl schneidet direkt zur Deckung, ohne einen Bildsprung
+                // zwischen Führung und Flügelpiloten oder eine Restgeschwindigkeit.
+                s.Wraith.Position <- observationPost
+                s.Wraith.PrevPosition <- observationPost
+                s.Wraith.Velocity <- Vec3.zero
+                for slot = 0 to 1 do
+                    s.Allies.[PrologueWing.firstWraith + slot].Position <- PrologueWing.shadowPost s.Wraith slot
                 s.BurstPingEmitted <- true
                 s.SigPingTimer <- 0.0
             forceRadio s "prolog_shadow_order"
@@ -3230,15 +3255,22 @@ module internal PrologueSimulation =
         w.PrevRotation <- w.Rotation
         let u = clamp 0.0 1.0 ((t - launchAt) / (OpeningDuration - launchAt))
         let burn = OpeningDuration - launchAt
-        // Kubischer Anlauf aus dem Stand: f(1) = 1, und die Endfahrt trifft genau 45 m/s.
+        // Aus dem Stand auf 45 m/s am Schnitt, dort ohne Restbeschleunigung.
         let final = 45.0 * burn / launchRun
-        let path = u * u * (3.0 - final - (2.0 - final) * u)
-        let rate = u * (2.0 * (3.0 - final) - 3.0 * (2.0 - final) * u)
-        w.Position <- battleStart + v 0.0 0.0 (launchRun * (1.0 - path))
-        w.Velocity <- v 0.0 0.0 (-launchRun * rate / burn)
-        w.Boost <- min 0.8 (u * 5.0)
+        let a, b, c = 6.0 - 3.0 * final, 5.0 * final - 8.0, 3.0 - 2.0 * final
+        let path = u * u * (a + u * (b + c * u))
+        let rate = u * (2.0 * a + u * (3.0 * b + 4.0 * c * u))
+        if t < OpeningPing then
+            let struct (pos, velocity) = shadowFlight t
+            w.Position <- pos
+            w.Velocity <- velocity
+        else
+            w.Position <- battleStart + v 0.0 0.0 (launchRun * (1.0 - path))
+            w.Velocity <- v 0.0 0.0 (-launchRun * rate / burn)
+        w.Boost <- min 0.8 (u * 5.0) * smooth ((1.0 - u) / 0.28)
         let claire = s.Allies.[int AllyKind.AllyBeryllium]
-        claire.Position <- battleStart + claireWing + v 0.0 0.0 (claireRun * (1.0 - u * u))
+        let approach = clamp 0.0 1.0 ((t - claireStart) / (OpeningDuration - claireStart))
+        claire.Position <- battleStart + claireWing + v 0.0 0.0 (claireRun * (1.0 - approach * approach))
         claire.Rotation <- w.Rotation
         for slot = 0 to 1 do
             s.Allies.[PrologueWing.firstWraith + slot].Position <- PrologueWing.shadowPost w slot
@@ -3259,8 +3291,11 @@ module internal PrologueSimulation =
             match s.Phase with
             | Opening ->
                 if not s.Intervention then
-                    if s.PhaseTime >= 0.65 then queueRadio s "prolog_shadow_two"
-                    if s.PhaseTime >= 8.45 then queueRadio s "prolog_shadow_three"
+                    // Die Gefechtsaufstellung wartet bei 12,4 s, die Beobachtung läuft weiter.
+                    if s.TotalTime >= frame 16 then queueRadio s "prolog_shadow_two"
+                    if s.TotalTime >= frame 124 then queueRadio s "prolog_fta_bollwerk_kontakt"
+                    if s.TotalTime >= frame 197 then queueRadio s "prolog_fta_kranich_mayday"
+                    if s.TotalTime >= frame 299 then queueRadio s "prolog_shadow_three"
                 // Beim Befehl bleibt die Einstellung auf der wartenden Staffel.
                 // Funk und Kamerafahrt laufen auf der Echtzeituhr weiter.
                 let holding = not s.Intervention || (s.ActiveRadio |> Option.exists (fun r -> r.Cue.Id = "prolog_shadow_order"))

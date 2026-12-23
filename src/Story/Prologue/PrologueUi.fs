@@ -68,6 +68,18 @@ module internal PrologueUi =
     /// Welcher Film zu welcher Filmzeit mit welcher Deckkraft über der Szene liegt.
     let filmCue (s: PrologueState) : struct (string * float * float) =
         match s.Phase with
+        | Opening when not s.Intervention ->
+            // Ohne Befehl übernimmt die laufende 3D-Szene den Blick auf den Verband.
+            // Das erste Bild des Piloten bleibt für den Tastendruck vorgeladen.
+            let opacity = smooth ((openingOrderAt - 0.12 - s.TotalTime) / 0.55)
+            struct ("anflug-fta", min openingOrderAt s.TotalTime, opacity)
+        | Opening ->
+            let at =
+                match s.ActiveRadio with
+                | Some r when r.Cue.Id = "prolog_shadow_order" ->
+                    openingOrderAt + r.Cue.Duration - r.Remaining
+                | _ -> openingFlightAt + s.PhaseTime - OpeningLaunch
+            struct ("anflug-fta", at, 1.0)
         | EmergencyJump ->
             let reel = s.PhaseTime - jumpReelAt
             struct ("schleier", max 0.0 reel, if reel >= 0.0 then 1.0 else 0.0)
@@ -139,7 +151,8 @@ module internal PrologueUi =
                 | Opening ->
                     if s.TriggeredRadio.Contains "prolog_00_banshee_online" then "WRAITH 01   /   DIREKTKANAL → SILEX"
                     elif s.Intervention then "WRAITH 01   /   STAFFELKANAL   ·   VERSCHLÜSSELT"
-                    elif s.PhaseTime >= OpeningLaunch then "WRAITH 01   /   STAFFELFÜHRUNG   ·   TARNUNG AKTIV"
+                    elif s.TotalTime >= openingWaitAt then "WRAITH 01   /   STAFFELFÜHRUNG   ·   TARNUNG AKTIV"
+                    elif s.PhaseTime < OpeningPing then "WRAITH   /   VERDECKTER ANFLUG   ·   TARNUNG AKTIV"
                     elif s.PhaseTime < OpeningAmbush then "WRAITH   /   03 SIGNALQUELLEN   ·   NUR BEOBACHTEN"
                     else "AETHER-KONTAKTE · ANFLUG AUS DEM TOTEN WINKEL"
                 | Battle ->
@@ -160,7 +173,7 @@ module internal PrologueUi =
             let skipOpeningBtn = document.getElementById "prologue-skip-opening"
             if not (isNull skipOpeningBtn) then
                 skipOpeningBtn.hidden <- s.Phase <> Opening || s.Intervention
-                root.classList.toggle ("await-order", s.Phase = Opening && not s.Intervention && s.PhaseTime >= OpeningLaunch) |> ignore
+                root.classList.toggle ("await-order", s.Phase = Opening && not s.Intervention && s.TotalTime >= openingWaitAt) |> ignore
 
 #if DEBUG
             let triggerJumpBtn = document.getElementById "prologue-trigger-jump"

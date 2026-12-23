@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Vec3, QuatModule_forward as forward, QuatModule_fromAxisAngle as fromAxisAngle, QuatModule_rotateVec3 as rotate } from '../../build/Engine/Math/Math3D.js';
 import { CameraModule_create as createCamera, CameraModule_update as chase } from '../../build/Engine/Rendering/Camera.js';
+import { LightsModule_create as createLights } from '../../build/Engine/Rendering/WebGLRenderer.js';
+import { pushWraiths } from '../../build/Story/Prologue/PrologueRender.js';
 import { adjustThrottle } from '../../build/Engine/Physics/Flight.js';
 import { ShipModule_createPlayer as createPlayer } from '../../build/Engine/Physics/ShipState.js';
 import { configure, step as fly } from '../../build/Game/Training/DuelFlight.js';
@@ -59,7 +61,7 @@ const phaseTag = (p) => (p?.tag ?? p);
 
 const cueTag = (c) => c?.tag ?? c;
 
-test('prologue initializes in Opening with the FTA, a cloaked three-ship flight and 44 radio lines', () => {
+test('prologue initializes in Opening with the FTA, a cloaked three-ship flight and 46 radio lines', () => {
   const s = create();
   assert.equal(phaseTag(s.Phase), 0); // Opening
   assert.equal(s.Allies.length, 12);
@@ -73,9 +75,9 @@ test('prologue initializes in Opening with the FTA, a cloaked three-ship flight 
   assert.ok(callsigns.some(c => c.includes('Bora')));
   assert.ok(callsigns.some(c => c.includes('Silex')));
   assert.ok(callsigns.some(c => c.includes('Hagel')));
-  assert.equal(scriptLines.length, 44);
-  assert.deepEqual(scriptLines.slice(0,3).map(l => l.Faction), [5,5,5]);
-  assert.equal(scriptLines[3].Id, 'prolog_00_banshee_online');
+  assert.equal(scriptLines.length, 46);
+  assert.deepEqual(scriptLines.slice(0,5).map(l => l.Faction), [5,1,1,5,5]);
+  assert.equal(scriptLines[5].Id, 'prolog_00_banshee_online');
   assert.equal(scriptLines.at(-1).Id, 'prolog_28_voss_dock');
   assert.equal(s.Wraith.Hull, s.Wraith.MaxHull);
   assert.equal(s.Wraith.Shield, s.Wraith.MaxShield);
@@ -86,6 +88,33 @@ const command = s => {
   for (let i=0; i<70 && s.ActiveRadio?.Cue.Id==='prolog_shadow_order'; i++) step(s, emptyInput, 0.05);
 };
 
+test('the cloaked flight brakes in formation, with an early order cutting straight to its post', () => {
+  const s = create();
+  const offsets = () => s.Allies.slice(10).map(({ Position: p }) =>
+    [p.X - s.Wraith.Position.X, p.Y - s.Wraith.Position.Y, Math.round(p.Z - s.Wraith.Position.Z)]);
+  const formation = [[-22, -2.5, 10], [22, 2.5, 20]];
+  assert.equal(s.Wraith.Position.Z - s.Allies[0].Position.Z, 1940);
+  for (let i = 0; i < 84; i++) {
+    const { Position, Velocity } = s.Wraith;
+    step(s, emptyInput, 0.05);
+    assert.ok(s.Wraith.Position.Z < Position.Z);
+    assert.ok(s.Wraith.Velocity.Z > Velocity.Z && s.Wraith.Velocity.Z <= 0);
+    assert.deepEqual(offsets(), formation);
+    assert.equal(wraithReveal(s), 0);
+    assert.equal(s.Wraith.Boost, 0);
+  }
+  advance(s, 0.1);
+  assert.equal(s.Wraith.Position.Z - s.Allies[0].Position.Z, 620);
+  assert.ok(Math.abs(s.Wraith.Velocity.Z) < 1e-8);
+  const early = create();
+  advance(early, 0.6);
+  intervene(early);
+  assert.deepEqual(early.Wraith.Position, s.Wraith.Position);
+  assert.deepEqual(early.Wraith.PrevPosition, s.Wraith.Position);
+  assert.deepEqual(early.Allies.slice(10).map(a => a.Position), s.Allies.slice(10).map(a => a.Position));
+  assert.equal(wraithReveal(early), 0);
+});
+
 test('the cloaked squad reports, then waits for its leader without advancing the battle clock', () => {
   const s = create();
   advance(s, 22);
@@ -94,7 +123,9 @@ test('the cloaked squad reports, then waits for its leader without advancing the
   assert.equal(s.BattleTime, 0);
   assert.equal(wraithReveal(s), 0);
   assert.equal(s.Wraith.Boost, 0);
-  assert.deepEqual([...s.TriggeredRadio], ['prolog_shadow_two','prolog_shadow_three']);
+  assert.deepEqual([...s.TriggeredRadio], [
+    'prolog_shadow_two', 'prolog_fta_bollwerk_kontakt', 'prolog_fta_kranich_mayday', 'prolog_shadow_three'
+  ]);
   assert.ok(s.Bolts.length > 0 && s.Bolts.length < 100);
   const trail = s.Bolts.at(-1), previous = { ...trail.Position };
   step(s, emptyInput, 0.05);
@@ -105,7 +136,7 @@ test('the cloaked squad reports, then waits for its leader without advancing the
 });
 
 test('early and late orders keep the internal net private and hail Silex first, exactly once', () => {
-  for (const delay of [0.2, 15]) {
+  for (const delay of [0.2, 5.8, 10, 15, 25]) {
     const s = create();
     advance(s, delay);
     intervene(s);
@@ -117,7 +148,9 @@ test('early and late orders keep the internal net private and hail Silex first, 
     assert.match(s.ActiveRadio.Cue.Channel, /AN SILEX/);
     advance(s, 11);
     const calls = s.AudioCues.map(c=>c.fields?.[0]).filter(c=>c?.Id);
-    assert.deepEqual(calls.filter(c=>c.Faction!==5).slice(0,4).map(c=>c.Id), [
+    const order = calls.findIndex(c=>c.Id==='prolog_shadow_order');
+    assert.ok(calls.slice(0,order).every(c=>c.Faction===5 || c.Id.startsWith('prolog_fta_')));
+    assert.deepEqual(calls.slice(order+1,order+5).map(c=>c.Id), [
       'prolog_00_banshee_online','prolog_00b_banshee_support','prolog_00c_claire_contact','prolog_01_wraith_init'
     ]);
     assert.equal(calls.filter(c=>c.Id==='prolog_shadow_order').length,1);
@@ -1379,6 +1412,40 @@ test('the final salvo is seen before it lands: bolts converge on the Wraith 0.8 
   assert.ok(Math.abs(s.BattleTime - start - 0.8) < 0.11);
 });
 
+test('all three Wraiths stay invisible until the same nose-to-tail sweep, with no exhaust before ignition', () => {
+  const s = create(), cam = createCamera();
+  const batch = () => ({ Capacity: 6, Count: 0, Data: new Float32Array(6 * 20) });
+  const flight = [s.Wraith, ...s.Allies.slice(10)];
+  let front = -8;
+  for (const t of [0, 12.4, 12.89, 12.9, 12.96, 13.35, 13.69, 13.8, 13.95]) {
+    s.PhaseTime = t;
+    updateCamera(s, cam, tick);
+    const hulls = batch(), drives = batch(), halos = batch(), lights = createLights();
+    pushWraiths(s, cam, hulls, drives, halos, lights, 1);
+    assert.equal(hulls.Count, t <= 12.9 ? 0 : 3);
+    assert.equal(drives.Count, t <= 13.8 ? 0 : 6);
+    assert.equal(halos.Count, drives.Count);
+    if (t <= 12.9) assert.equal(lights.CandidateCount, 0);
+    if (t <= 12.9 || t >= 13.8) continue;
+
+    assert.equal(lights.CandidateCount, 3);
+    const z = lights.CandidatePosRange[2] - s.Wraith.Position.Z;
+    assert.ok(z > front && z < 8);
+    front = z;
+    const { X, Y, Z, W } = cam.Rotation;
+    for (const [i, { Position: p }] of flight.entries()) {
+      assert.ok(Math.abs(lights.CandidatePosRange[4 * i + 2] - p.Z - z) < 0.001);
+      // The bow, stern and both wing tips fit in the shot even at 4:3.
+      for (const [x, dz] of [[0, -8], [0, 8], [-6.9, 5.85], [6.9, 5.85]]) {
+        const delta = new Vec3(p.X + x - cam.Position.X, p.Y - cam.Position.Y, p.Z + dz - cam.Position.Z);
+        const view = rotate({ X: -X, Y: -Y, Z: -Z, W }, delta);
+        const halfHeight = -view.Z * Math.tan(cam.Fov / 2);
+        assert.ok(Math.abs(view.X) < halfHeight * 4 / 3 && Math.abs(view.Y) < halfHeight, `ship ${i} in frame at ${t}`);
+      }
+    }
+  }
+});
+
 test('the Wraith waits cloaked, drops the field with the last cut and only then lights its engines', () => {
   const s = create();
   assert.equal(wraithReveal(s), 0);
@@ -1386,12 +1453,14 @@ test('the Wraith waits cloaked, drops the field with the last cut and only then 
   command(s);
   // Cloaked through the whole opening, also in the wide shot of the formation.
   assert.equal(wraithReveal(s), 0);
+  const hold = { ...s.Wraith.Position };
   let last = 0, rings = 0, hadRing = false, litAt = null, shownAt = null;
   while (phaseTag(s.Phase) === 0) {
     step(s, emptyInput, 1 / 120);
     if (phaseTag(s.Phase) !== 0) break;
     const reveal = wraithReveal(s);
     assert.ok(reveal >= last && reveal <= 1);
+    if (reveal < 1) assert.deepEqual({ ...s.Wraith.Position }, hold);
     last = reveal;
     // The field collapses with one cyan ring.
     const ring = s.Blasts.some(b => b.Kind === 1);
@@ -1401,8 +1470,9 @@ test('the Wraith waits cloaked, drops the field with the last cut and only then 
     if (litAt === null && s.Wraith.Boost > 0) litAt = { at: s.PhaseTime, reveal };
   }
   assert.equal(rings, 1);
-  assert.ok(shownAt > 13.5 && shownAt < 14, `fully visible at ${shownAt.toFixed(2)} s`);
-  assert.ok(litAt.reveal > 0.3, `engines light at reveal ${litAt.reveal.toFixed(2)}`);
+  assert.ok(Math.abs(shownAt - 13.8) < 0.009, `fully visible at ${shownAt.toFixed(2)} s`);
+  assert.equal(litAt.reveal, 1);
+  assert.ok(litAt.at >= shownAt && litAt.at < 13.82);
   // The battle itself has no cloak: visible from the first frame, also when the opening is skipped.
   assert.equal(wraithReveal(s), 1);
   assert.equal(wraithReveal(battle()), 1);
@@ -1413,11 +1483,41 @@ test('the Wraith waits cloaked, drops the field with the last cut and only then 
 const reel = s => { const [file, time, show] = filmCue(s); return { file, time, show }; };
 const lineDuration = id => scriptLines.find(l => l.Id.startsWith(id)).Duration;
 
-test('the opening is staged in the engine and hands over to a battle already under fire', () => {
+test('the silent opening reel carries the FTA intercepts and holds before the pilot until ordered', () => {
+  const bytes = readFileSync(new URL('../../public/assets/intro/prolog-anflug-fta.mp4', import.meta.url));
+  const mvhd = bytes.indexOf('mvhd');
+  assert.ok(mvhd > 0 && !bytes.includes('soun'));
+  const offset = mvhd + (bytes[mvhd + 4] === 1 ? 24 : 16);
+  assert.equal(bytes.readUInt32BE(offset + 4) * 24 / bytes.readUInt32BE(offset), 573);
+  const s = create();
+  for (const [t,id] of [[5.6,'prolog_fta_bollwerk_kontakt'], [9,'prolog_fta_kranich_mayday'], [13,'prolog_shadow_three']]) {
+    advance(s, t - s.TotalTime);
+    assert.equal(s.ActiveRadio.Cue.Id, id);
+    assert.equal(reel(s).show, 1);
+    assert.ok(Math.abs(reel(s).time - t) < 0.01);
+  }
+  advance(s, 12);
+  assert.deepEqual(reel(s), { file: 'anflug-fta', time: 420/24, show: 0 });
+  assert.equal(wraithReveal(s), 0);
+  const early = create();
+  advance(early, 0.4);
+  for (const state of [s, early]) {
+    intervene(state);
+    assert.equal(reel(state).show, 1);
+    assert.ok(Math.abs(reel(state).time - 420/24) < 0.001);
+    advance(state, 1, emptyInput, tick);
+    assert.ok(Math.abs(reel(state).time - 444/24) < 0.01);
+    advance(state, 2.3, emptyInput, tick);
+    assert.ok(Math.abs(reel(state).time - 499/24) < 1/24);
+    assert.equal(state.ActiveRadio.Cue.Id, 'prolog_00_banshee_online');
+  }
+});
+
+test('the opening film hands over to a battle already under fire', () => {
   const s = create();
   advance(s, 4);
-  // No film lies over the opening any more: the engine shows the real formation.
-  assert.deepEqual(reel(s), { file: '', time: 0, show: 0 });
+  assert.equal(reel(s).file, 'anflug-fta');
+  assert.equal(reel(s).show, 1);
   advance(s, 8.5);
   command(s);
   advance(s, 3.9);

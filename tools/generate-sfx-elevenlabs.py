@@ -40,6 +40,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import local_env
+
 for stream in (sys.stdout, sys.stderr):
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(encoding="utf-8", errors="replace")
@@ -55,19 +57,6 @@ PREVIEW_HTML = STAGING_DIR / "preview.html"
 DEFAULT_MODEL = "eleven_text_to_sound_v3"
 DEFAULT_OUTPUT_FORMAT = "mp3_44100_128"
 API_URL_BASE = "https://api.elevenlabs.io/v1/sound-generation"
-FALLBACK_KEY_FILE = Path(r"E:\Godot_Signal_Lost\signal_lost\tools\sfx\api_key.txt")
-
-
-def _load_key() -> tuple[str, str]:
-    for env_name in ("ELEVENLABS_API_KEY", "XI_API_KEY"):
-        val = (os.environ.get(env_name) or "").strip()
-        if val:
-            return val, f"env:{env_name}"
-    if FALLBACK_KEY_FILE.exists():
-        val = FALLBACK_KEY_FILE.read_text(encoding="utf-8").strip()
-        if val:
-            return val, str(FALLBACK_KEY_FILE)
-    return "", "missing"
 
 
 def _sanitize(text: str, key: str) -> str:
@@ -328,14 +317,13 @@ def cmd_generate(
     model_id: str,
     output_format: str,
     api_key: str,
-    key_src: str,
 ) -> None:
     takes_count = max(1, min(6, args.takes))
     total_sec = sum(float(e["duration_seconds"]) * takes_count for e in entries)
     print(
         f"ElevenLabs SFX v3 staging run: {len(entries)} sound(s) x {takes_count} take(s) "
         f"= {len(entries) * takes_count} file(s), {total_sec:.1f} s audio "
-        f"(model={model_id}, key={key_src if api_key else 'MISSING'})"
+        f"(model={model_id}, key={'ok' if api_key else 'MISSING'})"
     )
     if args.dry_run:
         for e in entries:
@@ -344,10 +332,7 @@ def cmd_generate(
         print(f"\nDry run only: 0 API calls made, 0 files written. Staging target: {STAGING_DIR.relative_to(ROOT)}")
         return
     if not api_key:
-        raise SystemExit(
-            "ERROR: No ElevenLabs API key found. Set ELEVENLABS_API_KEY or ensure "
-            f"{FALLBACK_KEY_FILE} exists."
-        )
+        raise SystemExit("ERROR: No ElevenLabs API key found. Set ELEVENLABS_API_KEY in .env or the environment.")
 
     items = manifest.setdefault("items", {})
     for idx, e in enumerate(entries, 1):
@@ -428,8 +413,8 @@ def main() -> int:
         cmd_promote(selected, manifest, args.dry_run)
         return 0
 
-    api_key, key_src = _load_key()
-    cmd_generate(selected, manifest, args, model_id, output_format, api_key, key_src)
+    api_key = local_env.key("ELEVENLABS_API_KEY", "XI_API_KEY")
+    cmd_generate(selected, manifest, args, model_id, output_format, api_key)
     return 0
 
 

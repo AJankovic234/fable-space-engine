@@ -991,6 +991,22 @@ body:has(#prologue-overlay.credits:not([hidden])) #open-saves { display: none; }
 .prologue-bar-actions button:hover { border-color: #38e8ff; color: #fff; }
 .prologue-bar-actions button[hidden] { display: none; }
 .prologue-bar-actions kbd { color: #6ce8ff; margin-left: 5px; font-size: 11px; }
+/* Leave the centred F8 button clear while the flight is waiting for orders. */
+@media (max-width: 1030px) {
+  .prologue-bar:has(#prologue-skip-opening:not([hidden])) {
+    top: 36px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+@media (max-width: 480px) {
+  #prologue-overlay.await-order #prologue-skip-opening {
+    width: calc(100vw - 32px);
+    padding: 10px 6px;
+    font-size: 13px;
+    white-space: normal;
+  }
+}
 #prologue-battle-hud { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
 #prologue-battle-hud[hidden] { display: none; }
 #prologue-overlay:has(#prologue-battle-hud:not([hidden])) .prologue-bar {

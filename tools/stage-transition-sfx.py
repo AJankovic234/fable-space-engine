@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+import local_env
 
 for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
@@ -26,7 +27,6 @@ for _stream in (sys.stdout, sys.stderr):
 
 ROOT = Path(__file__).resolve().parent.parent
 TAKES_DIR = ROOT / "artifacts" / "sfx-transition" / "takes"
-FALLBACK_KEY_FILE = Path(r"E:\Godot_Signal_Lost\signal_lost\tools\sfx\api_key.txt")
 API_URL = "https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128"
 MODEL_ID = "eleven_text_to_sound_v3"
 
@@ -45,18 +45,6 @@ CLIPS: list[tuple[str, float, float, str]] = [
     ("kestrel_sfx_yard.mp3", 3.2, 0.60,
      "Quiet spacious industrial hangar air opening out onto a large dark salvage yard, soft echoing metallic hall drafts and very faint distant electric arc-welder sparks crackling softly far away, grounded hard sci-fi ambience transition, zero speech, no music"),
 ]
-
-
-def _load_key() -> str:
-    for env_name in ("ELEVENLABS_API_KEY", "XI_API_KEY"):
-        val = (os.environ.get(env_name) or "").strip()
-        if val:
-            return val
-    if FALLBACK_KEY_FILE.exists():
-        val = FALLBACK_KEY_FILE.read_text(encoding="utf-8").strip()
-        if val:
-            return val
-    return ""
 
 
 def _generate(api_key: str, text: str, duration_s: float, influence: float) -> bytes:
@@ -102,7 +90,7 @@ def main() -> int:
             print(f"  {fname:28s} {dur:4.1f}s infl={infl:.2f} x{args.takes}  {prompt[:70]}")
         return 0
 
-    key = _load_key()
+    key = local_env.key("ELEVENLABS_API_KEY", "XI_API_KEY")
     if not key:
         print("FEHLER: ELEVENLABS_API_KEY nicht gefunden.", file=sys.stderr)
         return 2

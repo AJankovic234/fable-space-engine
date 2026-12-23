@@ -635,6 +635,8 @@ module internal PrologueAudio =
             let warm id = if not (awaitingVoice id) then api?warm(id)
             if s.Phase = Opening && not sound.Muted then
                 warm "prolog_shadow_two"
+                warm "prolog_fta_bollwerk_kontakt"
+                warm "prolog_fta_kranich_mayday"
                 warm "prolog_shadow_three"
                 warm "prolog_shadow_order"
                 warm "prolog_00_banshee_online"
