@@ -5,8 +5,9 @@
     py tools/film/film.py <shot>                    whole shot, final quality
     py tools/film/film.py <shot> --nur-schnitt      frames are done, only encode and mix again
 
-A shot is a file in tools/film/shots/ with FRAMES, SOUND and build(film). Needs `npm run build`
-once, because the models are read from build/. Everything lands in .tmp/film/<shot>/:
+A shot is a file in tools/film/shots/ with FRAMES, SOUND and build(film). A film of several shots has
+PARTS instead of build. finish(frame, source, target) may work on rendered frames, LOOK is an ffmpeg
+filter for the whole film. Needs `npm run build` once, because the models are read from build/. Everything lands in .tmp/film/<shot>/:
     bilder/          rendered frames; an interrupted run continues where it stopped
     <shot>.mp4       silent, as the game wants it (docs/story/STORY_MEDIA_REGELN.md)
     <shot>-ton.mp4   the same picture with the sounds of the shot, for judging only
@@ -27,6 +28,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 SHOTS = Path(__file__).resolve().parent / "shots"
 FPS = 24
 # The prologue films use a 1920 x 864 aperture inside 1080p.
@@ -73,18 +75,27 @@ class Film:
         self.scene = bpy.context.scene
         self.random = random.Random(2601)
         self.meshes = {}
+        self.fog = None
+        self.cameras = []
         self.scene.frame_start, self.scene.frame_end = 0, frames - 1
         self.scene.render.fps = FPS
 
     # --- models
 
-    def model(self, file, name, *args, rock=False):
-        """An object with a mesh of the game, e.g. model('Ships/Models/X.js', 'X_wraith')."""
-        key = (file, name, args)
+    def model(self, file, name, *args, rock=False, part=None):
+        """An object with a mesh of the game, e.g. model('Ships/Models/X.js', 'X_wraith').
+
+        `part` keeps the triangles whose centre (x, y, z) passes the test, to take a ship apart.
+        """
+        key = (file, name, args, part)
         if key not in self.meshes:
             raw = subprocess.run(["node", "--input-type=module", "-e", EXTRACT, str(ROOT), file, name,
                                   *map(str, args)], check=True, capture_output=True, text=True).stdout
             vertices, indices = json.loads(raw)
+            if part:
+                corner = lambda i: vertices[i * 10:i * 10 + 3]
+                indices = [i for at in range(0, len(indices), 3) for i in indices[at:at + 3]
+                           if part(*(sum(c) / 3 for c in zip(*map(corner, indices[at:at + 3]))))]
             self.meshes[key] = self._mesh(name, vertices, indices, rock)
         obj = bpy.data.objects.new(name, self.meshes[key])
         obj["lamps"] = 1.0
@@ -105,12 +116,15 @@ class Film:
             data.materials.append(rock_material())
         else:
             slots = {}
+            # A cruiser has larger plates than a fighter.
+            reach = max(vertices[2::10]) - min(vertices[2::10])
+            grain = max(1.0, reach / 40)
             for polygon in data.polygons:
                 at = polygon.vertices[0] * 10
                 key = tuple(round(c, 3) for c in vertices[at + 6:at + 10])
                 if key not in slots:
                     slots[key] = len(slots)
-                    data.materials.append(hull_material(*key))
+                    data.materials.append(hull_material(*key, grain))
                 polygon.material_index = slots[key]
         data.polygons.foreach_set("use_smooth", [True] * len(data.polygons))
         if rock:
@@ -138,6 +152,65 @@ class Film:
         broken = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
         bpy.data.objects.remove(obj)
         return broken
+
+    def shape(self, points, faces, color, metal=0.0, rough=0.5, glow=0.0, smooth=True, material=None):
+        """A mesh of its own, for what the game has no model of. `glow` is the light it gives off."""
+        data = bpy.data.meshes.new("shape")
+        data.from_pydata([axes(*p) for p in points], [], faces)
+        data.polygons.foreach_set("use_smooth", [smooth] * len(data.polygons))
+        if material is None:
+            material = bpy.data.materials.new("plain")
+            shader = material.node_tree.nodes["Principled BSDF"]
+            shader.inputs["Base Color"].default_value = (*color, 1)
+            shader.inputs["Metallic"].default_value, shader.inputs["Roughness"].default_value = metal, rough
+            if glow:
+                nodes, links = material.node_tree.nodes, material.node_tree.links
+                shader.inputs["Emission Color"].default_value = (*color, 1)
+                dim, power = nodes.new("ShaderNodeAttribute"), nodes.new("ShaderNodeMath")
+                dim.attribute_type, dim.attribute_name = "OBJECT", "lamps"
+                power.operation, power.inputs[1].default_value = "MULTIPLY", glow
+                links.new(dim.outputs["Fac"], power.inputs[0])
+                links.new(power.outputs[0], shader.inputs["Emission Strength"])
+        data.materials.append(material)
+        obj = bpy.data.objects.new("shape", data)
+        obj["lamps"] = 1.0
+        obj.rotation_mode = "QUATERNION"
+        self.scene.collection.objects.link(obj)
+        return obj
+
+    def box(self, at, half, color, bevel=0.0, **look):
+        x, y, z = at
+        a, b, c = half
+        points = [(x + i * a, y + j * b, z + k * c) for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)]
+        faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+        obj = self.shape(points, faces, color, smooth=False, **look)
+        if bevel:
+            edge = obj.modifiers.new("edge", "BEVEL")
+            edge.width, edge.segments = bevel, 3
+        return obj
+
+    def tube(self, path, radius, color, sides=12, closed=False, **look):
+        """A pipe along points; `radius` is a number or one per point."""
+        points, faces, n = [], [], len(path)
+        for i, p in enumerate(path):
+            here = Vector(p)
+            ahead = Vector(path[(i + 1) % n]) if closed or i < n - 1 else here
+            back = Vector(path[i - 1]) if closed or i else here
+            way = (ahead - back).normalized()
+            side = way.cross(Vector((0, 1, 0)) if abs(way.y) < 0.9 else Vector((1, 0, 0))).normalized()
+            up = side.cross(way)
+            r = radius if isinstance(radius, (int, float)) else radius[i]
+            for k in range(sides):
+                a = math.tau * k / sides
+                points.append(tuple(here + (side * math.cos(a) + up * math.sin(a)) * r))
+        for i in range(n if closed else n - 1):
+            j = (i + 1) % n
+            for k in range(sides):
+                m = (k + 1) % sides
+                faces.append((i * sides + k, i * sides + m, j * sides + m, j * sides + k))
+        if not closed:
+            faces += [tuple(range(sides))[::-1], tuple(range((n - 1) * sides, n * sides))]
+        return self.shape(points, faces, color, **look)
 
     def ball(self, radius, color, strength):
         """A glowing sphere, e.g. for sparks, lamps and flashes."""
@@ -288,10 +361,21 @@ class Film:
         fill.inputs[0].default_value = (0.55, 0.72, 1.0, 1)
         fill.inputs[1].default_value = ambient
         path, pick = nodes.new("ShaderNodeLightPath"), nodes.new("ShaderNodeMixShader")
-        links.new(path.outputs["Is Camera Ray"], pick.inputs[0])
+        direct = nodes.new("ShaderNodeMath")
+        direct.operation = "MAXIMUM"
+        links.new(path.outputs["Is Camera Ray"], direct.inputs[0])
+        links.new(path.outputs["Is Transmission Ray"], direct.inputs[1])
+        links.new(direct.outputs[0], pick.inputs[0])
         links.new(fill.outputs[0], pick.inputs[1])
         links.new(seen, pick.inputs[2])
         links.new(pick.outputs[0], out.inputs["Surface"])
+
+    def haze(self, color, start, depth, amount=1.0):
+        """Dust between the lens and the distance: things fade to `color` from `start` on, over `depth` metres."""
+        self.fog = (color, amount)
+        self.scene.world.mist_settings.start, self.scene.world.mist_settings.depth = start, depth
+        self.scene.world.mist_settings.falloff = "LINEAR"
+        self.scene.view_layers[0].use_pass_mist = True
 
     # --- movement
 
@@ -336,14 +420,17 @@ class Film:
             obj.hide_render = hidden
             obj.keyframe_insert("hide_render", frame=frame)
 
-    def camera(self, path, lens=40.0, fstop=None, focus=None):
-        """`path(frame)` returns eye, target and roll in degrees. Sampled per frame, so any curve works."""
+    def camera(self, path, lens=40.0, fstop=None, focus=None, first=0):
+        """`path(frame)` returns eye, target and roll in degrees. Sampled per frame, so any curve works.
+
+        A shot can cut: the camera with the latest `first` is the one that films.
+        """
         data = bpy.data.cameras.new("camera")
         data.lens, data.clip_end = lens, 6000
         cam = bpy.data.objects.new("camera", data)
         cam.rotation_mode = "QUATERNION"
         self.scene.collection.objects.link(cam)
-        self.scene.camera = cam
+        self.cameras.append((first, cam))
         for frame in range(-1, self.scene.frame_end + 2):
             eye, target, roll = path(frame)
             eye, target = axes(*eye), axes(*target)
@@ -357,7 +444,7 @@ class Film:
         return cam
 
 
-def hull_material(r, g, b, channel):
+def hull_material(r, g, b, channel, grain=1.0):
     """Paint, metal, glass or rubber of the game, with the wear a close-up needs."""
     # Materials.fs packs metal, glass and rubber into the negative part of the emissive channel.
     surface = int(-channel) if channel < 0 else 0
@@ -371,6 +458,9 @@ def hull_material(r, g, b, channel):
     shader.inputs["Roughness"].default_value = rough
     if surface == 2:
         shader.inputs["Coat Weight"].default_value = 1.0
+    if r > 0.9 and b < 0.3:
+        # Service lamps: pinpricks in the game, lanterns in a close shot. Here they are off.
+        r, g, b, glow = r * 0.05, g * 0.05, b * 0.05, 0
     if glow > 0:
         if surface == 0:
             shader.inputs["Base Color"].default_value = (r * 0.06, g * 0.06, b * 0.06, 1)
@@ -391,7 +481,7 @@ def hull_material(r, g, b, channel):
         space.inputs["Scale"].default_value = stretch
         links.new(where.outputs["Object"], space.inputs[0])
         tex = nodes.new("ShaderNodeTexNoise")
-        tex.inputs["Scale"].default_value, tex.inputs["Detail"].default_value = scale, detail
+        tex.inputs["Scale"].default_value, tex.inputs["Detail"].default_value = scale / grain, detail
         links.new(space.outputs[0], tex.inputs["Vector"])
         return tex.outputs[0]
 
@@ -402,18 +492,67 @@ def hull_material(r, g, b, channel):
         links.new(value, node.inputs["Value"])
         return node.outputs[0]
 
+    def math_node(operation, a, b):
+        node = nodes.new("ShaderNodeMath")
+        node.operation = operation
+        for socket, value in zip(node.inputs, (a, b)):
+            if isinstance(value, (int, float)):
+                socket.default_value = value
+            else:
+                links.new(value, socket)
+        return node.outputs[0]
+
+    # Plating: two sizes of panels, laid over the hull from above or from the side. Every panel
+    # was painted on a different day, the seams between them are dark.
+    parts, facing = nodes.new("ShaderNodeSeparateXYZ"), nodes.new("ShaderNodeSeparateXYZ")
+    links.new(where.outputs["Object"], parts.inputs[0])
+    links.new(where.outputs["Normal"], facing.inputs[0])
+    upright = math_node("LESS_THAN", math_node("ABSOLUTE", facing.outputs[2], 0), 0.55)
+    across = nodes.new("ShaderNodeMix")
+    links.new(upright, across.inputs[0])
+    links.new(parts.outputs[0], across.inputs[2])
+    links.new(parts.outputs[2], across.inputs[3])
+    plan = nodes.new("ShaderNodeCombineXYZ")
+    links.new(parts.outputs[1], plan.inputs[0])
+    links.new(across.outputs[0], plan.inputs[1])
+
+    def plating(length, height, gap):
+        bricks = nodes.new("ShaderNodeTexBrick")
+        links.new(plan.outputs[0], bricks.inputs["Vector"])
+        for name, number in (("Scale", 1.0), ("Mortar Size", gap), ("Mortar Smooth", 0.15), ("Bias", 0.0),
+                             ("Brick Width", length), ("Row Height", height)):
+            bricks.inputs[name].default_value = number
+        bricks.offset, bricks.squash = 0.37, 1.0
+        bricks.inputs["Color1"].default_value = (0, 0, 0, 1)
+        bricks.inputs["Color2"].default_value = (1, 1, 1, 1)
+        bricks.inputs["Mortar"].default_value = (0.5, 0.5, 0.5, 1)
+        tint = nodes.new("ShaderNodeSeparateColor")
+        links.new(bricks.outputs["Color"], tint.inputs[0])
+        return bricks.outputs["Fac"], tint.outputs[0]
+
+    large_gap, large_tint = plating(1.30 * grain, 0.52 * grain, 0.010 * grain)
+    small_gap, small_tint = plating(0.43 * grain, 0.17 * grain, 0.006 * grain)
+    # The small panels are access hatches, they only cover some places.
+    small_gap = math_node("MULTIPLY", small_gap, remap(noise(0.9, 2), 0.50, 0.54, 0, 0.8))
+    seams = math_node("MAXIMUM", large_gap, small_gap)
+    panels = math_node("ADD", math_node("MULTIPLY", large_tint, 0.65), math_node("MULTIPLY", small_tint, 0.35))
+
     # Streaks along the flight direction, blotchy gloss, soft dents.
-    links.new(remap(noise(2.6, 8, (1, 0.22, 1)), 0.3, 0.7, max(0.05, rough - 0.14), min(1, rough + 0.22)),
-              shader.inputs["Roughness"])
+    gloss = remap(noise(2.6, 8, (1, 0.22, 1)), 0.3, 0.7, max(0.05, rough - 0.14), min(1, rough + 0.22))
+    links.new(math_node("ADD", gloss, remap(panels, 0, 1, -0.10, 0.12)), shader.inputs["Roughness"])
     bevel = nodes.new("ShaderNodeBevel")
     bevel.samples = 4
-    bevel.inputs["Radius"].default_value = 0.025
+    bevel.inputs["Radius"].default_value = 0.025 * grain
     bump = nodes.new("ShaderNodeBump")
     bump.inputs["Strength"].default_value = 0.10
-    bump.inputs["Distance"].default_value = 0.02
+    bump.inputs["Distance"].default_value = 0.02 * grain
     links.new(noise(7, 6), bump.inputs["Height"])
     links.new(bevel.outputs[0], bump.inputs["Normal"])
-    links.new(bump.outputs[0], shader.inputs["Normal"])
+    groove = nodes.new("ShaderNodeBump")
+    groove.inputs["Strength"].default_value, groove.inputs["Distance"].default_value = 0.7, 0.012 * grain
+    links.new(math_node("SUBTRACT", 1.0, seams), groove.inputs["Height"])
+    links.new(bump.outputs[0], groove.inputs["Normal"])
+    links.new(groove.outputs[0], shader.inputs["Normal"])
     # Paint is gone where the bevelled normal leaves the flat one: bare edges.
     geometry = nodes.new("ShaderNodeNewGeometry")
     bend = nodes.new("ShaderNodeVectorMath")
@@ -430,7 +569,9 @@ def hull_material(r, g, b, channel):
     tone = nodes.new("ShaderNodeVectorMath")
     tone.operation = "SCALE"
     tone.inputs[0].default_value = (r, g, b)
-    links.new(grime, tone.inputs["Scale"])
+    worn = math_node("MULTIPLY", grime, remap(panels, 0, 1, 0.70, 1.35))
+    links.new(math_node("MULTIPLY", worn, math_node("SUBTRACT", 1.0, math_node("MULTIPLY", seams, 0.8))),
+              tone.inputs["Scale"])
     links.new(edge.outputs[0], paint.inputs[0])
     links.new(tone.outputs[0], paint.inputs[6])
     paint.inputs[7].default_value = (0.42, 0.45, 0.50, 1)
@@ -447,15 +588,16 @@ def rock_material():
     shader.inputs["Specular IOR Level"].default_value = 0.2
     where, tone = nodes.new("ShaderNodeTexCoord"), nodes.new("ShaderNodeVertexColor")
     tone.layer_name = "tone"
-    coarse, fine, pits = (nodes.new("ShaderNodeTexNoise"), nodes.new("ShaderNodeTexNoise"),
-                          nodes.new("ShaderNodeTexVoronoi"))
-    for tex, scale in ((coarse, 2.2), (fine, 11), (pits, 5.5)):
+    coarse, fine, pits, grain = (nodes.new("ShaderNodeTexNoise"), nodes.new("ShaderNodeTexNoise"),
+                                 nodes.new("ShaderNodeTexVoronoi"), nodes.new("ShaderNodeTexNoise"))
+    grain.inputs["Detail"].default_value = 10
+    for tex, scale in ((coarse, 2.2), (fine, 11), (pits, 5.5), (grain, 46)):
         tex.inputs["Scale"].default_value = scale
         links.new(where.outputs["Object"], tex.inputs["Vector"])
     coarse.inputs["Detail"].default_value = fine.inputs["Detail"].default_value = 8
     previous = None
     for height, strength, distance in ((coarse.outputs[0], 0.5, 0.10), (pits.outputs["Distance"], 0.4, 0.05),
-                                       (fine.outputs[0], 0.6, 0.03)):
+                                       (fine.outputs[0], 0.8, 0.05), (grain.outputs[0], 0.9, 0.016)):
         bump = nodes.new("ShaderNodeBump")
         bump.inputs["Strength"].default_value, bump.inputs["Distance"].default_value = strength, distance
         links.new(height, bump.inputs["Height"])
@@ -469,13 +611,17 @@ def rock_material():
     links.new(coarse.outputs[0], dust.inputs["Value"])
     shade = nodes.new("ShaderNodeVectorMath")
     shade.operation = "SCALE"
-    links.new(tone.outputs["Color"], shade.inputs[0])
+    # The edge of Gütsel is dead slate. The game's stone is lit for close mining and too brown here.
+    slate = nodes.new("ShaderNodeHueSaturation")
+    slate.inputs["Saturation"].default_value, slate.inputs["Value"].default_value = 0.22, 0.55
+    links.new(tone.outputs["Color"], slate.inputs["Color"])
+    links.new(slate.outputs[0], shade.inputs[0])
     links.new(dust.outputs[0], shade.inputs["Scale"])
     links.new(shade.outputs[0], shader.inputs["Base Color"])
     return mat
 
 
-def render_setup(scene, draft):
+def render_setup(scene, draft, fog=None, samples=48):
     prefs = bpy.context.preferences.addons["cycles"].preferences
     for kind in ("OPTIX", "ONEAPI", "HIP", "CUDA"):
         try:
@@ -491,9 +637,9 @@ def render_setup(scene, draft):
             break
     scene.render.engine = "CYCLES"
     scene.cycles.device = "GPU" if cards else "CPU"
-    scene.cycles.samples = 24 if draft else 48
+    scene.cycles.samples = min(24, samples) if draft else samples
     scene.cycles.use_adaptive_sampling = True
-    scene.cycles.adaptive_threshold = 0.06 if draft else 0.02
+    scene.cycles.adaptive_threshold = 0.06 if draft else 0.96 / samples
     scene.cycles.use_denoising = True
     scene.cycles.denoising_use_gpu = True
     scene.cycles.max_bounces = 5
@@ -537,7 +683,18 @@ def render_setup(scene, draft):
     streak.inputs["Color Modulation"].default_value = 0
     fringe, out = tree.nodes.new("CompositorNodeLensdist"), tree.nodes.new("NodeGroupOutput")
     fringe.inputs["Dispersion"].default_value = 0.008
-    tree.links.new(layers.outputs["Image"], bloom.inputs["Image"])
+    picture = layers.outputs["Image"]
+    if fog:
+        color, amount = fog
+        thick, blend = tree.nodes.new("ShaderNodeMath"), tree.nodes.new("ShaderNodeMix")
+        thick.operation, thick.inputs[1].default_value = "MULTIPLY", amount
+        blend.data_type = "RGBA"
+        tree.links.new(layers.outputs["Mist"], thick.inputs[0])
+        tree.links.new(thick.outputs[0], blend.inputs[0])
+        tree.links.new(picture, blend.inputs[6])
+        blend.inputs[7].default_value = (*color, 1)
+        picture = blend.outputs[2]
+    tree.links.new(picture, bloom.inputs["Image"])
     tree.links.new(bloom.outputs["Image"], streak.inputs["Image"])
     tree.links.new(streak.outputs["Image"], fringe.inputs["Image"])
     tree.links.new(fringe.outputs["Image"], out.inputs[0])
@@ -550,12 +707,14 @@ def render_in_blender(argv):
     shot = load_shot(name)
     film = Film(shot.FRAMES)
     shot.build(film)
-    render_setup(film.scene, draft)
+    # A soft, evenly lit interior needs fewer rays than ships against black: SAMPLES in the shot file.
+    render_setup(film.scene, draft, film.fog, getattr(shot, "SAMPLES", 48))
     for frame in single or range(shot.FRAMES):
         target = folder / f"{frame:04d}.png"
         if not single and target.exists():
             continue
         began = time.time()
+        film.scene.camera = max((c for c in film.cameras if c[0] <= frame), key=lambda c: c[0])[1]
         film.scene.frame_set(frame)
         partial = folder / f"_{frame:04d}.png"
         film.scene.render.filepath = str(partial)
@@ -583,13 +742,39 @@ def find_ffmpeg():
     return found
 
 
+def assemble(shot, args, folder, frames):
+    """A film of several shots: render what is missing, then line the frames up."""
+    count = 0
+    for part in shot.PARTS:
+        piece = load_shot(part)
+        if not args.nur_schnitt:
+            command = [sys.executable, str(Path(__file__).resolve()), part]
+            subprocess.run(command + ["--entwurf"] * args.entwurf + ["--neu"] * args.neu, check=True)
+        source = ROOT / ".tmp" / "film" / part / (("entwurf" if args.entwurf else "bilder")
+                                                  + ("-fertig" if hasattr(piece, "finish") else ""))
+        for n in range(piece.FRAMES):
+            target = frames / f"{count:04d}.png"
+            target.unlink(missing_ok=True)
+            try:
+                os.link(source / f"{n:04d}.png", target)
+            except OSError:
+                shutil.copyfile(source / f"{n:04d}.png", target)
+            count += 1
+    if count != shot.FRAMES:
+        sys.exit(f"film: {count} Bilder statt {shot.FRAMES}.")
+
+
 def cut(shot, name, folder, frames):
     ffmpeg = find_ffmpeg()
     silent, loud = folder / f"{name}.mp4", folder / f"{name}-ton.mp4"
     source = ["-framerate", str(FPS), "-i", str(frames / "%04d.png")]
     # A trace of grain hides banding in the dark sky.
-    picture = (f"scale={WIDTH}:{HEIGHT}:flags=lanczos,noise=alls=3:allf=t,"
-               f"pad={WIDTH}:{FULL_HEIGHT}:0:{(FULL_HEIGHT - HEIGHT) // 2},format=yuv420p")
+    look = getattr(shot, "LOOK", "noise=alls=3:allf=t")
+    picture = (f"scale={WIDTH}:{HEIGHT}:flags=lanczos,format=gbrp16le,{look},"
+               f"pad={WIDTH}:{FULL_HEIGHT}:0:{(FULL_HEIGHT - HEIGHT) // 2},"
+               # Converted and labelled as HD video, or every browser guesses the colours in its own way.
+               "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
+               "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709")
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", *source, "-frames:v", str(shot.FRAMES), "-vf", picture,
                     "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-maxrate", "6500k",
                     "-bufsize", "9000k", "-g", "24", "-movflags", "+faststart", str(silent)], check=True)
@@ -601,8 +786,9 @@ def cut(shot, name, folder, frames):
         return silent, None
     inputs, chains = [], []
     for i, (frame, file, gain) in enumerate(shot.SOUND, 1):
-        inputs += ["-i", str(ROOT / file)]
-        delay = round(frame / FPS * 1000)
+        # A sound that began before the film is already running.
+        inputs += ["-ss", str(max(0, -frame) / FPS), "-i", str(ROOT / file)]
+        delay = round(max(0, frame) / FPS * 1000)
         chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,volume={gain}dB,"
                       f"adelay={delay}|{delay}[a{i}]")
     mix = "".join(f"[a{i}]" for i in range(1, len(shot.SOUND) + 1))
@@ -633,7 +819,11 @@ def main():
     if args.neu and frames.is_dir():
         shutil.rmtree(frames)
     frames.mkdir(parents=True, exist_ok=True)
-    if not args.nur_schnitt:
+    if hasattr(shot, "PARTS"):
+        if args.bild:
+            sys.exit("film: Einzelbilder gibt es je Einstellung: " + ", ".join(shot.PARTS))
+        assemble(shot, args, folder, frames)
+    elif not args.nur_schnitt:
         run = subprocess.run([find_blender(), "--background", "--factory-startup", "--python-exit-code", "1",
                               "--python", str(Path(__file__).resolve()), "--", args.shot, str(frames),
                               "1" if args.entwurf else "0", *map(str, args.bild)],
@@ -642,6 +832,14 @@ def main():
         if run.returncode:
             sys.exit(run.stdout[-3000:] + "\nfilm: Blender ist mit einem Fehler ausgestiegen.")
         print("\n".join(line for line in run.stdout.splitlines() if line.startswith("film:"))[:400])
+    if hasattr(shot, "finish"):
+        # Work on finished frames, e.g. a disturbed picture. The rendered ones stay as they are.
+        done = frames.parent / (frames.name + "-fertig")
+        done.mkdir(exist_ok=True)
+        for n in args.bild or range(shot.FRAMES):
+            if (frames / f"{n:04d}.png").exists():
+                shot.finish(n, frames / f"{n:04d}.png", done / f"{n:04d}.png")
+        frames = done
     if args.bild:
         # Side by side, so one look compares them.
         sheet = folder / "einzeln.jpg"

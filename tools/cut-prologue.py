@@ -2,6 +2,9 @@
 
 Run from the project root. Preview and check the staged master before copying it
 to public/assets/intro. Cue frames live in PrologueSimulation.fs and KestrelWake.fs.
+
+The films in the game come from tools/film/shots since 2026-12-23: schleier.py for the jump, kestrel-*.py for
+Dock 2. This script rebuilds the versions before them.
 """
 import argparse
 import shutil

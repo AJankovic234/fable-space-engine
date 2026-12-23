@@ -125,7 +125,7 @@ def build(film):
     for f in range(EJECT - 2, FRAMES + 2):
         t = max(0, f - EJECT) / 24
         film.place(capsule, f, capsule_at(f), ((0.35, 0.85, 0.25), 24 + 25 * t))
-    film.show(capsule, EJECT - 2)
+    film.show(capsule, EJECT)
 
     # --- the Wraith erases its traces
     for side in (-1, 1):
