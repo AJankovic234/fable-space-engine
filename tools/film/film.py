@@ -85,7 +85,7 @@ class Film:
     def model(self, file, name, *args, rock=False, part=None):
         """An object with a mesh of the game, e.g. model('Ships/Models/X.js', 'X_wraith').
 
-        `part` keeps the triangles whose centre (x, y, z) passes the test, to take a ship apart.
+        `part` keeps the triangles whose centre (x, y, z) and material channel pass the test, to take a ship apart.
         """
         key = (file, name, args, part)
         if key not in self.meshes:
@@ -95,15 +95,16 @@ class Film:
             if part:
                 corner = lambda i: vertices[i * 10:i * 10 + 3]
                 indices = [i for at in range(0, len(indices), 3) for i in indices[at:at + 3]
-                           if part(*(sum(c) / 3 for c in zip(*map(corner, indices[at:at + 3]))))]
-            self.meshes[key] = self._mesh(name, vertices, indices, rock)
+                           if part(*(sum(c) / 3 for c in zip(*map(corner, indices[at:at + 3]))),
+                                   vertices[indices[at] * 10 + 9])]
+            self.meshes[key] = self._mesh(name, vertices, indices, rock, "Stealth" in file)
         obj = bpy.data.objects.new(name, self.meshes[key])
         obj["lamps"] = 1.0
         obj.rotation_mode = "QUATERNION"
         self.scene.collection.objects.link(obj)
         return obj
 
-    def _mesh(self, name, vertices, indices, rock):
+    def _mesh(self, name, vertices, indices, rock, stealth=False):
         # Vertex layout: position, normal, colour, emissive. See tools/render-ship-card.py.
         count = len(vertices) // 10
         data = bpy.data.meshes.new(name)
@@ -119,12 +120,14 @@ class Film:
             # A cruiser has larger plates than a fighter.
             reach = max(vertices[2::10]) - min(vertices[2::10])
             grain = max(1.0, reach / 40)
+            look = lambda i: tuple(round(c, 3) for c in vertices[i * 10 + 6:i * 10 + 10])
             for polygon in data.polygons:
-                at = polygon.vertices[0] * 10
-                key = tuple(round(c, 3) for c in vertices[at + 6:at + 10])
+                key = look(polygon.vertices[0])
+                if key[3] > 0 and any(look(i) != key for i in polygon.vertices):
+                    key = "fading"
                 if key not in slots:
                     slots[key] = len(slots)
-                    data.materials.append(hull_material(*key, grain))
+                    data.materials.append(fading_light(data, vertices) if key == "fading" else hull_material(*key, grain, stealth))
                 polygon.material_index = slots[key]
         data.polygons.foreach_set("use_smooth", [True] * len(data.polygons))
         if rock:
@@ -444,8 +447,30 @@ class Film:
         return cam
 
 
-def hull_material(r, g, b, channel, grain=1.0):
-    """Paint, metal, glass or rubber of the game, with the wear a close-up needs."""
+def fading_light(data, vertices):
+    """Light seams that run out: every corner has a brightness of its own."""
+    tint = data.color_attributes.new("tint", "FLOAT_COLOR", "POINT")
+    tint.data.foreach_set("color", [c for at in range(0, len(vertices), 10)
+                                    for c in (*(v * max(0, vertices[at + 9]) for v in vertices[at + 6:at + 9]), 1.0)])
+    mat = bpy.data.materials.new("fading")
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    shader = nodes["Principled BSDF"]
+    shader.inputs["Base Color"].default_value = (0.01, 0.012, 0.016, 1)
+    color, dim, power = nodes.new("ShaderNodeVertexColor"), nodes.new("ShaderNodeAttribute"), nodes.new("ShaderNodeMath")
+    color.layer_name = "tint"
+    dim.attribute_type, dim.attribute_name = "OBJECT", "lamps"
+    power.operation, power.inputs[1].default_value = "MULTIPLY", 5.0
+    links.new(color.outputs["Color"], shader.inputs["Emission Color"])
+    links.new(dim.outputs["Fac"], power.inputs[0])
+    links.new(power.outputs[0], shader.inputs["Emission Strength"])
+    return mat
+
+
+def hull_material(r, g, b, channel, grain=1.0, stealth=False):
+    """Paint, metal, glass or rubber of the game, with the wear a close-up needs.
+
+    `stealth` lays the skin of the secret fleet (StealthSkin.fs): swept panels with sawtooth joints.
+    """
     # Materials.fs packs metal, glass and rubber into the negative part of the emissive channel.
     surface = int(-channel) if channel < 0 else 0
     glow = -channel - surface if channel < 0 else channel
@@ -515,6 +540,14 @@ def hull_material(r, g, b, channel, grain=1.0):
     plan = nodes.new("ShaderNodeCombineXYZ")
     links.new(parts.outputs[1], plan.inputs[0])
     links.new(across.outputs[0], plan.inputs[1])
+    if stealth:
+        # The joints run aft with the wing and zigzag, mirrored on both sides, as in WebGLRenderer.fs.
+        off = math_node("ABSOLUTE", across.outputs[0], 0)
+        saw = math_node("ABSOLUTE", math_node("SUBTRACT", math_node("FRACT", math_node("DIVIDE", off, 0.26 * grain), 0), 0.5), 0)
+        sweep = math_node("SUBTRACT", 0.62, math_node("MULTIPLY", upright, 0.37))
+        lead = math_node("ADD", parts.outputs[1], math_node("MULTIPLY", sweep, off))
+        links.new(off, plan.inputs[0])
+        links.new(math_node("SUBTRACT", math_node("MULTIPLY", saw, 0.20 * grain), lead), plan.inputs[1])
 
     def plating(length, height, gap):
         bricks = nodes.new("ShaderNodeTexBrick")
@@ -530,8 +563,9 @@ def hull_material(r, g, b, channel, grain=1.0):
         links.new(bricks.outputs["Color"], tint.inputs[0])
         return bricks.outputs["Fac"], tint.outputs[0]
 
-    large_gap, large_tint = plating(1.30 * grain, 0.52 * grain, 0.010 * grain)
-    small_gap, small_tint = plating(0.43 * grain, 0.17 * grain, 0.006 * grain)
+    length, height = (1.30, 1.95) if stealth else (1.30, 0.52)
+    large_gap, large_tint = plating(length * grain, height * grain, 0.010 * grain)
+    small_gap, small_tint = plating(length / 3 * grain, height / 3 * grain, 0.006 * grain)
     # The small panels are access hatches, they only cover some places.
     small_gap = math_node("MULTIPLY", small_gap, remap(noise(0.9, 2), 0.50, 0.54, 0, 0.8))
     seams = math_node("MAXIMUM", large_gap, small_gap)
@@ -570,11 +604,16 @@ def hull_material(r, g, b, channel, grain=1.0):
     tone.operation = "SCALE"
     tone.inputs[0].default_value = (r, g, b)
     worn = math_node("MULTIPLY", grime, remap(panels, 0, 1, 0.70, 1.35))
+    if stealth:
+        # A paler band of sealant on both sides of every joint, and a thin petrol sheen instead of white gloss.
+        tape, _ = plating(length * grain, height * grain, 0.036 * grain)
+        worn = math_node("MULTIPLY", worn, math_node("ADD", 1.0, tape))
+        shader.inputs["Specular Tint"].default_value = (0.38, 0.72, 0.92, 1)
     links.new(math_node("MULTIPLY", worn, math_node("SUBTRACT", 1.0, math_node("MULTIPLY", seams, 0.8))),
               tone.inputs["Scale"])
     links.new(edge.outputs[0], paint.inputs[0])
     links.new(tone.outputs[0], paint.inputs[6])
-    paint.inputs[7].default_value = (0.42, 0.45, 0.50, 1)
+    paint.inputs[7].default_value = (0.11, 0.125, 0.15, 1) if stealth else (0.42, 0.45, 0.50, 1)
     links.new(paint.outputs[2], shader.inputs["Base Color"])
     return mat
 
@@ -742,6 +781,29 @@ def find_ffmpeg():
     return found
 
 
+def render_slot():
+    """Wait until no other shot renders. One shot takes about 5.5 GB of graphics memory, three at once crashed the PC.
+
+    The system frees the lock when the process ends, so a crash never leaves it behind.
+    """
+    slot, told = open(ROOT / ".tmp" / "film" / "render.lock", "a+"), False
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                slot.seek(0)
+                msvcrt.locking(slot.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return slot
+        except OSError:
+            if not told:
+                print("film: Eine andere Einstellung rendert gerade, diese wartet.", flush=True)
+            told = True
+            time.sleep(2)
+
+
 def assemble(shot, args, folder, frames):
     """A film of several shots: render what is missing, then line the frames up."""
     count = 0
@@ -776,7 +838,8 @@ def cut(shot, name, folder, frames):
                "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,"
                "setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709")
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", *source, "-frames:v", str(shot.FRAMES), "-vf", picture,
-                    "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-maxrate", "6500k",
+                    "-an", "-c:v", "libx264", "-preset", "slow", "-crf", "16",
+                    "-maxrate", getattr(shot, "MAXRATE", "6500k"),
                     "-bufsize", "9000k", "-g", "24", "-movflags", "+faststart", str(silent)], check=True)
     step = max(1, shot.FRAMES // 12)
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(silent), "-vf",
@@ -824,11 +887,12 @@ def main():
             sys.exit("film: Einzelbilder gibt es je Einstellung: " + ", ".join(shot.PARTS))
         assemble(shot, args, folder, frames)
     elif not args.nur_schnitt:
-        run = subprocess.run([find_blender(), "--background", "--factory-startup", "--python-exit-code", "1",
-                              "--python", str(Path(__file__).resolve()), "--", args.shot, str(frames),
-                              "1" if args.entwurf else "0", *map(str, args.bild)],
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                             errors="replace")
+        with render_slot():
+            run = subprocess.run([find_blender(), "--background", "--factory-startup", "--python-exit-code", "1",
+                                  "--python", str(Path(__file__).resolve()), "--", args.shot, str(frames),
+                                  "1" if args.entwurf else "0", *map(str, args.bild)],
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                 errors="replace")
         if run.returncode:
             sys.exit(run.stdout[-3000:] + "\nfilm: Blender ist mit einem Fehler ausgestiegen.")
         print("\n".join(line for line in run.stdout.splitlines() if line.startswith("film:"))[:400])

@@ -90,11 +90,11 @@ def build(film):
                            (4, 8, -330), 5 - 0.3 * (f - MERIAN)), lens=44, first=MERIAN)
 
 
-def left_wing(x, y, z):
+def left_wing(x, y, z, _):
     return x < -2.6
 
 
-def right_wing(x, y, z):
+def right_wing(x, y, z, _):
     return x > 2.6
 
 

@@ -756,7 +756,7 @@ def in_hatch(x, y, z):
 
 def shell(film):
     """The capsule from outside, its glass gone, a dark hole and the frame in its place, clamped into the pit."""
-    hull = film.model(*kit.CAPSULE, part=lambda x, y, z: not in_hatch(x, y, z))
+    hull = film.model(*kit.CAPSULE, part=lambda x, y, z, _: not in_hatch(x, y, z))
     film.place(hull, 0, CAPSULE_AT, size=kit.CAPSULE_SIZE)
     film.key(0, 0.0, lamps=hull)
     return hull
@@ -1086,7 +1086,7 @@ def coaming(film):
 def torn(cut, wave=0.35, seed=0.0):
     """A test for film.model(part=...): keeps what lies on one side of a ragged break. `cut` is (a, b, c, d) of a plane."""
     a, b, c, d = cut
-    return lambda x, y, z: a * x + b * y + c * z + d + wave * math.sin(5.1 * x + seed) * math.sin(4.3 * y + 2 * seed) + 0.5 * wave * math.sin(9.7 * z + seed) > 0
+    return lambda x, y, z, _: a * x + b * y + c * z + d + wave * math.sin(5.1 * x + seed) * math.sin(4.3 * y + 2 * seed) + 0.5 * wave * math.sin(9.7 * z + seed) > 0
 
 
 def wreck(film, model, at, turn, size, part=None):

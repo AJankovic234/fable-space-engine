@@ -99,11 +99,15 @@ def build(film):
     film.key(0, 0.02, lamps=hood)
     # The pit under the canopy.
     steps = [-4.9 + 0.35 * n for n in range(17)]
-    wide = lambda z: 0.80 - 0.10 * abs(z + 1.6) / 3.3
-    pit = film.shape([(side * wide(z), kit.deck(z) + 0.035, z) for z in steps for side in (-1, 1)],
-                     [(2 * n, 2 * n + 1, 2 * n + 3, 2 * n + 2) for n in range(len(steps) - 1)], (0.003, 0.004, 0.005), rough=0.95)
+    wide = lambda z: kit.sill(z) + 0.13
+    # The back is arched, so the dark sheet follows it across in nine lines.
+    pit = film.shape([(k / 4 * wide(z), kit.deck(z, k / 4 * wide(z)) + 0.035, z) for z in steps for k in range(-4, 5)],
+                     [(9 * n + k, 9 * n + k + 1, 9 * n + k + 10, 9 * n + k + 9) for n in range(len(steps) - 1) for k in range(8)],
+                     (0.003, 0.004, 0.005), rough=0.95)
+    # No gloss at all, or the low sun turns the hole into a grey plate.
+    pit.data.materials[0].node_tree.nodes["Principled BSDF"].inputs["Specular IOR Level"].default_value = 0.0
     film.attach(pit, ship)
-    rims = [film.tube([(side * wide(z), kit.deck(z) + 0.05, z) for z in steps], 0.016, (0.12, 0.80, 1.0), sides=6, glow=14)
+    rims = [film.tube([(side * wide(z), kit.deck(z, wide(z)) + 0.05, z) for z in steps], 0.016, (0.12, 0.80, 1.0), sides=6, glow=14)
             for side in (-1, 1)]
     for rim in rims:
         film.attach(rim, ship)
@@ -114,8 +118,8 @@ def build(film):
     for n in range(7):
         for side in (-1, 1):
             z = 0.95 - 0.85 * n
-            wall = 0.96 - 0.09 * max(0, z + 1.2) - 0.045 * max(0, -1.2 - z) - 0.09 * max(0, -3.5 - z)
-            lock = film.box((side * (wall + 0.05), kit.deck(z) + 0.05, z), (0.030, 0.030, 0.17), (0.12, 0.80, 1.0), bevel=0.01, glow=14)
+            wall = kit.sill(z) + 0.08
+            lock = film.box((side * wall, kit.deck(z, wall) + 0.05, z), (0.030, 0.030, 0.17), (0.12, 0.80, 1.0), bevel=0.01, glow=14)
             film.attach(lock, ship)
             at = 5 + 4 * n
             for f, u in ((at - 1, 0), (at, 2.4), (at + 5, 0.7)):
@@ -130,7 +134,7 @@ def build(film):
         jet = film.smoke((0.80, 0.88, 0.95), 0, seed=60 + n)
         film.attach(jet, ship)
         first = 24 + 5 * n
-        film.place(jet, first, (side * 0.9, 1.2, z), ((0, 0, 1), -side * 70), (0.08, 0.2, 0.08))
+        film.place(jet, first, (side * 0.66, 0.95, z), ((0, 0, 1), -side * 70), (0.08, 0.2, 0.08))
         film.place(jet, first + 12, (side * 2.1, 1.7, z), ((0, 0, 1), -side * 70), (0.5, 1.3, 0.5))
         for f, d in ((first, 0), (first + 2, 7), (first + 12, 0)):
             film.key(f, d, density=jet)
@@ -143,7 +147,7 @@ def build(film):
     for f, watts in ((EJECT - 1, 0), (EJECT, 7000), (EJECT + 2, 2600), (EJECT + 9, 0)):
         film.key(f, watts, light=flash)
     for n, (sx, sz) in enumerate(((-0.8, -4.2), (0.8, -4.2), (-0.8, -0.4), (0.8, -0.4))):
-        flame = kit.fire(film, (sx * 1.2, 1.5, sz), 0.55, EJECT, life=7, heat=1.2)
+        flame = kit.fire(film, (sx, 1.2, sz), 0.55, EJECT, life=7, heat=1.2)
         film.attach(flame, ship)
         gas = film.smoke((0.80, 0.88, 0.95), 0, seed=20 + n)
         film.attach(gas, ship)

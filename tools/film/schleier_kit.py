@@ -46,17 +46,40 @@ def gliding(points):
     return at
 
 
-def deck(z):
-    """Height of the Wraith's back under the canopy."""
-    return 0.46 + 0.46 * min(1, max(0, (z + 5.8) / 3.2)) + 0.14 * min(1, max(0, (z + 2.6) / 4))
+# The Wraith's back around the canopy: z, then (x, y) from the spine over the valley to the engine hump.
+# From wraithRibs in StealthWingMeshes.fs.
+BACK = ((-5.6, (0, 0.42), (0.20, 0.41), (0.42, 0.31), (0.58, 0.22), (0.74, 0.12)),
+        (-4.0, (0, 0.66), (0.30, 0.64), (0.62, 0.50), (0.84, 0.38), (1.06, 0.25)),
+        (-2.4, (0, 0.86), (0.40, 0.83), (0.76, 0.65), (1.04, 0.57), (1.42, 0.46)),
+        (-0.4, (0, 1.00), (0.46, 0.96), (0.78, 0.74), (1.08, 0.80), (1.58, 0.74)),
+        (2.0, (0, 1.06), (0.46, 1.02), (0.74, 0.76), (1.06, 0.96), (1.64, 0.92)))
 
 
-def is_canopy(x, y, z):
-    return abs(x) < 1.0 and -5.7 < z < 1.15 and y > deck(z) + 0.02
+def between(points, at):
+    """Straight lines through ((position, value), ...)."""
+    for (a, p), (b, q) in zip(points, points[1:]):
+        if at <= b:
+            break
+    return p + (q - p) * min(1, max(0, (at - a) / (b - a)))
 
 
-def is_hull(x, y, z):
-    return not is_canopy(x, y, z)
+def deck(z, x=0.0):
+    """Height of the Wraith's back under and beside the canopy."""
+    return between([(at, between(row, abs(x))) for at, *row in BACK], z)
+
+
+def sill(z):
+    """Half the width of the canopy where it meets the back."""
+    return between(((-5.38, 0.15), (-4.85, 0.36), (-3.7, 0.58), (-2.3, 0.68), (-0.7, 0.60), (0.9, 0.38), (1.28, 0.21)), z)
+
+
+def is_canopy(x, y, z, channel):
+    # Glass and rubber exist nowhere else on this ship. The frame is metal and stands above the back.
+    return abs(x) < 0.8 and -5.5 < z < 1.4 and (-4 < channel <= -2 or y > deck(z, x) + 0.03)
+
+
+def is_hull(x, y, z, channel):
+    return not is_canopy(x, y, z, channel)
 
 
 def night(film, key=(-0.62, 0.42, -0.66), strength=3.4, haze=True):
