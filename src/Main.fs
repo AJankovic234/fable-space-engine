@@ -144,7 +144,7 @@ let private frame (timestamp: float) =
                 if Input.wasPressed input GameAction.LeaveSchool then
                     Prologue.skip p
                 elif p.Phase = Opening && (confirm || Input.wasPressed input GameAction.Fire) then
-                    Prologue.skipOpening p
+                    Prologue.intervene p
             | None, None -> finishPrologue scene
         | Playing ->
             if ship.Alive then

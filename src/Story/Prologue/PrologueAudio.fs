@@ -303,6 +303,17 @@ module internal PrologueAudio =
                 for (let i = 1; i < targets; i++)
                     tone(2150 + 300 * i, 0.06, "square", fv * 0.18, i * 0.035, 320);
             },
+            dataSignal(hostile) {
+                const v = getVol("sfx") * 0.045;
+                if (v <= 0.001) return;
+                tone(hostile ? 820 : 640, 0.055, "sine", v);
+                tone(hostile ? 570 : 960, 0.08, "sine", v, 0.065);
+            },
+            jumpContact() {
+                const v = getVol("sfx");
+                tone(52, 0.72, "sine", v * 0.22, 0, 130);
+                tone(460, 0.32, "triangle", v * 0.06, 0.12, 72);
+            },
             burstPing() {
                 const v = getVol("sfx") * 0.55;
                 if (v <= 0.001) return;
@@ -462,7 +473,32 @@ module internal PrologueAudio =
                     level.gain.value = (voiceGain.get(dec) || 1) * 0.5;
                     const limit = c.createWaveShaper(); limit.curve = peakCurve; limit.oversample = "2x";
                     src.connect(level); level.connect(limit);
-                    if (clean) {
+                    if (faction === 5) {
+                        // Only the private Wraith net passes through the scrambler.
+                        // Retain a dry core for consonants, add a detuned sideband and tiny dropouts.
+                        const band = c.createBiquadFilter();
+                        band.type = "highpass"; band.frequency.value = 345;
+                        const lp = c.createBiquadFilter();
+                        lp.type = "lowpass"; lp.frequency.value = 3150;
+                        const drive = c.createWaveShaper(); drive.curve = warmCurve;
+                        const carrier = c.createOscillator(), depth = c.createGain(), ring = c.createGain();
+                        carrier.type = "sine"; carrier.frequency.value = pan < 0 ? 77 : (pan > 0 ? 93 : 64);
+                        depth.gain.value = 0.53; ring.gain.value = 0.79;
+                        carrier.connect(depth); depth.connect(ring.gain);
+                        limit.connect(band); band.connect(lp); lp.connect(drive); drive.connect(ring);
+                        const echo = c.createDelay(0.1); echo.delayTime.value = 0.019;
+                        const wet = c.createGain(); wet.gain.value = 0.17;
+                        ring.connect(echo); echo.connect(wet); wet.connect(g);
+                        ring.connect(g); g.connect(p); p.connect(output);
+                        const now = c.currentTime;
+                        for (let t = 0.32; t < dec.duration; t += 0.57) {
+                            g.gain.setValueAtTime(v, now + t);
+                            g.gain.linearRampToValueAtTime(v * 0.2, now + t + 0.006);
+                            g.gain.linearRampToValueAtTime(v, now + t + 0.029);
+                        }
+                        carrier.start(now); carrier.stop(now + dec.duration + 0.03);
+                        playStaticBed(c, dec.duration, v * 0.013, p.pan.value);
+                    } else if (clean) {
                         const hp = c.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = faction === 4 ? 90 : (faction === 0 ? 120 : 165);
                         limit.connect(hp);
                         if (faction === 4) {
@@ -598,10 +634,17 @@ module internal PrologueAudio =
             api?preload()
             let warm id = if not (awaitingVoice id) then api?warm(id)
             if s.Phase = Opening && not sound.Muted then
+                warm "prolog_shadow_two"
+                warm "prolog_shadow_three"
+                warm "prolog_shadow_order"
                 warm "prolog_00_banshee_online"
+                warm "prolog_00b_banshee_support"
+                warm "prolog_00c_claire_contact"
                 warm "prolog_01_wraith_init"
             for cue in s.AudioCues do
                 match cue with
+                | JumpContact -> if not sound.Muted then api?jumpContact()
+                | DataSignal hostile -> if not sound.Muted then api?dataSignal(hostile)
                 | BurstPing -> if not sound.Muted then api?burstPing()
                 | Flyby -> if not sound.Muted then api?flyby()
                 | CanopyHit -> if not sound.Muted then api?canopy()
@@ -630,8 +673,12 @@ module internal PrologueAudio =
                 | RadioCue line ->
                     if not sound.Muted then
                         if not (awaitingVoice line.Id) then api?tryVoice(line.Id, line.Pan, line.Clean, line.Faction)
-                        let i = Array.findIndex (fun (def: RadioCueDef) -> def.Id = line.Id) scriptLines
-                        if i + 1 < scriptLines.Length then warm scriptLines.[i+1].Id
+                        // Staffelrufe haben keine Nachfolgezeile. Sie liegen ab dem ersten Funkspruch bereit.
+                        match Array.tryFindIndex (fun (def: RadioCueDef) -> def.Id = line.Id) scriptLines with
+                        | Some i when i + 1 < scriptLines.Length -> warm scriptLines.[i+1].Id
+                        | _ -> ()
+                        if s.Phase = Battle && not s.EscalationStarted then
+                            for call in PrologueWing.squadLines do warm call.Id
                         if s.RadioQueue.Count > 0 then warm s.RadioQueue.[0].Id
                         if s.Phase = Battle then warm "prolog_20_wraith_schleier"
             let mix = musicMix s

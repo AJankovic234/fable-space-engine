@@ -12,8 +12,6 @@ module internal PrologueSimulation =
     [<Literal>]
     let OpeningDuration = 16.0
     [<Literal>]
-    let EscalationStart = 225.0
-    [<Literal>]
     let BeaconPeriod = 1.8
 
     [<Literal>]
@@ -46,12 +44,15 @@ module internal PrologueSimulation =
     let OpeningAmbush = 7.0
     let OpeningImpact = 10.6
     let OpeningLaunch = 12.4
-    /// Die Wraith hält getarnt hinter dem Verband. Mit dem letzten Schnitt fällt das Tarnfeld,
-    /// dann zünden die Triebwerke; sie kommt mit Gefechtsfahrt (45 m/s) am Startpunkt an.
+    /// Die Staffel hält getarnt weit hinter dem Verband und sieht dem Gefecht zu. Mit dem letzten
+    /// Schnitt fällt das Tarnfeld, dann zünden die Triebwerke; sie stößt in gut zweieinhalb Sekunden
+    /// heran und fängt sich am Startpunkt mit Gefechtsfahrt (45 m/s).
     let private decloakAt = 12.9
     let private decloakTime = 0.9
     let private launchAt = 13.3
-    let private launchRun = 60.75
+    let private launchRun = 320.0
+    /// Claire kämpft schon beim Verband und kommt mit derselben Fahrt an ihrem Platz an.
+    let private claireRun = 60.75
     /// Claire fliegt links hinter der Wraith.
     let private claireWing = v -108.0 24.0 82.0
     /// AETHER läuft mit Marschfahrt an und eröffnet das Feuer aus gut zwei Kilometern.
@@ -71,6 +72,8 @@ module internal PrologueSimulation =
     let private strikeSlot = [| v 0.0 0.0 0.0; v -15.0 3.0 14.0; v 16.0 -4.0 21.0; v -31.0 7.0 34.0 |]
     /// Mit diesem Abstand übernimmt die Verfolgerkamera; danach fährt sie auf den Gefechtsabstand zurück.
     let launchChase = Vec3(0.8, 4.2, 14.5)
+    /// Gefechtsabstand der Verfolgerkamera: weit genug für die eigene Maschine, Zwei, Drei und Silex in einem Bild.
+    let battleChase = Vec3(0.0, 11.0, 42.0)
 
     let emptyInput : PrologueInput =
         { Pitch = 0.0
@@ -92,8 +95,18 @@ module internal PrologueSimulation =
     /// Dialog- und Funkzeilen aus STORY_INTRO_2601AE.md.
     // Laufzeit der MP3 plus 320–480 ms Funkpause, von prologue.test.mjs gegen die Dateien geprüft.
     let scriptLines : RadioCueDef[] =
-        [| { Id = "prolog_00_banshee_online"; Speaker = "UNBEKANNT"; Channel = "SIGNAL OHNE KENNNUNG"; Faction = 0; Pan = 0.0; Clean = true; Duration = 2.69
+        [| { Id = "prolog_shadow_two"; Speaker = "WRAITH 02"; Channel = "STAFFEL · VERSCHLÜSSELT"; Faction = 5; Pan = -0.46; Clean = true; Duration = 4.65
+             Text = "Zwei an Führung. Tarnung steht. Die sehen uns nicht." }
+           { Id = "prolog_shadow_three"; Speaker = "WRAITH 03"; Channel = "STAFFEL · VERSCHLÜSSELT"; Faction = 5; Pan = 0.46; Clean = true; Duration = 3.87
+             Text = "Drei an Führung. Die zerlegen die Eskorte. Greifen wir ein?" }
+           { Id = "prolog_shadow_order"; Speaker = "WRAITH 01 · DU"; Channel = "STAFFEL · VERSCHLÜSSELT"; Faction = 5; Pan = 0.0; Clean = true; Duration = 2.77
+             Text = "Tarnung aufheben. Wir greifen ein." }
+           { Id = "prolog_00_banshee_online"; Speaker = "UNBEKANNT"; Channel = "DIREKT AN SILEX · OHNE KENNUNG"; Faction = 0; Pan = 0.0; Clean = true; Duration = 2.69
              Text = "Banshee online." }
+           { Id = "prolog_00b_banshee_support"; Speaker = "BANSHEE"; Channel = "DIREKT AN SILEX · OHNE KENNUNG"; Faction = 0; Pan = 0.0; Clean = true; Duration = 2.24
+             Text = "Wir sind hier, um zu unterstützen." }
+           { Id = "prolog_00c_claire_contact"; Speaker = "SILEX (Claire)"; Channel = "DIREKT AN BANSHEE · FTA"; Faction = 1; Pan = 0.2; Clean = false; Duration = 4.81
+             Text = "Was? Wo kommt ihr denn plötzlich her? Ach, egal! Hier Silex. Nehmt mir die zwei vom Heck!" }
            { Id = "prolog_01_wraith_init"; Speaker = "WRAITH-SYSTEM"; Channel = "WRAITH · BORDINTERN"; Faction = 0; Pan = 0.0; Clean = true; Duration = 6.72
              Text = "Gefechtsmodus aktiv. Transponder unterdrückt. Waffensysteme bereit." }
            { Id = "prolog_02_osm_ambush"; Speaker = "FTA MERIAN (Reyes)"; Channel = "FTA ANALOG · ALARM"; Faction = 1; Pan = -0.15; Clean = false; Duration = 8.72
@@ -142,6 +155,10 @@ module internal PrologueSimulation =
              Text = "Kapitulation abgelehnt. Räumung fortsetzen." }
            { Id = "prolog_16e_hagel_panic"; Speaker = "HAGEL"; Channel = "FTA ANALOG · ALARM"; Faction = 1; Pan = -0.20; Clean = false; Duration = 5.84
              Text = "Die lassen niemanden raus! Mein Antrieb überhitzt — Notausstieg klemmt! Alle fliehen, sofort auseinanderbrechen — die vernichten uns alle!" }
+           { Id = "prolog_shadow_loss2"; Speaker = "STAFFELNETZ"; Channel = "WRAITH · VERSCHLÜSSELT"; Faction = 5; Pan = -0.42; Clean = true; Duration = 2.49
+             Text = "Zwei. Signal verloren." }
+           { Id = "prolog_shadow_loss3"; Speaker = "STAFFELNETZ"; Channel = "WRAITH · VERSCHLÜSSELT"; Faction = 5; Pan = 0.42; Clean = true; Duration = 2.63
+             Text = "Drei. Signal verloren." }
            { Id = "prolog_17_osm_breach"; Speaker = "FTA MERIAN (Reyes)"; Channel = "FTA ANALOG · ABRISS"; Faction = 1; Pan = -0.15; Clean = false; Duration = 6.32
              Text = "Hüllenbruch am Laborring! Die Kisten — versiegelt die Datenkerne, das darf nicht in deren Beschlagnahme— [Rauschen]" }
            { Id = "prolog_18_beryllium_lost"; Speaker = "SILEX (Claire)"; Channel = "FTA ANALOG · ABRISS"; Faction = 1; Pan = 0.20; Clean = false; Duration = 6.48
@@ -167,7 +184,7 @@ module internal PrologueSimulation =
            { Id = "prolog_28_voss_dock"; Speaker = "KESTREL DISPO (Voss)"; Channel = "KESTREL ANALOGBAND"; Faction = 3; Pan = 0.2; Clean = false; Duration = 2.69
              Text = "Nimm Dock zwei. Und mach die Bake aus." } |]
 
-    // Alle vier Banshee-Zeilen sind vertont und freigegeben.
+    // Alle Funksprüche liegen als gemasterte Aufnahmen vor.
     let awaitingVoice (_id: string) = false
 
     let private findLine id =
@@ -176,12 +193,12 @@ module internal PrologueSimulation =
     let private duration id = (findLine id).Duration
     let private warningAt = duration "prolog_17_osm_breach"
     let private lockAt = warningAt + duration "prolog_18_beryllium_lost"
-    let EscalationFinalHit = EscalationStart + lockAt + duration "prolog_19_wraith_multilock" + 0.6
+    let FinalSequenceDuration = lockAt + duration "prolog_19_wraith_multilock" + 0.6
     let private jumpOrder = duration "prolog_20_wraith_schleier"
     let silentAt = jumpOrder + duration "prolog_21_wraith_jump"
     let snapAt = silentAt + 0.6
     // prolog-schleier.mp4 läuft ohne Quellenwechsel durch beide Phasen.
-    // Schnittliste in tools/cut-prologue.py, 24 Bilder/s, erstes Bild = 0.
+    // Schnittliste in tools/film/shots/schleier.py, 24 Bilder/s, erstes Bild = 0.
     let private frame n = float n / 24.0
     let jumpReelAt = snapAt - frame 108
     let EmergencyJumpDuration = jumpReelAt + frame 122
@@ -217,6 +234,7 @@ module internal PrologueSimulation =
         if s.TriggeredRadio.Add(id) then
             let cue = findLine id
             s.RadioQueue.Clear()
+            s.SquadCall <- None
             s.ActiveRadio <- Some { Cue = cue; Remaining = cue.Duration }
             s.AudioCues.Add(RadioCue cue)
 
@@ -407,21 +425,26 @@ module internal PrologueSimulation =
     let GunLine = 1500.0
     [<Literal>]
     let CapitalLine = 2000.0
-    /// Über diese Hüllenreserve hinaus drückt nur der geskriptete Bruch.
+    /// Unterhalb dieser Restintegrität versagen die Schotten am Laborring.
     [<Literal>]
-    let private FlagshipFloor = 205.0
+    let private BreachThreshold = 110.0
 
     // Gefechtsmomente in PrologueState.Beats. Jeder folgt seiner Funkzeile oder löst
     // sie aus, und jeder findet genau einmal statt.
     let BeatFlank = 1           // Wolfram schiebt sich vor die Steuerbordflanke
     let BeatDive = 2            // zwei Schwärme stürzen auf Claires Flügel
     let BeatSalvo = 4           // Niob wirft die Außenlasten
-    let BeatTankHit = 8         // Drohnen treffen den Backbordtank der Iridium
+    let BeatTankHit = 8         // Eine Bombe trifft den Backbordtank der Kranich
     let BeatTurnAway = 16       // Iridium dreht hinter die Wolfram ab
     let BeatTugDown = 32        // Iridium treibt kampfunfähig
     let BeatClaireHit = 64      // Claires Triebwerk brennt
     let BeatBowCut = 128        // die Panther schneiden den Bug der Wolfram ab
     let BeatClaireTrapped = 256 // Claire treibt ohne Schub
+
+    let private BeatPursuit = 512
+    let private BeatRaidEnded = 1024
+    let private BeatEvac = 2048
+    let private BeatContact = 4096
 
     let private staged (s: PrologueState) (beat: int) = s.Beats &&& beat <> 0
     let private stage (s: PrologueState) (beat: int) = s.Beats <- s.Beats ||| beat
@@ -469,27 +492,29 @@ module internal PrologueSimulation =
             | AetherKind.KindPanther -> Some (v 0.0 30.0 -15.0)
             | AetherKind.KindSmilodon -> Some (v 0.0 53.0 -8.0)
             | _ -> None
+        let bomber = role = AetherRole.Bomber
         { Kind = kind
           Role = role
+          BombAway = false
           Objective = "—"
           WraithVolleyUntil = 0.0
           Flight = flight
           Slot = slot
           Station = station
-          Damage = damage
+          Damage = if bomber then 192.0 else damage
           MainBattery = if isCap then Some (Beam.create battery) else None
-          BeamMount = mount |> Option.map (fun point -> point, Beam.create Beam.aether)
+          BeamMount = (if bomber then None else mount) |> Option.map (fun point -> point, Beam.create Beam.aether)
           Systems = if isCap then capitalSystems kind (Option.get mount) else Array.empty
-          Name = (if role = AetherRole.Hunter then name + " · Sonderposten" else name)
+          Name = (if bomber then sprintf "Serval · Bomber %d" (slot + 1) elif role = AetherRole.Hunter then name + " · Sonderposten" else name)
           Position = pos
           Velocity = Vec3.zero
           BreakAt = -10.0
           BreakAxis = Vec3.zero
           Rotation = Quat.lookRotation (Vec3.normalize (fleetCenter - pos)) Vec3.unitY
-          Hull = hull
-          MaxHull = hull
+          Hull = if bomber then 125.0 else hull
+          MaxHull = if bomber then 125.0 else hull
           Radius = radius
-          Speed = speed
+          Speed = if bomber then 84.0 else speed
           FireCooldown = 1.2 + 0.23 * float (slot % 5)
           OrbitPhase = float slot
           OrbitRadius = 0.0
@@ -555,6 +580,11 @@ module internal PrologueSimulation =
     let private spawnFlight (s: PrologueState) (kind: AetherKind) (count: int) (pos: Vec3) (held: bool) (hunt: bool) =
         spawnFlightAt s kind count pos fleetCenter held hunt
 
+    let private spawnBombers (s: PrologueState) (from: Vec3) count =
+        for i = 0 to count - 1 do
+            let pos = from + v ((float i - 1.0) * 145.0) (float i * 45.0) (-170.0 * float i)
+            s.Enemies.Add(createEnemy AetherKind.KindServal AetherRole.Bomber -1 i Vec3.zero pos)
+
     let private spawnWave (s: PrologueState) (wave: int) =
         s.Wave <- wave
         s.WaveAt <- s.BattleTime
@@ -571,7 +601,9 @@ module internal PrologueSimulation =
                 let kind = if i = 1 || i = 4 then AetherKind.KindGepard else AetherKind.KindServal
                 let start = fleetCenter + v ((float i - 2.5) * 260.0) 60.0 (-GunLine - 1150.0)
                 s.Enemies.Add(createEnemy kind AetherRole.Line -1 i Vec3.zero start)
-            // Drohnen laufen weit vor der Linie an. Der Funk dazu folgt ihrem ersten Treffer.
+            // Drei beladene Serval fliegen gestaffelt durch den Drohnenschirm.
+            spawnBombers s (v 300.0 235.0 -2220.0) 3
+            PrologueWing.privateLine s "Drei Bomber auf die Kranich. Gib uns das Ziel, ich halte dir den Rücken frei."
             spawnFlight s AetherKind.KindCaracal 6 (v -520.0 210.0 -1700.0) false false
             spawnFlight s AetherKind.KindCaracal 6 (v 560.0 150.0 -1850.0) false false
         | _ ->
@@ -682,9 +714,11 @@ module internal PrologueSimulation =
                { Kind = AllyKind.AllyRhodium; Callsign = "Bora"; Position = v -190.0 40.0 -330.0; Rotation = Quat.identity; Hull = 260.0; MaxHull = 260.0; FireCooldown = 0.7; OrbitPhase = 0.6; HitFlash = 0.0; Alive = true }
                { Kind = AllyKind.AllyBeryllium; Callsign = PilotPersonality.Claire.callsign; Position = v -42.0 16.0 -65.0; Rotation = Quat.identity; Hull = 140.0; MaxHull = 140.0; FireCooldown = 0.5; OrbitPhase = 1.7; HitFlash = 0.0; Alive = true }
                { Kind = AllyKind.AllyNiob; Callsign = "Hagel"; Position = v 0.0 170.0 -10.0; Rotation = Quat.identity; Hull = 150.0; MaxHull = 150.0; FireCooldown = 0.8; OrbitPhase = 3.6; HitFlash = 0.0; Alive = true } |]
+        let allies = Array.append allies (PrologueWing.launch ())
         let s =
             { Phase = Opening
               PhaseTime = 0.0
+              Intervention = false
               BattleTime = 0.0
               TotalTime = 0.0
               Wave = 0
@@ -706,12 +740,35 @@ module internal PrologueSimulation =
               PursuerIdx = -1
               OfferPursuer = false
               ClaireCovered = false
+              ClaireRescued = false
+              ClaireSaves = 0
+              WingPairs = Array.init (allies.Length - 6) (fun _ -> { Velocity = Vec3.zero; Target = -1; Joined = false })
+              Messages = ResizeArray()
+              MessageUntil = 0.0
+              RaidTarget = -1
+              BomberKills = 0
+              TugEscaped = false
+              JumpCount = 0
+              NextJump = 28.0
+              JumpUntil = 0.0
               ClaireVelocity = Vec3.zero
               ClaireIntent = PilotPersonality.Kind.Standard
               ClaireReviewAt = 0.0
               ClaireCall = ""
               ClaireCallUntil = -10.0
               WingHeading = v 0.0 0.0 -1.0
+              SquadTarget = -1
+              SquadUntil = 0.0
+              SquadHeading = v 0.0 0.0 -1.0
+              SquadUp = Vec3.unitY
+              SquadCall = None
+              SquadCallAt = 0.0
+              SquadTurn = 0
+              SquadSaid = System.Collections.Generic.Dictionary()
+              Strike =
+                { Mode = StrikeMode.Calm; Prey = PrologueWing.firstWraith; Stage = 0; Since = 0.0; NextAt = 0.0
+                  Axis = v 0.0 0.0 -1.0; Spin = 0.0; Battery = -1; FlareUntil = 0.0; Rescues = 0
+                  Note = ""; NoteText = ""; NoteGood = false; NoteUntil = 0.0; Lines = ResizeArray() }
               CoverTarget = -1
               BreakUntil = 0.0
               InterceptAt = 18.0
@@ -798,6 +855,8 @@ module internal PrologueSimulation =
               ActiveRadio = None
               AudioCues = ResizeArray()
               Seed = 2601 }
+        for i = 0 to 1 do
+            s.Allies.[PrologueWing.firstWraith + i].Position <- PrologueWing.shadowPost wraith i
         spawnWave s 1
         s.OpeningHome <- s.Enemies |> Seq.map (fun e -> e.Position) |> Seq.toArray
         s.OpeningHomeRot <- s.Enemies |> Seq.map (fun e -> e.Rotation) |> Seq.toArray
@@ -838,12 +897,31 @@ module internal PrologueSimulation =
         claire.Position <- battleStart + claireWing
         claire.Rotation <- s.Wraith.Rotation
         s.ClaireVelocity <- s.Wraith.Velocity
+        for i = 0 to 1 do
+            s.Allies.[PrologueWing.firstWraith + i].Position <- PrologueWing.shadowPost s.Wraith i
+        if s.Intervention then
+            queueRadio s "prolog_00_banshee_online"
+            queueRadio s "prolog_00b_banshee_support"
+            queueRadio s "prolog_00c_claire_contact"
         queueRadio s "prolog_01_wraith_init"
         queueRadio s "prolog_02_osm_ambush"
         queueRadio s "prolog_03_wolfram_flank"
         queueRadio s "prolog_04_aether_tariff_open"
         queueRadio s "prolog_05_aether_audit_open"
         pickTarget s None false
+
+    /// Frühes Eingreifen kürzt nur die Beobachtung ab. Den Direktkanal zu
+    /// Silex und den gemeinsamen Start kann ein zweiter Tastendruck nicht kappen.
+    let intervene (s: PrologueState) =
+        if s.Phase = Opening && not s.Intervention then
+            s.Intervention <- true
+            if s.PhaseTime < OpeningLaunch then
+                s.Bolts.Clear()
+                s.Blasts.Clear()
+                s.PhaseTime <- OpeningLaunch
+                s.BurstPingEmitted <- true
+                s.SigPingTimer <- 0.0
+            forceRadio s "prolog_shadow_order"
 
     let skipOpening (s: PrologueState) =
         if s.Phase = Opening then
@@ -880,18 +958,55 @@ module internal PrologueSimulation =
                 let tier = if maxScale > 200.0 then CombatVfx.TierCruiser else CombatVfx.TierHeavy
                 ParticleRecipes.blast s.TotalTime tier pos.X pos.Y pos.Z 0.0 0.0 0.0 (maxScale * 0.16) 1.0
 
-    let private launchBolt heavy (s: PrologueState) (team: int) (origin: Vec3) (dir: Vec3) (speed: float) (damage: float) (life: float) =
+    let private jumpContact (s: PrologueState) first =
+        if s.Enemies.Count > first then
+            s.JumpCount <- s.JumpCount + 1
+            s.JumpUntil <- s.BattleTime + 3.2
+            s.AudioCues.Add JumpContact
+            for i = first to s.Enemies.Count - 1 do
+                let e = s.Enemies.[i]
+                addBlast s e.Position 1.35 (max 85.0 (e.Radius * 2.8)) 6
+
+    // Ein eigener Sprungkorridor bleibt offen, auch wenn vorn noch keine Rotte
+    // ausgefallen ist. Der Nachschub sammelt sich abwechselnd auf beiden Flanken.
+    let private reinforce (s: PrologueState) wings (alive: int[]) =
+        let first = s.Enemies.Count
+        let n = s.JumpCount
+        let side = if n % 2 = 0 then -1.0 else 1.0
+        let entry = fleetCenter + v (side * (845.0 + nextRand s * 340.0)) (if n % 3 = 0 then -260.0 else 320.0) -2150.0
+        if s.Wave3Spawned && n % 2 = 0 && alive.[int AetherKind.KindPanther] < 8 then
+            let rank = alive.[int AetherKind.KindPanther]
+            let point = fleetCenter + v (side * (985.0 + float rank * 115.0)) (if rank % 2 = 0 then -360.0 else 380.0) -1950.0
+            let name = sprintf "AETHER Sperre %02d" (n + 1)
+            s.Enemies.Add({ createEnemy AetherKind.KindPanther AetherRole.Capital -1 0 point (point - Vec3.unitZ * 520.0) with Name = name })
+        elif s.Wave3Spawned && n % 3 = 0 && alive.[int AetherKind.KindServal] <= 9 then
+            spawnBombers s entry 2
+        elif wings < 35 then
+            let kind =
+                if alive.[0] < 17 then AetherKind.KindMargay
+                elif alive.[1] < 18 then AetherKind.KindOcelot
+                else AetherKind.KindCaracal
+            spawnFlight s kind 4 entry false false
+        elif s.Wave3Spawned && alive.[int AetherKind.KindServal] <= 9 then
+            spawnBombers s entry 2
+        jumpContact s first
+        let delay = if s.Wave3Spawned then 11.0 elif s.Wave2Spawned then 17.0 else 24.0
+        s.NextJump <- s.BattleTime + (if first = s.Enemies.Count then 3.0 else delay)
+
+    let private emitBolt bomb heavy (s: PrologueState) (team: int) (origin: Vec3) (dir: Vec3) (speed: float) (damage: float) (life: float) =
         if s.Bolts.Count < MaxBolts then
             s.Bolts.Add
                 { Alive = true
                   Team = team
                   Heavy = heavy
+                  Bomb = bomb
                   Position = origin
                   PrevPosition = origin
                   Velocity = Vec3.normalize dir * speed
                   Life = life
                   Damage = damage }
 
+    let private launchBolt = emitBolt false
     let private fireBolt = launchBolt false
 
     [<Literal>]
@@ -929,7 +1044,24 @@ module internal PrologueSimulation =
             if active.Remaining <= 1e-8 then
                 s.ActiveRadio <- None
         | None -> ()
-        if s.ActiveRadio.IsNone && s.RadioQueue.Count > 0 then
+        // Ein begonnener Staffelruf spricht aus, dann folgt die nächste Zeile des Drehbuchs.
+        match s.SquadCall with
+        | Some squad ->
+            squad.Remaining <- squad.Remaining - dt
+            if squad.Remaining <= 1e-8 then s.SquadCall <- None
+        | None -> ()
+        let free = s.ActiveRadio.IsNone && s.SquadCall.IsNone
+        if free && s.Strike.Lines.Count > 0 then
+            // Nach dem Verlust eines Flügelmanns sprechen zuerst das Staffelnetz und die Übrigen.
+            let id = s.Strike.Lines.[0]
+            s.Strike.Lines.RemoveAt 0
+            if id.StartsWith "squad_" then PrologueWing.speak s id
+            else
+                let cue = findLine id
+                s.TriggeredRadio.Add id |> ignore
+                s.ActiveRadio <- Some { Cue = cue; Remaining = cue.Duration }
+                s.AudioCues.Add(RadioCue cue)
+        elif free && s.RadioQueue.Count > 0 && PrologueStrike.leavesRoom s s.RadioQueue.[0].Duration then
             let next = s.RadioQueue.[0]
             s.RadioQueue.RemoveAt(0)
             s.ActiveRadio <- Some { Cue = next; Remaining = next.Duration }
@@ -976,7 +1108,7 @@ module internal PrologueSimulation =
                 if w.Shields.[sector] <= 0.0 then
                     s.AudioCues.Add(ShieldBreak)
                 if (w.Shield <= w.MaxShield * 0.35 || w.Shields.[sector] <= 0.0) &&
-                   s.BattleTime + duration "prolog_13_wraith_shields" < EscalationStart then
+                   not s.EscalationStarted && s.Allies.[0].Hull > 200.0 then
                     queueRadio s "prolog_13_wraith_shields"
             if overflow > 0.0 then
                 w.Hull <- max (w.MaxHull * 0.05) (w.Hull - overflow)
@@ -1028,7 +1160,9 @@ module internal PrologueSimulation =
         let duel = e.Role = AetherRole.Ace
         // Der Zweikampf gehört der Wraith: Feuer des Verbands kratzt VOLLZUG-01 nur an.
         let damage =
-            if not duel then damage
+            // Ebenso die Jagd auf Zwei und Drei: Retten kann sie nur der Spieler.
+            if e.Role = AetherRole.Stalker && not player then damage * 0.2
+            elif not duel then damage
             elif s.AceGuard > 0.0 then 0.0
             elif player then damage
             else damage * 0.25
@@ -1067,7 +1201,17 @@ module internal PrologueSimulation =
                         | AetherKind.KindGepard -> 5.0
                         | AetherKind.KindPanther -> 8.0
                         | _ -> 20.0
-                    s.Relief <- min 20.0 (s.Relief + bought)
+                    if not s.EscalationStarted then
+                        let credit = min bought (20.0 - s.Relief)
+                        s.Relief <- s.Relief + credit
+                        // Die frei werdenden Reparaturtrupps sichern die Merian.
+                        let merian = s.Allies.[0]
+                        merian.Hull <- min merian.MaxHull (merian.Hull + 3.0 * credit)
+                if e.Role = AetherRole.Bomber && not e.BombAway then
+                    s.BomberKills <- s.BomberKills + 1
+                    if s.BomberKills = 1 then
+                        PrologueWing.intercept s "TARIFF-04" "Der Schwarze hat den Leitbomber. Er hört uns ab."
+                        PrologueWing.intercept s "AUDIT-09" "Dann hört er das auch. Schließt die Lücke hinter ihm."
             let hull =
                 match e.Kind with
                 | AetherKind.KindCaracal -> ShipBreakup.Hull.Drone
@@ -1076,9 +1220,12 @@ module internal PrologueSimulation =
                 | _ -> ShipBreakup.Hull.Capital
             destroyHull s e.Position e.Velocity e.Rotation e.Radius hull cause direction
             s.AudioCues.Add(EnemyExplode(e.Position, heavy || duel))
+            PrologueWing.fallen s e player
             if duel && s.Duel = 1 then
                 // Zweikampf gewonnen: Die Jagdrotte bleibt eine Weile aus, die Wraith holt Luft.
                 s.Duel <- 2
+                PrologueWing.intercept s "TARIFF-04" "Vollzug Eins? … Jan, antworte mir."
+                PrologueWing.intercept s "AUDIT-09" "Lass die Frequenz offen. Ich will, dass der Pilot uns kommen hört."
                 s.DuelNote <- 7.0
                 s.HunterAt <- s.BattleTime + 22.0
                 s.Wraith.Shield <- s.Wraith.MaxShield
@@ -1088,11 +1235,15 @@ module internal PrologueSimulation =
                 s.Wraith.BoostLocked <- false
                 s.Shake <- max s.Shake 0.45
                 addBlast s e.Position 1.1 90.0 2
+            if player && e.Role = AetherRole.Wing && s.Kills = 1 && not s.ClaireCovered then
+                PrologueWing.privateLine s "Sauber, Banshee. Der saß seit der ersten Salve auf uns."
             if s.PursuerIdx >= 0 && obj.ReferenceEquals(e, s.Enemies.[s.PursuerIdx]) then
                 s.PursuerIdx <- -1
                 s.OfferPursuer <- false
                 s.ClaireCovered <- player
-                queueRadio s "prolog_07b_beryllium_banter"
+                if player then
+                    queueRadio s "prolog_07b_beryllium_banter"
+                    PrologueWing.privateLine s "Ich hab schon nach dem Griff getastet. Danke. Jetzt pass ich auf dich auf."
         else
             // Ein Jäger bleibt bis zum ersten schweren Treffer in der Rotte.
             // Der Flügelmann deckt ihn, während er quer zur Schussbahn ausbricht.
@@ -1107,7 +1258,9 @@ module internal PrologueSimulation =
                 e.BreakAt <- s.BattleTime + 0.18
             s.AudioCues.Add(HullHit(point, false))
 
-    let private hitEnemy s e player damage point cause direction =
+    let private hitEnemy (s: PrologueState) e player damage point cause direction =
+        if player && PrologueWing.inbound e && s.RaidTarget < 0 then
+            PrologueWing.engage s (s.Enemies.IndexOf e) false
         if not (armored e) then penetrate s e player damage point cause direction
 
     // Der Bolzen trifft den Aufbau im freien Flug. Wechsel des markierten Ziels
@@ -1148,7 +1301,7 @@ module internal PrologueSimulation =
         let mutable clear = true
         for i in 0 .. 3 do
             let body = s.Allies.[i]
-            if clear && body.Alive then
+            if clear && body.Alive && source <> -2 - i then
                 clear <- not (blocked (allyHull body.Kind) body.Position body.Rotation)
         for i in 0 .. s.Enemies.Count - 1 do
             let e = s.Enemies.[i]
@@ -1383,11 +1536,12 @@ module internal PrologueSimulation =
         if Vec3.lengthSq velocity > limit * limit then Vec3.normalize velocity * limit else velocity
 
     // Kurze Cockpitmeldungen belegen keinen Platz im getakteten Story-Funk.
-    let private claireCall (s: PrologueState) line =
+    // Bleibt für die Stimme keine Lücke, steht der Satz in der Auftragszeile.
+    let private claireCall (s: PrologueState) key line =
         if s.BattleTime >= s.ClaireCallUntil + 9.0 && line <> s.ClaireCall
            && s.PursuerIdx < 0 && not (s.ActiveRadio |> Option.exists (fun r -> r.Cue.Speaker = "SILEX (Claire)")) then
             s.ClaireCall <- line
-            s.ClaireCallUntil <- s.BattleTime + 2.8
+            s.ClaireCallUntil <- s.BattleTime + (if PrologueWing.call s ("squad_claire_" + key) then 0.0 else 2.8)
 
     // Bei gleicher Gefahr teilt Silex die Ziele mit der Wraith auf. Die Markierung
     // allein verrät ihr noch nicht, welchen Jäger der Spieler gerade beschießt.
@@ -1422,18 +1576,18 @@ module internal PrologueSimulation =
             let sector = WraithShield.sector w.Rotation (e.Position - w.Position)
             if w.Shields.[sector] <= 0.0 then
                 match sector with
-                | 1 -> claireCall s "Rechts offen. Ich deck dich!"
-                | 3 -> claireCall s "Links offen. Ich deck dich!"
-                | 2 -> claireCall s "Schild weg! Ich nehm dein Heck!"
-                | _ -> claireCall s "Vorne offen. Ich geh dazwischen!"
-            elif firingAt >= 0 && target <> firingAt then claireCall s "Bleib dran, ich nehm den Zweiten!"
-            elif sector = 2 then claireCall s "Ich nehm dir den vom Heck!"
-            elif e.WraithVolleyUntil > s.BattleTime then claireCall s "Allez, den Schützen nehm ich!"
+                | 1 -> claireCall s "right" "Rechts offen. Ich deck dich!"
+                | 3 -> claireCall s "left" "Links offen. Ich deck dich!"
+                | 2 -> claireCall s "rear" "Schild weg! Ich nehm dein Heck!"
+                | _ -> claireCall s "front" "Vorne offen. Ich geh dazwischen!"
+            elif firingAt >= 0 && target <> firingAt then claireCall s "second" "Bleib dran, ich nehm den Zweiten!"
+            elif sector = 2 then claireCall s "tail" "Ich nehm dir den vom Heck!"
+            elif e.WraithVolleyUntil > s.BattleTime then claireCall s "shooter" "Allez, den Schützen nehm ich!"
         s.ClaireReviewAt <- s.BattleTime + 0.35
         target
 
-    /// Nach dem gemeinsamen Start öffnet Silex die Formation. Sie fliegt
-    /// auf der Flanke und lässt der Wraith Platz zum Rollen und Abdrehen.
+    /// Nach dem gemeinsamen Start zieht Silex nach vorn links. Dort sieht der Spieler
+    /// sie, und die Wraith behält Platz zum Rollen und Abdrehen.
     let private updateClaire (s: PrologueState) (ally: AllyShip) dt =
         let w = s.Wraith
         let fraction = ally.Hull / ally.MaxHull
@@ -1441,6 +1595,7 @@ module internal PrologueSimulation =
         let distance = Vec3.length trailing
         let threatened = s.PursuerIdx >= 0
         let now = s.BattleTime
+        let attacking = s.RaidTarget >= 0 && PrologueWing.inbound s.Enemies.[s.RaidTarget]
         let intent () =
             PilotPersonality.Claire.intent (w.Shield / w.MaxShield) (w.Hull / w.MaxHull) (Array.contains 0.0 w.Shields)
         if fraction < 0.5 || threatened then s.CoverTarget <- -1
@@ -1463,21 +1618,30 @@ module internal PrologueSimulation =
                 s.ClaireIntent <- intent ()
                 s.BreakUntil <- now + 3.2
         if s.CoverTarget < 0 then s.ClaireIntent <- PilotPersonality.Kind.Standard
+        if attacking && fraction >= 0.5 && s.CoverTarget < 0 && not threatened then
+            let bomber = s.Enemies.[s.RaidTarget]
+            if Vec3.distanceSq bomber.Position w.Position < 820.0 * 820.0 then
+                s.CoverTarget <- s.RaidTarget
+                s.ClaireIntent <- PilotPersonality.Kind.Aggressive
+                s.BreakUntil <- now + 2.8
 
         if fraction < 0.2 then
             s.ClaireVelocity <- Quat.forward ally.Rotation * 2.5
             ally.Rotation <- Quat.integrateLocal ally.Rotation 0.012 0.0 0.06 dt
         else
             let speed = Vec3.length w.Velocity
-            let course = if speed > 8.0 then w.Velocity / speed else Quat.forward w.Rotation
-            let heading = Vec3.lerp s.WingHeading course (1.0 - exp (-1.6 * dt))
+            // Kurs und Blickrichtung zählen beide: Sie bleibt im Bild, ohne jeden Schwenk mitzufliegen.
+            let nose = Quat.forward w.Rotation
+            let course = if speed > 8.0 then Vec3.normalize (w.Velocity / speed + nose * 2.0) else nose
+            let heading = Vec3.lerp s.WingHeading course (1.0 - exp (-3.0 * dt))
             s.WingHeading <- Vec3.normalize heading
             let axis = s.WingHeading
-            let right = Vec3.normalize (Vec3.cross axis (if abs axis.Y < 0.97 then Vec3.unitY else Quat.up ally.Rotation))
+            let right = PrologueWing.squadRight s axis
             let up = Vec3.cross right axis
             let mutable pace = 165.0
             let mutable feed = w.Velocity
             let mutable slack = 0.0
+            let mutable grip = 1.15
             let desired =
                 if fraction < 0.5 then
                     pace <- 46.0
@@ -1485,12 +1649,12 @@ module internal PrologueSimulation =
                     v -240.0 80.0 -60.0
                 elif threatened then
                     // Aus der Verfolgerlinie scheren und ihn vor die Wraith ziehen.
-                    let phase = (now - 57.0) * 0.95
+                    let phase = ally.OrbitPhase * 1.73
                     pace <- 235.0
                     w.Position + axis * 205.0 - right * (165.0 + 42.0 * cos phase) + up * (48.0 + 30.0 * sin phase)
                 elif s.CoverTarget >= 0 then
                     let e = s.Enemies.[s.CoverTarget]
-                    pace <- 205.0
+                    pace <- 240.0
                     // Von der aktuellen Flanke aus schießen. Auch bei Schildbruch
                     // bleibt die Bahn zwischen der Wraith und ihrem Ziel frei.
                     let cover = s.ClaireIntent = PilotPersonality.Kind.Loyal
@@ -1500,20 +1664,28 @@ module internal PrologueSimulation =
                     let width = if cover then 140.0 else 170.0
                     if not cover then feed <- Vec3.zero
                     w.Position + run + flank * max 35.0 (width - Vec3.dot run flank) + up * 52.0
+                elif attacking then
+                    // Silex zieht sichtbar über den linken Flügel in den Angriff.
+                    pace <- 245.0
+                    let bearing = Vec3.normalize (s.Enemies.[s.RaidTarget].Position - w.Position)
+                    w.Position + bearing * 230.0 - right * 94.0 + up * 60.0
                 else
-                    if distance > 260.0 || speed > 155.0 then pace <- 245.0
+                    let post = w.Position - right * (78.0 + 0.04 * speed) + axis * 128.0 + up * 38.0
+                    // Zurück an den Platz im Bild geht es mit vollem Schub.
+                    if speed > 155.0 || Vec3.distanceSq post ally.Position > 50.0 * 50.0 then pace <- 310.0
                     // Kleine Kurskorrekturen der Wraith muss sie nicht mitfliegen.
-                    slack <- 24.0
-                    w.Position - right * (170.0 + 0.1 * speed) - axis * 108.0 + up * 50.0
+                    slack <- 6.0
+                    grip <- 2.2
+                    post
             let error = desired - ally.Position
-            let mutable wanted = feed + (error - limitLength slack error) * 1.15
+            let mutable wanted = feed + (error - limitLength slack error) * grip
             // Bei kreuzenden Kursen schon vor der engsten Annäherung ausweichen.
             let relative = s.ClaireVelocity - w.Velocity
             let closest = clamp 0.0 1.25 (-Vec3.dot trailing relative / max 1.0 (Vec3.lengthSq relative))
             let miss = Vec3.mulAdd trailing relative closest
-            if Vec3.lengthSq miss < 155.0 * 155.0 then
+            if Vec3.lengthSq miss < 132.0 * 132.0 then
                 let away = if Vec3.lengthSq miss > 1.0 then Vec3.normalize miss else up
-                wanted <- wanted + away * (280.0 * (1.0 - Vec3.length miss / 155.0))
+                wanted <- wanted + away * (330.0 * (1.0 - Vec3.length miss / 132.0))
             // Im Drift liegt das Visier oft weit neben der Flugrichtung.
             let sight = Quat.forward w.Rotation
             let depth = Vec3.dot trailing sight
@@ -1524,7 +1696,7 @@ module internal PrologueSimulation =
                     let escape = if Vec3.lengthSq lateral > 1.0 then Vec3.normalize lateral else Quat.up w.Rotation
                     wanted <- wanted + escape * (210.0 * (1.0 - Vec3.length lateral / clearance))
             let change = limitLength pace wanted - s.ClaireVelocity
-            s.ClaireVelocity <- s.ClaireVelocity + limitLength (195.0 * dt) (change * (1.0 - exp (-3.5 * dt)))
+            s.ClaireVelocity <- s.ClaireVelocity + limitLength (320.0 * dt) (change * (1.0 - exp (-4.5 * dt)))
             // Seitlich vorbeifliegen und dabei die Nase auf dem Vorhaltepunkt halten.
             let direction =
                 if s.CoverTarget >= 0 then
@@ -1537,21 +1709,56 @@ module internal PrologueSimulation =
             ally.Rotation <- Quat.slerp ally.Rotation (Quat.lookRotation direction up) (1.0 - exp (-5.0 * dt))
         ally.Position <- Vec3.mulAdd ally.Position s.ClaireVelocity dt
 
-    // Bei frühem Durchbruch der dritten Welle rückt auch das Finale vor.
-    // Nach Hagels letztem Ruf bleibt so keine zusätzliche Viertelminute Funkstille.
-    // Die volle Entlastung durch schwere Abschüsse kommt in beiden Fällen dazu.
-    let private breachAt (s: PrologueState) =
-        let start = if s.Wave3Spawned then min EscalationStart (s.WaveAt + 80.0) else EscalationStart
-        start + s.Relief
+    /// Verfolger ohne Beute fliegen als gewöhnliche Rotte im Verband weiter.
+    let private releaseStalkers (s: PrologueState) =
+        let id = s.NextFlight
+        let mutable slot = 0
+        for i in 0 .. s.Enemies.Count - 1 do
+            let e = s.Enemies.[i]
+            if e.Alive && e.Role = AetherRole.Stalker then
+                if slot = 0 then spawnFlightAt s e.Kind 0 e.Position fleetCenter false false
+                s.Enemies.[i] <- { e with Role = AetherRole.Wing; Flight = id; Slot = slot; Speed = 120.0; Hull = min 72.0 e.Hull; MaxHull = 72.0 }
+                slot <- slot + 1
+
+    let private strikeTools (s: PrologueState) : PrologueStrike.Tools =
+        { Pursue = fun count ->
+            let w = s.Wraith
+            let axis = s.SquadHeading
+            let right = PrologueWing.squadRight s axis
+            let side = if s.Strike.Prey = PrologueWing.firstWraith then -1.0 else 1.0
+            for slot in 0 .. count - 1 do
+                // Sie überholen den Spieler auf der Seite ihrer Beute.
+                let pos = w.Position - axis * (520.0 + 45.0 * float slot) + right * (side * (120.0 + 34.0 * float slot)) + Vec3.cross right axis * (46.0 + 18.0 * float slot)
+                let stalker =
+                    { createEnemy AetherKind.KindOcelot AetherRole.Stalker -1 slot Vec3.zero pos with
+                        Name = "AETHER Ocelot · Jagdrotte"
+                        Hull = 104.0
+                        MaxHull = 104.0
+                        Rotation = Quat.lookRotation axis Vec3.unitY
+                        Velocity = w.Velocity + axis * 150.0
+                        FireCooldown = 0.35 * float slot }
+                s.Enemies.Add stalker
+            s.AudioCues.Add Flyby
+          Release = fun () -> releaseStalkers s
+          Destroy = fun ship velocity beam ->
+            ship.Hull <- 0.0
+            ship.Alive <- false
+            let cause = if beam then ShipBreakup.Cause.Battery else ShipBreakup.Cause.Hostile
+            destroyHull s ship.Position velocity ship.Rotation 9.0 ShipBreakup.Hull.Fighter cause (Quat.forward ship.Rotation)
+            addBlast s ship.Position 1.3 (if beam then 92.0 else 64.0) 0
+            s.Shake <- max s.Shake (if beam then 0.6 else 0.42)
+            s.AudioCues.Add(EnemyExplode(ship.Position, true))
+          Blast = fun pos duration size -> addBlast s pos duration size 0
+          ClearLine = fun a b source -> clearLine s a b source -1 }
 
     let private updateEscalation (s: PrologueState) dt =
         let flagship = s.Allies.[int AllyKind.AllyOsmium]
         let claire = s.Allies.[int AllyKind.AllyBeryllium]
         if not s.EscalationStarted then
             s.EscalationStarted <- true
-            // Der Bruch beginnt auf die Sekunde: wie im Drehbuch, plus erkämpfte Zeit.
-            let planned = breachAt s
-            s.EscalationAt <- if s.BattleTime - dt < planned then planned else s.BattleTime
+            s.EscalationAt <- s.BattleTime
+            s.Messages.Clear()
+            PrologueStrike.abort s (strikeTools s)
             s.BreachHull <- flagship.Hull
             s.FireFree <- true
             forceRadio s "prolog_17_osm_breach"
@@ -1577,15 +1784,24 @@ module internal PrologueSimulation =
             s.AudioCues.Add(CapitalExplode flagship.Position)
             s.Shake <- 0.95
         if crosses warningAt then queueRadio s "prolog_18_beryllium_lost"
+        if crosses (warningAt + 1.3) then PrologueStrike.last s (strikeTools s) 0
+        if crosses (warningAt + 2.9) then PrologueStrike.last s (strikeTools s) 1
         if crosses (lockAt - 0.2) && claire.Alive then
             claire.Alive <- false
-            claire.Hull <- 0.0
-            destroyHull s claire.Position s.ClaireVelocity claire.Rotation 9.0 ShipBreakup.Hull.Fighter ShipBreakup.Cause.Impact Vec3.zero
-            s.AudioCues.Add(EnemyExplode(claire.Position, true))
+            if s.ClaireCovered && s.TugEscaped && claire.Hull >= claire.MaxHull * 0.2 then
+                // Die Kranich hat eine freie Route übertragen. Claire nutzt sie
+                // erst, wenn ihre Warnung an Banshee durch ist.
+                s.ClaireRescued <- true
+                addBlast s claire.Position 1.2 95.0 1
+                s.AudioCues.Add JumpContact
+            else
+                claire.Hull <- 0.0
+                destroyHull s claire.Position s.ClaireVelocity claire.Rotation 9.0 ShipBreakup.Hull.Fighter ShipBreakup.Cause.Impact Vec3.zero
+                s.AudioCues.Add(EnemyExplode(claire.Position, true))
         if crosses lockAt then
             s.MultiLock <- true
             queueRadio s "prolog_19_wraith_multilock"
-        let finalAt = s.EscalationAt + (EscalationFinalHit - EscalationStart)
+        let finalAt = s.EscalationAt + FinalSequenceDuration
         if not s.FinalVolley && s.BattleTime >= finalAt - 0.8 then
             // Die Mehrfach-Aufschaltung feuert: Die Salve läuft sichtbar von allen Seiten
             // auf die Wraith zu und trifft gemeinsam.
@@ -1640,22 +1856,30 @@ module internal PrologueSimulation =
 
     let private hitAlly (s: PrologueState) (ally: AllyShip) damage heavy direction =
         ally.HitFlash <- 1.0
-        // Die Durchbrüche bei Osmium und Claire folgen ihren Funksequenzen.
         match ally.Kind with
-        | AllyKind.AllyOsmium | AllyKind.AllyBeryllium -> ()
+        | AllyKind.AllyOsmium ->
+            if not s.EscalationStarted then ally.Hull <- max 1.0 (ally.Hull - damage * 0.038)
+        | AllyKind.AllyBeryllium when obj.ReferenceEquals(ally, s.Allies.[4]) ->
+            // Die Zelle bleibt sendefähig, auch wenn der Schub ausfällt.
+            let fraction = if s.ClaireCovered then 0.24 else 1.0
+            ally.Hull <- max (ally.MaxHull * 0.18) (ally.Hull - damage * fraction)
         | _ ->
             let floor =
                 match ally.Kind with
                 // Der Brechkopf steht bis zum Bruch, auch wenn er brennt.
                 | AllyKind.AllyWolfram when not s.EscalationStarted -> 1.0
                 | AllyKind.AllyNiob when not s.Wave3Spawned -> 1.0
-                // „Begleitschlepper kampfunfähig“: Die Iridium treibt, sie platzt nicht.
-                // Bis TARIFF-04 es meldet, hält sie noch Kurs.
+                // Am unteren Schwellwert fällt der Antrieb der Kranich aus.
                 | AllyKind.AllyIridium -> ally.MaxHull * (if staged s BeatTugDown then 0.12 else 0.3)
+                // Zwei und Drei fallen nicht nebenbei durch einen Streuschuss, siehe PrologueStrike.
+                | AllyKind.AllyWraith when not s.EscalationStarted -> ally.MaxHull * 0.24
                 | _ -> 0.0
             ally.Hull <- max floor (ally.Hull - damage)
+            if ally.Kind = AllyKind.AllyWraith && ally.Hull > 0.0 && ally.Hull < 0.55 * ally.MaxHull then
+                PrologueWing.wounded s ally
             if ally.Hull <= 0.0 then
                 ally.Alive <- false
+                if ally.Kind = AllyKind.AllyWraith then PrologueWing.loss s ally.Callsign
                 let radius = allyRadius ally.Kind
                 let hull = if radius > 10.0 then ShipBreakup.Hull.Heavy else ShipBreakup.Hull.Fighter
                 let effect = if heavy then ShipBreakup.Cause.Battery else ShipBreakup.Cause.Hostile
@@ -1682,17 +1906,20 @@ module internal PrologueSimulation =
             if s.Flights.[i].Id = id then found <- i
         found
 
-    /// Druck auf das Flaggschiff in Hüllenpunkten je Sekunde: der Grunddruck der
-    /// Rotten und dazu jedes schwere Schiff, das noch feuert.
+    /// Dauerbelastung durch nahe Angriffsrotten und aktive Feindbatterien.
+    /// Treffer schwerer Geschosse kommen einzeln hinzu.
     let flagshipStrain (s: PrologueState) =
-        let mutable rate = 2.0
+        let mutable rate = 0.0
         for e in s.Enemies do
             if e.Alive then
                 match e.Kind with
-                | AetherKind.KindServal -> rate <- rate + 0.2
+                | AetherKind.KindMargay | AetherKind.KindOcelot | AetherKind.KindCaracal ->
+                    if e.Role = AetherRole.Wing && Vec3.distanceSq e.Position fleetCenter < 1700.0 * 1700.0 then
+                        rate <- rate + 0.075
+                | AetherKind.KindServal when e.Role = AetherRole.Line -> rate <- rate + 0.2
                 | AetherKind.KindGepard -> rate <- rate + 0.4
                 | AetherKind.KindPanther | AetherKind.KindSmilodon ->
-                    let pressure = if e.Kind = AetherKind.KindPanther then 0.35 else 1.1
+                    let pressure = if e.Kind = AetherKind.KindPanther then 0.55 else 1.1
                     if not (disabled e CapitalPart.Beam) then rate <- rate + pressure * 0.75
                     if not (disabled e CapitalPart.Guns) then rate <- rate + pressure * 0.25
                 | _ -> ()
@@ -1704,8 +1931,11 @@ module internal PrologueSimulation =
     let private ftaCover (s: PrologueState) (b: PrologueBolt) =
         let w = s.Wraith
         let now = s.BattleTime
+        let claire = s.Allies.[4]
+        let wingSave = s.ClaireCovered && claire.Alive && claire.Hull >= claire.MaxHull * 0.5
+                       && now < s.CoverReady && now >= s.ReserveReady && Vec3.distanceSq claire.Position w.Position < 450.0 * 450.0
         let emergency = now < s.CoverReady
-        if emergency && (now < s.ReserveReady || w.Shields.[WraithShield.sector w.Rotation (w.Velocity - b.Velocity)] > 0.0) then false
+        if emergency && not wingSave && (now < s.ReserveReady || w.Shields.[WraithShield.sector w.Rotation (w.Velocity - b.Velocity)] > 0.0) then false
         else
             let ahead = b.Position + (b.Velocity - w.Velocity) * (min 0.32 b.Life)
             if not (segSphereHit b.Position ahead w.Position WraithHitRadius) then false
@@ -1714,11 +1944,15 @@ module internal PrologueSimulation =
                 let mutable nearest = 780.0 * 780.0
                 for i in 0 .. s.Allies.Length - 1 do
                     let ally = s.Allies.[i]
-                    if ally.Alive && ally.Hull > ally.MaxHull * 0.2 then
+                    if ally.Kind <> AllyKind.AllyWraith && ally.Alive && ally.Hull > ally.MaxHull * 0.2 then
                         let d = Vec3.distanceSq ally.Position b.Position
                         if d < nearest then
                             nearest <- d
                             guard <- i
+                if wingSave then
+                    guard <- 4
+                    s.ClaireSaves <- s.ClaireSaves + 1
+                    if s.ClaireSaves = 1 then PrologueWing.privateLine s "Jetzt sind wir quitt. Den Kaffee schuldest du mir trotzdem."
                 if guard < 0 then false
                 else
                     s.CoverOrigin <- s.Allies.[guard].Position
@@ -1726,8 +1960,8 @@ module internal PrologueSimulation =
                     s.CoverFlash <- 0.16
                     s.CoverSaves <- s.CoverSaves + 1
                     if guard = int AllyKind.AllyBeryllium && s.Allies.[guard].Hull >= 0.5 * s.Allies.[guard].MaxHull then
-                        claireCall s "Den hab ich dir abgefangen, Banshee!"
-                    s.CoverReady <- now + (if emergency then 6.0 else 2.4)
+                        claireCall s "saved" "Den hab ich dir abgefangen, Banshee!"
+                    s.CoverReady <- now + (if emergency && not wingSave then 6.0 else 2.4)
                     if emergency then s.ReserveReady <- now + 16.0
                     s.AudioCues.Add(FtaIntercept s.CoverOrigin)
                     addBlast s b.Position 0.25 7.0 2
@@ -1744,10 +1978,12 @@ module internal PrologueSimulation =
         let claire = s.Allies.[int AllyKind.AllyBeryllium]
         // Die Sturzschwärme bleiben an Claires Flügel, bis die Feuerlinie eintrifft.
         if f.OnWing && (s.Wave2Spawned || not claire.Alive || s.EscalationStarted) then f.OnWing <- false
-        // Während des Zweikampfs lassen die übrigen Rotten die Wraith in Ruhe.
+        // Während des Zweikampfs lassen die übrigen Rotten die Wraith in Ruhe, ebenso
+        // während der Jagd auf Zwei oder Drei: Der Spieler soll die Verfolger angehen können.
+        let spared = duelHolds s || s.Strike.Mode = StrikeMode.Hunted
         f.OnWraith <-
             not f.OnWing
-            && (f.Hunt || s.EscalationStarted || (not (duelHolds s) && (ordered || s.Runs % (if s.Wave >= 2 then 2 else 3) = 0)))
+            && (f.Hunt || s.EscalationStarted || (not spared && (ordered || s.Runs % (if s.Wave >= 2 then 2 else 3) = 0)))
         f.Pass <-
             if f.OnWing then passOffset f.Position claire.Position f.Side 2
             elif f.OnWraith then passOffset f.Position s.Wraith.Position f.Side 1
@@ -1977,6 +2213,10 @@ module internal PrologueSimulation =
             s.AceSighted <- 0.0
             s.AceJink <- -s.AceJink
             enter 4
+        // AUDIT-09 lässt den Spieler zusehen: Während eines Schlags gegen Zwei oder Drei
+        // löst sich VOLLZUG-01 aus dem Heck und hält das Feuer.
+        let aside = s.Strike.Mode >= StrikeMode.Hunted
+        if aside && (s.AceMode = 0 || s.AceMode = 3) then enter 1
         let mutable aim = toW
         let mutable speed = e.Speed
         let mutable rate = if hurt then 1.05 else 1.3
@@ -2001,7 +2241,7 @@ module internal PrologueSimulation =
             if gap > 1.0 then aim <- toPost / gap
             speed <- 190.0
             rate <- rate + 0.2
-            if gap < 150.0 && Vec3.dot heading wf > 0.35 then
+            if gap < 150.0 && Vec3.dot heading wf > 0.35 && not aside then
                 s.AceTailTime <- 0.0
                 enter 3
             elif s.AceTimer > 8.0 then enter 0
@@ -2039,7 +2279,7 @@ module internal PrologueSimulation =
         let roof = Vec3.unitY + lateral * 1.6
         if abs next.Y < 0.97 then
             e.Rotation <- Quat.slerp e.Rotation (Quat.lookRotation next (Vec3.normalize roof)) (1.0 - exp (-9.0 * dt))
-        if veiled || ValueOption.isSome escape then s.AceBurst <- 0
+        if veiled || aside || ValueOption.isSome escape then s.AceBurst <- 0
         elif s.AceBurst > 0 then
             if e.FireCooldown <= 0.0 then
                 s.AceBurst <- s.AceBurst - 1
@@ -2059,11 +2299,13 @@ module internal PrologueSimulation =
             | 3 -> " · DUELL VERLOREN"
             | 4 -> " · DUELL OFFEN"
             | _ -> ""
-        sprintf "%d ABSCHÜSSE · %d SCHWERE%s · VERBAND %d:%02d GEHALTEN" s.Kills s.HeavyKills duel (held / 60) (held % 60)
+        let tug = if s.TugEscaped then " · KRANICH GERETTET" else ""
+        let claire = if s.ClaireRescued then " · SILEX ENTWISCHT" else ""
+        sprintf "%d ABSCHÜSSE · %d SCHWERE%s · VERBAND %d:%02d GEHALTEN%s%s" s.Kills s.HeavyKills duel (held / 60) (held % 60) tug claire
 
     /// Das Wrack bestätigt den Verlust von B-2. Claires Schicksal bleibt offen.
     let flightLog (s: PrologueState) =
-        if s.Allies.[int AllyKind.AllyBeryllium].Alive then tally s
+        if s.ClaireRescued || s.Allies.[int AllyKind.AllyBeryllium].Alive then tally s
         else tally s + " · SILEX VERMISST"
 
     /// Das Ziel aus dem letzten KI-Schritt. Ein aktiver Abwehrstrahl hat Vorrang.
@@ -2093,6 +2335,17 @@ module internal PrologueSimulation =
                     nearest <- distance
         best
 
+    /// Während der Jagd auf Zwei oder Drei wählt die Zieltaste deren Verfolger durch, den nächsten zuerst.
+    let private nextStalker (s: PrologueState) =
+        let current = s.TargetIdx
+        if current >= 0 && current < s.Enemies.Count && s.Enemies.[current].Alive && s.Enemies.[current].Role = AetherRole.Stalker then
+            let mutable next = current
+            for step in s.Enemies.Count - 1 .. -1 .. 1 do
+                let i = (current + step) % s.Enemies.Count
+                if s.Enemies.[i].Alive && s.Enemies.[i].Role = AetherRole.Stalker then next <- i
+            next
+        else PrologueWing.nearestStalker s s.Wraith.Position
+
     let private stepBattle (s: PrologueState) (ctrl: PrologueInput) camera (dt: float) =
         let previousTime = s.BattleTime
         s.BattleTime <- s.BattleTime + dt
@@ -2114,12 +2367,22 @@ module internal PrologueSimulation =
         CombatCore.recharge w.Shields true w.Shield w.MaxShield w.ShieldDelay regen dt |> ignore
         w.ShieldDelay <- max 0.0 (w.ShieldDelay - dt)
 
+        // Als Claire um Hilfe ruft, laufen genau zwei Kontakte auf ihr Heck.
+        if s.Intervention && not (staged s BeatContact) && heard s "prolog_00c_claire_contact" then
+            stage s BeatContact
+            let wing = s.Allies.[4]
+            spawnFlightAt s AetherKind.KindMargay 2 (wing.Position + v -195.0 110.0 760.0) wing.Position false false
+            s.Flights.[s.Flights.Count - 1].OnWing <- true
+
         // Welle-1-Funk nach kurzem Gefechtseinstieg + Claires Story-Bogen
         if s.BattleTime >= 6.0 then queueRadio s "prolog_06_rhodium_swarms"
         if s.BattleTime >= 11.5 then queueRadio s "prolog_07_beryllium_wing"
         // Ein Abfangjäger kreuzt von vorn in Claires Flugbahn.
         // Der Kaffeespruch folgt seinem Abschuss, nie einem bloßen Timer.
-        if s.BattleTime >= 57.0 && s.PursuerIdx = -1 && not s.Wave2Spawned && not (s.TriggeredRadio.Contains "prolog_07b_beryllium_banter") then
+        if not (staged s BeatPursuit) && not s.Wave2Spawned &&
+           (s.BattleTime >= 57.0 || (spoken s "prolog_07_beryllium_wing" && s.Runs >= 6)) then
+            stage s BeatPursuit
+            PrologueWing.privateLine s "Banshee, ich zieh ihn vor deine Nase. Sag mir, dass du ihn siehst."
             let pos = w.Position + Quat.rotateVec3 w.Rotation (v -135.0 52.0 -485.0)
             s.PursuerIdx <- s.Enemies.Count
             s.OfferPursuer <- true
@@ -2128,29 +2391,36 @@ module internal PrologueSimulation =
             attacker.Rotation <- Quat.lookRotation intercept Vec3.unitY
             attacker.Velocity <- intercept * attacker.Speed
             s.Enemies.Add attacker
-        if s.BattleTime >= 66.0 then queueRadio s "prolog_08_niob_salvo"
+        if s.ClaireCovered || s.BattleTime >= 66.0 then queueRadio s "prolog_08_niob_salvo"
 
-        // Mindestzeiten verhindern, dass schnelle Abschüsse den Funk überholen.
-        if not s.Wave2Spawned && (s.BattleTime >= 84.0 || (s.BattleTime >= 74.0 && s.Kills >= 4)) then
+        let flagship, iridium, claire = s.Allies.[0], s.Allies.[2], s.Allies.[4]
+        // Die Einsatzleitung reagiert auf abgefangene Anläufe, verlorene Schiffe und
+        // Durchbrüche. Die spätesten Startfenster gelten auch für abwartende Piloten.
+        let brokenScreen = s.ClaireCovered || s.Kills >= 4 || s.Runs >= 12
+        if not s.Wave2Spawned && (s.BattleTime >= 84.0 || (brokenScreen && spoken s "prolog_08_niob_salvo")) then
             s.PursuerIdx <- -1
             s.OfferPursuer <- false
+            let first = s.Enemies.Count
             spawnWave s 2
-        if s.Wave2Spawned && (s.BattleTime >= 119.0 || (s.BattleTime >= 108.0 && s.Kills >= 6)) then
-            queueRadio s "prolog_12b_beryllium_hit"
-        if s.Wave2Spawned && not s.Wave3Spawned && spoken s "prolog_12b_beryllium_hit" then
-            queueRadio s "prolog_12c_bora_malfunction"
-        if not s.Wave3Spawned && (s.BattleTime >= 145.0 || (s.BattleTime >= 130.0 && s.Kills >= 10)) then
+            jumpContact s first
+        let raidOver = staged s BeatRaidEnded
+        let committed = flagship.Hull < 645.0 || (staged s BeatTugDown && s.Runs >= 28)
+        if not s.Wave3Spawned && (s.BattleTime >= 145.0 || (raidOver && s.Marked && committed)) then
+            let first = s.Enemies.Count
             spawnWave s 3
+            jumpContact s first
+            s.NextJump <- s.BattleTime + 11.0
+            PrologueWing.intercept s "TARIFF-04" "Die Merian sendet ihre Passagierliste. Mein Bruder steht drauf."
+            PrologueWing.intercept s "TILGUNG" "Tariff Vier, bestätigen Sie den Empfang."
+            PrologueWing.intercept s "TARIFF-04" "… Empfang bestätigt."
         if s.Wave3Spawned && not s.EscalationStarted && spoken s "prolog_16_niob_wolfram_burning" then
             queueRadio s "prolog_16a_bollwerk_flee"
-        // Silex' Notruf wartet auf Hagel und Brenner, bleibt aber rechtzeitig vor dem Kapitulations-Block.
-        if s.Wave3Spawned && staged s BeatBowCut && spoken s "prolog_16a_bollwerk_flee"
-           && (s.BattleTime >= 185.0 || (s.BattleTime >= 166.0 && s.Kills >= 12) || not s.EscalationStarted) then
-            queueRadio s "prolog_16b_beryllium_trapped"
-        if s.Wave3Spawned && not s.EscalationStarted && spoken s "prolog_16b_beryllium_trapped" then
-            queueRadio s "prolog_16c_kranich_surrender"
-            queueRadio s "prolog_16d_aether_reject"
-            queueRadio s "prolog_16e_hagel_panic"
+        if not s.EscalationStarted && spoken s "prolog_16a_bollwerk_flee" then
+            if staged s BeatClaireTrapped then queueRadio s "prolog_16b_beryllium_trapped"
+            if staged s BeatTugDown then
+                queueRadio s "prolog_16c_kranich_surrender"
+                queueRadio s "prolog_16d_aether_reject"
+                queueRadio s "prolog_16e_hagel_panic"
 
         // AUDIT-09 schreibt die Wraith ab. Ab jetzt hält die Feuerleitung
         // vor, und eine eigene Rotte bleibt an der Wraith.
@@ -2181,20 +2451,22 @@ module internal PrologueSimulation =
         for i = s.Flights.Count - 1 downto 0 do
             if s.Flights.[i].Seen = 0 then s.Flights.RemoveAt i
 
-        let flagship = s.Allies.[int AllyKind.AllyOsmium]
-        let claire = s.Allies.[int AllyKind.AllyBeryllium]
-        let iridium = s.Allies.[int AllyKind.AllyIridium]
+
         // In Welle 2 gilt die Linie der Iridium, bis sie kampfunfähig treibt.
-        let coverTug = s.Wave = 2 && iridium.Alive && iridium.Hull > iridium.MaxHull * 0.15
+        let coverTug = s.Wave = 2 && not raidOver && iridium.Alive && iridium.Hull > iridium.MaxHull * 0.15
         let primary = if coverTug then iridium.Position else flagship.Position
         let primaryName = if coverTug then "KRANICH" else "MERIAN"
         // Durchbruch: Die Wraith steht vor der Feuerlinie.
         let breakthrough = s.Wave2Spawned && w.Position.Z < fleetCenter.Z - GunLine + 620.0
 
         // ---- Gefechtsmomente: Funk und Geschehen greifen ineinander ----
-        if not (staged s BeatFlank) && heard s "prolog_03_wolfram_flank" then stage s BeatFlank
+        if not (staged s BeatFlank) && heard s "prolog_03_wolfram_flank" then
+            stage s BeatFlank
+            PrologueWing.privateLine s "Banshee? Dein Kanal ist schon wieder weg. Ich bleib links, wo du mich siehst."
         if not (staged s BeatDive) && heard s "prolog_06_rhodium_swarms" then
             stage s BeatDive
+            PrologueWing.intercept s "TARIFF-04" "Der Jäger links fliegt ohne Kennung. Er hält sich an die kleine Maschine."
+            PrologueWing.intercept s "AUDIT-09" "Dann schießen Sie auf die Kleine. Mal sehen, ob er umdreht."
             // „Zwei Schwärme von oben“: Sie stürzen auf Claire und ihren Flügelmann.
             if claire.Alive && not s.Wave2Spawned then
                 for side in [ -1.0; 1.0 ] do
@@ -2225,45 +2497,55 @@ module internal PrologueSimulation =
                         let lead = e.Position + e.Velocity * (sqrt nearest / 420.0)
                         fireBolt s 1 niob.Position (lead - niob.Position) 420.0 60.0 4.0
                 if picked.Count > 0 then s.AudioCues.Add(AllyLaser niob.Position)
-        // Der erste Treffer der Drohnen reißt den Backbordtank der Iridium auf.
+        // Einschläge bestimmen das Schicksal der Kranich. Abgeworfene Bomben
+        // bleiben auch nach dem Abschuss des Trägers gefährlich.
         let tankHit () =
             stage s BeatTankHit
-            if iridium.Alive then
-                iridium.Hull <- max (iridium.MaxHull * 0.3) (iridium.Hull - iridium.MaxHull * 0.15)
-                iridium.HitFlash <- 1.0
-                addBlast s (iridium.Position + Quat.rotateVec3 iridium.Rotation (v -17.0 5.0 22.0)) 1.1 58.0 0
-                s.AudioCues.Add(EnemyExplode(iridium.Position, false))
+            addBlast s (iridium.Position + Quat.rotateVec3 iridium.Rotation (v -17.0 5.0 22.0)) 1.1 58.0 0
+            s.AudioCues.Add(EnemyExplode(iridium.Position, false))
             queueRadio s "prolog_09_iridium_hit"
             queueRadio s "prolog_10_osm_shields"
-            queueRadio s "prolog_11_aether_tariff_id"
-            queueRadio s "prolog_12_aether_audit_writeoff"
-        if s.Wave2Spawned && not (staged s BeatTankHit) && (s.BattleTime >= s.WaveAt + 14.0 || s.Wave3Spawned) then tankHit ()
-        if not (staged s BeatTurnAway) && heard s "prolog_10_osm_shields" then stage s BeatTurnAway
-        // Die erste Salve nach Reyes' Befehl nimmt der Iridium den Schub.
-        if staged s BeatTankHit && not (staged s BeatTugDown) && spoken s "prolog_10_osm_shields"
-           && int (s.BattleTime / 2.5) > int (previousTime / 2.5) then
-            stage s BeatTugDown
-            if iridium.Alive then
-                iridium.Hull <- iridium.MaxHull * 0.12
-                iridium.HitFlash <- 1.0
-                addBlast s (iridium.Position + Quat.rotateVec3 iridium.Rotation (v 0.0 6.0 34.0)) 1.4 76.0 0
-                s.AudioCues.Add(EnemyExplode(iridium.Position, true))
-                s.Shake <- max s.Shake 0.2
-        if not (staged s BeatClaireHit) && heard s "prolog_12b_beryllium_hit" then
-            stage s BeatClaireHit
-            if claire.Alive then
-                claire.HitFlash <- 1.0
-                claire.Hull <- claire.MaxHull * 0.45
+        if staged s BeatTankHit && heard s "prolog_10_osm_shields" then stage s BeatTurnAway
+        if s.Wave2Spawned && not raidOver then
+            let down = iridium.Hull <= iridium.MaxHull * 0.301
+            let inbound = s.Enemies |> Seq.exists PrologueWing.inbound
+            if down || (not inbound && not (s.Bolts |> Seq.exists (fun b -> b.Bomb))) then
+                stage s BeatRaidEnded
+                if down then
+                    stage s BeatTugDown
+                    iridium.Hull <- iridium.MaxHull * 0.12
+                    iridium.HitFlash <- 1.0
+                    addBlast s (iridium.Position + v 0.0 6.0 34.0) 1.4 76.0 0
+                    s.AudioCues.Add(EnemyExplode(iridium.Position, true))
+                    s.Shake <- max s.Shake 0.2
+                    PrologueWing.report s "KRANICH" "Die Pumpen stehen. Wir treiben. Banshee, bleib bei der Merian."
+                else
+                    s.TugEscaped <- true
+                    // Vor dem Ausbruch speist der Schlepper seinen Restschirm in den Verband.
+                    flagship.Hull <- min flagship.MaxHull (flagship.Hull + iridium.Hull * 0.30)
+                    iridium.Alive <- false
+                    addBlast s iridium.Position 1.4 180.0 1
+                    s.AudioCues.Add JumpContact
+                    PrologueWing.report s "KRANICH" "Restschirm an die Merian übertragen. Alle 38 sind durch, Banshee!"
+                    if s.ClaireCovered then PrologueWing.privateLine s "Die Kranich hat mir einen Weg durch die Sperre gezeigt. Kommst du mit?"
+                    PrologueWing.intercept s "TARIFF-04" "Der Schlepper ist aus der Sperre raus. Soll ich hinterher?"
+                    PrologueWing.intercept s "AUDIT-09" "Nein. Ich will wissen, an welchem Dock sie ihn aufnehmen."
+                queueRadio s "prolog_11_aether_tariff_id"
+                queueRadio s "prolog_12_aether_audit_writeoff"
+
+        if not s.EscalationStarted && claire.Alive then
+            if claire.Hull < claire.MaxHull * 0.5 && not (staged s BeatClaireHit) then
+                stage s BeatClaireHit
                 addBlast s claire.Position 0.85 26.0 0
-        if not (staged s BeatClaireTrapped) && heard s "prolog_16b_beryllium_trapped" then
-            stage s BeatClaireTrapped
-            if claire.Alive then
-                claire.HitFlash <- 1.0
-                claire.Hull <- claire.MaxHull * 0.18
+                queueRadio s "prolog_12b_beryllium_hit"
+            if claire.Hull < claire.MaxHull * 0.2 && not (staged s BeatClaireTrapped) then
+                stage s BeatClaireTrapped
                 addBlast s claire.Position 1.0 32.0 0
+            if s.Marked && s.Allies.[3].Hull < 0.55 * s.Allies.[3].MaxHull && s.Allies.[3].Alive then
+                queueRadio s "prolog_12c_bora_malfunction"
         // Nach „Feuer frei“ schneiden die Panther erst den Bug der Wolfram ab.
         if s.FireFree && Double.IsInfinity s.FireFreeAt then s.FireFreeAt <- s.BattleTime
-        if s.FireFree && not (staged s BeatBowCut) && (s.BowBurn >= 2.2 || s.BattleTime >= s.FireFreeAt + 9.0) then
+        if s.FireFree && not (staged s BeatBowCut) && s.BowBurn >= 2.2 then
             stage s BeatBowCut
             let wolfram = s.Allies.[int AllyKind.AllyWolfram]
             if wolfram.Alive then
@@ -2275,6 +2557,15 @@ module internal PrologueSimulation =
                 s.AudioCues.Add(CapitalExplode bow)
                 s.Shake <- max s.Shake 0.35
             if not s.EscalationStarted then queueRadio s "prolog_16_niob_wolfram_burning"
+        if s.Wave3Spawned && not (staged s BeatEvac) && flagship.Hull < 315.0 && not s.EscalationStarted then
+            stage s BeatEvac
+            PrologueWing.intercept s "TARIFF-04" "Tilgung, ich habe Sicht auf die Rettungskapseln. Feuer einstellen!"
+            PrologueWing.intercept s "TILGUNG" "Sie haben die Liste quittiert, Vier. Lesen Sie den letzten Absatz."
+            if s.ClaireCovered && claire.Hull >= 0.2 * claire.MaxHull then
+                let promise =
+                    if s.TugEscaped then "Banshee, ich hab die Spur der Kranich. Wenn der Funk abreißt … zwei Kaffee, ja?"
+                    else "Hier ist Claire. Falls ich gleich weg bin … ich wollte, dass du meinen Namen weißt."
+                PrologueWing.privateLine s promise
 
         // Zweite Linie: Die Reserve rückt nach, wenn vorn eine Rotte fehlt.
         let wanted = if s.Wave >= 2 then 3 else 2
@@ -2310,9 +2601,11 @@ module internal PrologueSimulation =
                 s.InterceptAt <- s.BattleTime + 10.0
             else s.InterceptAt <- s.BattleTime + 0.6
 
+        if not s.EscalationStarted && s.BattleTime >= s.NextJump then reinforce s wings alive
+
         // Nachschub kommt von weit hinten und füllt zuerst die zweite Linie.
         let quota = if s.Wave >= 3 then 17 elif s.Wave = 2 then 15 else 9
-        if wings < quota && s.BattleTime >= s.ReinforceAt && not s.EscalationStarted then
+        if wings < quota && s.BattleTime >= s.ReinforceAt && s.BattleTime >= s.JumpUntil && not s.EscalationStarted then
             s.ReinforceAt <- s.BattleTime + 9.0
             let drones = s.Wave >= 2 && s.NextFlight % 2 = 0
             let kind =
@@ -2327,23 +2620,26 @@ module internal PrologueSimulation =
                     if w.Position.Z < fleetCenter.Z - 1900.0 then (if w.Position.X > 0.0 then -1.0 else 1.0)
                     elif nextRand s > 0.5 then 1.0 else -1.0
                 let pos = fleetCenter + v (side * (500.0 + nextRand s * 400.0)) (160.0 + nextRand s * 160.0) -2700.0
+                let first = s.Enemies.Count
                 spawnFlight s kind count pos true false
+                jumpContact s first
         if s.Marked && not (duelHolds s) && hunters = 0 && s.BattleTime >= s.HunterAt && not s.EscalationStarted && alive.[int AetherKind.KindOcelot] <= 16 then
             s.HunterAt <- s.BattleTime + 16.0
             let side = if s.NextFlight % 2 = 0 then -1.0 else 1.0
             spawnFlight s AetherKind.KindOcelot 2 (fleetCenter + v (side * 700.0) 240.0 -1250.0) false true
 
-        // Das Flaggschiff verliert Hülle im Takt der Angreifer. Jeder schwere
-        // Abschuss schiebt den Bruch nach hinten, höchstens um zwanzig Sekunden.
         if not s.EscalationStarted then
-            flagship.Hull <- max FlagshipFloor (flagship.Hull - flagshipStrain s * dt)
-        let due = s.BattleTime >= breachAt s
-        if s.EscalationStarted || due then updateEscalation s dt
+            flagship.Hull <- max 1.0 (flagship.Hull - flagshipStrain s * dt)
+        // Ein laufender Schlag gegen Zwei oder Drei wird noch zu Ende erzählt.
+        let struck = s.Strike.Mode >= StrikeMode.Hunted || (s.Strike.Lines.Count > 0 && not s.Strike.NoteGood)
+        if s.EscalationStarted || (s.Wave3Spawned && flagship.Hull <= BreachThreshold && not struck) then updateEscalation s dt
         returnToFleet s dt
 
         // Zielwechsel
         let attacker = if ctrl.TargetAttacker then pickAttacker s else -1
+        let stalker = if ctrl.CycleTarget || ctrl.TargetNearest then nextStalker s else -1
         if attacker >= 0 then s.TargetIdx <- attacker
+        elif stalker >= 0 then s.TargetIdx <- stalker
         elif ctrl.TargetNearest then
             pickTarget s camera false
             if s.TargetIdx = s.PursuerIdx then s.OfferPursuer <- false
@@ -2351,10 +2647,13 @@ module internal PrologueSimulation =
             s.TargetIdx <- s.PursuerIdx
             s.OfferPursuer <- false
         elif ctrl.CycleTarget then
-            pickTarget s camera true
+            let bomber = if s.RaidTarget < 0 then PrologueWing.nearestBomber s w.Position -1 else -1
+            if bomber >= 0 then s.TargetIdx <- bomber
+            else pickTarget s camera true
         elif s.TargetIdx < 0 || s.TargetIdx >= s.Enemies.Count || not s.Enemies.[s.TargetIdx].Alive then
             pickTarget s camera false
 
+        if ctrl.CycleTarget || ctrl.TargetNearest || attacker >= 0 then PrologueWing.engage s s.TargetIdx true
         flyWraith s ctrl dt
         updateSupport s ctrl.LaunchTorpedo dt
 
@@ -2374,6 +2673,8 @@ module internal PrologueSimulation =
             s.ShotsFired <- s.ShotsFired + 1
             s.AudioCues.Add(WraithLaser muzzle)
 
+        if ctrl.Fire then PrologueWing.engage s w.FireTarget false
+
         // FTA: weit auseinandergezogen. Wolfram schiebt sich vor die Steuerbordflanke,
         // Iridium fällt dahinter zurück, Rhodium deckt, Niob fliegt oben Sicherung.
         // Die Rhodium verlässt ihren Posten nur für Maschinen in Not, die sie erreichen kann.
@@ -2386,9 +2687,10 @@ module internal PrologueSimulation =
             elif wingman then claire.Position, 80.0
             elif coverTug then iridium.Position, 130.0
             else flagship.Position, 250.0
-        let escort = s.PursuerIdx >= 0 && s.BattleTime >= 65.0
+        let escort = s.PursuerIdx >= 0 && heard s "prolog_08_niob_salvo"
         let threat = if escort then s.PursuerIdx else nearestThreat s ward
-        for ally in s.Allies do
+        for ai in 0 .. s.Allies.Length - 1 do
+            let ally = s.Allies.[ai]
             if ally.Alive then
                 ally.HitFlash <- max 0.0 (ally.HitFlash - dt * 3.0)
                 ally.OrbitPhase <- ally.OrbitPhase + dt * (match ally.Kind with | AllyKind.AllyBeryllium -> 0.55 | AllyKind.AllyNiob -> 0.27 | AllyKind.AllyRhodium -> 0.25 | _ -> 0.04)
@@ -2406,7 +2708,7 @@ module internal PrologueSimulation =
                     elif staged s BeatTurnAway then
                         // Auf Reyes' Befehl dreht sie hinter die Wolfram ab.
                         ally.Position <- Vec3.lerp ally.Position (v 330.0 -24.0 -360.0) (min 1.0 (dt * 0.12))
-                | AllyKind.AllyBeryllium -> updateClaire s ally dt
+                | AllyKind.AllyBeryllium when ai = 4 -> updateClaire s ally dt
                 | AllyKind.AllyNiob ->
                     // Sicherung über dem Verband, höher als jeder Aufbau.
                     let p = ally.OrbitPhase
@@ -2434,7 +2736,7 @@ module internal PrologueSimulation =
                     if claireFlying then s.CoverTarget
                     elif escort || guard || s.TargetIdx = s.PursuerIdx then threat
                     else s.TargetIdx
-                if ally.FireCooldown <= 0.0 && ally.Hull > ally.MaxHull * 0.2 && target >= 0 && target < s.Enemies.Count then
+                if ai >= 3 && ai < 6 && ally.FireCooldown <= 0.0 && ally.Hull > ally.MaxHull * 0.2 && target >= 0 && target < s.Enemies.Count then
                     let tgt = s.Enemies.[target]
                     // Nur auf Ziele in Reichweite, immer mit Vorhalt.
                     let range = Vec3.distance ally.Position tgt.Position
@@ -2449,10 +2751,11 @@ module internal PrologueSimulation =
                                     s.AudioCues.Add(AllyLaser ally.Position)
                             | ValueNone -> ()
                         else
-                            ally.FireCooldown <- if ally.Kind = AllyKind.AllyOsmium then 1.4 else 1.8
+                            ally.FireCooldown <- 1.8
                             let dir = Vec3.normalize (tgt.Position + tgt.Velocity * (range / 360.0) - ally.Position)
                             fireBolt s 1 ally.Position dir 360.0 8.0 2.2
-                            if ally.Kind = AllyKind.AllyOsmium then s.AudioCues.Add(AllyLaser ally.Position)
+        PrologueWing.update s dt fireBolt clearLine
+        PrologueStrike.update s (strikeTools s) dt
 
         // AETHER: Die Feuerlinie hält Abstand und schießt im gemeinsamen Takt.
         // Rotten laufen in Formation an, die Kreuzer rücken von weit hinten vor.
@@ -2481,7 +2784,7 @@ module internal PrologueSimulation =
                 let elapsed = s.BattleTime - e.BreakAt
                 let escape = avoidWraith w e
                 let breaking =
-                    e.Role <> AetherRole.Ace &&
+                    e.Role <> AetherRole.Ace && e.Role <> AetherRole.Stalker &&
                     (ValueOption.isSome escape || (elapsed >= 0.0 && elapsed < 1.7 && e.Speed > 0.0))
                 if breaking then
                     // Ausweichgeschwindigkeit stetig aufbauen, danach wieder
@@ -2497,8 +2800,15 @@ module internal PrologueSimulation =
                     if breaking && fi >= 0 then s.Flights.[fi].Seen <- s.Flights.[fi].Seen + 1
                     elif fi >= 0 then
                         let f = s.Flights.[fi]
+                        // Die Flanken der Angriffsrotte verteilen ihr Feuer auf die
+                        // noch sichtbaren Wraith. Die Jagdrotte bleibt an Banshee.
+                        let shadow = s.Allies.[PrologueWing.firstWraith + (e.Slot + f.Id) % 2]
+                        let flank = f.OnWraith && not f.Hunt && e.Slot > 0 && not s.EscalationStarted
+                        let split = flank && shadow.Alive && Vec3.distanceSq e.Position shadow.Position < 720.0 * 720.0
+                        // Fällt ein Flügelmann, geht sein Anteil am Feuer an den Verband und nicht an den Spieler.
+                        let astray = flank && not shadow.Alive
                         if f.Fire || (f.Leg = 0 && not f.Held) then
-                            e.Objective <- if f.OnWraith then "WRAITH" elif f.OnWing then "SILEX" else primaryName
+                            e.Objective <- if split then shadow.Callsign elif astray then primaryName elif f.OnWraith then "WRAITH" elif f.OnWing then "SILEX" else primaryName
                         // Wer fällt, hinterlässt keine Lücke: Die Rotte rückt auf.
                         let slot = f.Seen
                         f.Seen <- slot + 1
@@ -2514,12 +2824,32 @@ module internal PrologueSimulation =
                             e.Rotation <- Quat.lookRotation (Vec3.normalize e.Velocity) Vec3.unitY
                         if f.Fire && e.FireCooldown <= 0.0 && not (f.OnWraith && veiled) then
                             let aim =
-                                if f.OnWraith then wraithAim e.Position 330.0
+                                if split then
+                                    let velocity = s.WingPairs.[PrologueWing.firstWraith - 6 + (e.Slot + f.Id) % 2].Velocity
+                                    shadow.Position + velocity * (Vec3.distance e.Position shadow.Position / 330.0)
+                                elif astray then primary
+                                elif f.OnWraith then wraithAim e.Position 330.0
                                 elif f.OnWing then claire.Position
                                 else primary
                             fireBolt s 2 e.Position (aim - e.Position) 330.0 e.Damage 2.4
-                            if f.OnWraith then noteVolley s e 330.0 2.4
+                            if f.OnWraith && not split && not astray then noteVolley s e 330.0 2.4
                             if slot = 0 then s.AudioCues.Add(EnemyLaser e.Position)
+                | AetherRole.Bomber ->
+                    // Ein Anflug, ein Abwurf. Nach dem Ausklinken ist der Rumpf
+                    // kein akutes Ziel mehr. Die Ladung fliegt ballistisch weiter.
+                    let side = if e.Slot % 2 = 0 then -1.0 else 1.0
+                    if e.BombAway then
+                        let exit = fleetCenter + v (side * 1900.0) 740.0 -2900.0
+                        pursue e exit 155.0 dt
+                        if Vec3.distanceSq exit e.Position < 60.0 * 60.0 then e.Alive <- false
+                    else
+                        e.Objective <- primaryName
+                        pursue e primary e.Speed dt
+                        let offset = primary - e.Position
+                        if Vec3.lengthSq offset <= 525.0 * 525.0 && s.Bolts.Count < MaxBolts then
+                            e.BombAway <- true
+                            emitBolt true true s 2 e.Position offset 225.0 e.Damage 3.1
+                            s.AudioCues.Add(EnemyLaser e.Position)
                 | AetherRole.Line ->
                     // Die Linie schließt auf, wenn ein Boot ausfällt.
                     let rank = lineRank
@@ -2557,6 +2887,10 @@ module internal PrologueSimulation =
                         launchBolt true s 2 e.Position (primary - e.Position) 600.0 e.Damage 4.6
                         s.AudioCues.Add(EnemyLaser e.Position)
                     match e.MainBattery with
+                    | Some _ when s.Strike.Battery = i ->
+                        // Die Batterie gilt gerade einem Flügelmann, siehe PrologueStrike.
+                        engaged <- true
+                        e.Objective <- s.Allies.[s.Strike.Prey].Callsign
                     | Some beam ->
                         if s.FireFree && flagship.Alive && not (disabled e CapitalPart.Beam) then
                             engaged <- true
@@ -2577,6 +2911,7 @@ module internal PrologueSimulation =
                 | AetherRole.Ace ->
                     e.Objective <- "WRAITH"
                     updateAce s e veiled escape dt
+                | AetherRole.Stalker -> PrologueStrike.chase s e fireBolt dt
                 | _ when breaking -> ()
                 | AetherRole.Escort ->
                     let lead = s.Enemies.[e.Flight]
@@ -2648,6 +2983,8 @@ module internal PrologueSimulation =
                         applyDamageToWraith s sector (Beam.damage beam.Profile w.Shields.[sector] exposure) beam.Impact
                 | None -> ()
 
+        PrologueTurrets.update s previousTime (duelHolds s) fireBolt addBlast clearLine disabled
+
         // Kollisionen: Rümpfe sind fest. Die Wraith prallt ab, kleine Maschinen weichen.
         for a in 0 .. 3 do
             let body = s.Allies.[a]
@@ -2655,18 +2992,21 @@ module internal PrologueSimulation =
                 let hull = allyHulls.[a].Force()
                 let struct (depth, normal) = hullContact hull body.Position body.Rotation w.Position 4.5
                 if depth > 0.0 then bounce s depth normal
-                for k in 3 .. 5 do
+                for k in 3 .. s.Allies.Length - 1 do
                     let small = s.Allies.[k]
                     if k <> a && small.Alive then
                         if a < 3 then
                             let struct (d, n) = hullContact hull body.Position body.Rotation small.Position 9.0
                             if d > 0.0 then small.Position <- small.Position + n * d
                         else
-                            // Claire und die Niob fliegen feste Bahnen: Die Rhodium weicht.
+                            // Bora weicht Silex und Hagel aus. Die freien Rotten halten
+                            // selbst Abstand, damit sie Bora nicht zurück in Silex drücken.
                             let apart = body.Position - small.Position
                             let d = Vec3.length apart
                             if d < 40.0 then
-                                body.Position <- body.Position + (if d > 0.01 then apart / d else Vec3.unitY) * (40.0 - d)
+                                let push = (if d > 0.01 then apart / d else Vec3.unitY) * (40.0 - d)
+                                if k >= 6 then small.Position <- small.Position - push
+                                else body.Position <- body.Position + push
                 for e in s.Enemies do
                     if e.Alive && e.Radius < 20.0 then
                         let struct (d, n) = hullContact hull body.Position body.Rotation e.Position 7.0
@@ -2682,6 +3022,11 @@ module internal PrologueSimulation =
         giveWay claire w.Position 32.0
         giveWay niob w.Position 20.0
         if claire.Alive then giveWay niob claire.Position 30.0
+        for i = 6 to s.Allies.Length - 1 do
+            let a = s.Allies.[i]
+            giveWay a w.Position 28.0
+            for j = 4 to i - 1 do
+                if s.Allies.[j].Alive then giveWay a s.Allies.[j].Position 28.0
         for e in s.Enemies do
             if e.Alive then
                 match enemyHull e.Kind with
@@ -2713,7 +3058,7 @@ module internal PrologueSimulation =
                 b.Life <- b.Life - dt
                 let mid = Vec3.lerp b.PrevPosition b.Position 0.5
                 if b.Life <= 0.0 then b.Alive <- false
-                elif b.Team = 0 || b.Team = 1 then
+                elif b.Team <> 2 then
                     for e in s.Enemies do
                         if b.Alive && e.Alive then
                             if b.Team = 0 && e.IsCapital && Vec3.distanceSq b.Position e.Position < 400.0 * 400.0 then
@@ -2740,7 +3085,7 @@ module internal PrologueSimulation =
                         b.Alive <- false
                         // Der Bolzen kann in einem Tick die Schiffsmitte passieren.
                         let sector = WraithShield.sector w.Rotation (w.Velocity - b.Velocity)
-                        applyDamageToWraith s sector b.Damage b.Position
+                        applyDamageToWraith s sector (if b.Bomb then 32.0 else b.Damage) b.Position
                     else
                         for a in 0 .. s.Allies.Length - 1 do
                             let ally = s.Allies.[a]
@@ -2752,14 +3097,18 @@ module internal PrologueSimulation =
                                     else segSphereHit b.PrevPosition b.Position ally.Position (allyRadius ally.Kind)
                                 if hit then
                                     b.Alive <- false
-                                    // Jägerfeuer blitzt an den drei großen FTA-Rümpfen ab.
-                                    // Hauptbatterien und die geskripteten Systemtreffer bleiben wirksam.
-                                    if a >= 3 || b.Heavy then hitAlly s ally b.Damage b.Heavy b.Velocity
+                                    if b.Bomb then
+                                        addBlast s b.Position 1.0 56.0 0
+                                        if a = 2 && not (staged s BeatTankHit) then tankHit ()
+                                    let damage =
+                                        if a = 2 && not b.Bomb then b.Damage * 0.14
+                                        elif a = 0 && b.Bomb then b.Damage * 4.0
+                                        else b.Damage
+                                    if a >= 3 || b.Heavy then hitAlly s ally damage b.Heavy b.Velocity
                                     else ally.HitFlash <- 1.0
-                                    if a = int AllyKind.AllyIridium && s.Wave2Spawned && not (staged s BeatTankHit)
-                                       && s.BattleTime >= s.WaveAt + 7.0 then tankHit ()
             if not b.Alive then s.Bolts.RemoveAt(i)
 
+        PrologueWing.receive s
         // Explosionen/Ringe altern
         for i = s.Blasts.Count - 1 downto 0 do
             let bl = s.Blasts.[i]
@@ -2809,12 +3158,15 @@ module internal PrologueSimulation =
             else
                 e.Position <- own
                 e.Rotation <- s.OpeningHomeRot.[i]
+        // Die Kamera wartet auf den Befehl, das Kreuzfeuer läuft weiter.
+        // Ein früher Befehl springt im Film direkt zum ersten Schlagabtausch.
+        let fireTime = if s.TotalTime < t then s.TotalTime + OpeningLaunch else s.TotalTime
         // Fernsalven auf die großen Rümpfe. Jeder Schuss ist so bemessen, dass er vor der Übergabe ankommt.
         if t >= openFireAt && t < ceaseFireAt then
             for i in 0 .. s.OpeningHome.Length - 1 do
                 let shot (time: float) = floor ((time - openFireAt - 0.07 * float i) / 0.8)
-                let n = shot t
-                if n >= 0.0 && n > shot (t - dt) then
+                let n = shot fireTime
+                if n >= 0.0 && n > shot (fireTime - dt) then
                     let e = s.Enemies.[i]
                     let k = float i * 7.0 + n * 3.0
                     let target = s.Allies.[(i + int n) % 3]
@@ -2829,8 +3181,8 @@ module internal PrologueSimulation =
         if t >= 11.8 && t < 14.7 then
             for a in 0 .. 3 do
                 let shot (time: float) = floor ((time - 11.8 - 0.17 * float a) / 0.62)
-                let n = shot t
-                if n >= 0.0 && n > shot (t - dt) && s.OpeningHome.Length > 0 then
+                let n = shot fireTime
+                if n >= 0.0 && n > shot (fireTime - dt) && s.OpeningHome.Length > 0 then
                     let ally = s.Allies.[a]
                     let muzzle = ally.Position + v 0.0 30.0 0.0
                     let mark = s.Enemies.[(a * 3 + int n) % s.OpeningHome.Length].Position
@@ -2865,7 +3217,7 @@ module internal PrologueSimulation =
             let bl = s.Blasts.[i]
             bl.Age <- bl.Age + dt
             if bl.Age >= bl.Duration then s.Blasts.RemoveAt(i)
-        // Die Wraith hält mit Claire hinter dem Verband und startet mit dem letzten Schnitt.
+        // Die Staffel hält achtern und löst den Tarnschirm gemeinsam.
         let w = s.Wraith
         // Das Tarnfeld bricht mit einem Cyan-Ring und Funken zusammen.
         if t >= decloakAt && t - dt < decloakAt && t < OpeningDuration then
@@ -2877,12 +3229,19 @@ module internal PrologueSimulation =
         w.PrevPosition <- w.Position
         w.PrevRotation <- w.Rotation
         let u = clamp 0.0 1.0 ((t - launchAt) / (OpeningDuration - launchAt))
-        w.Position <- battleStart + v 0.0 0.0 (launchRun * (1.0 - u * u))
-        w.Velocity <- v 0.0 0.0 (-45.0 * u)
+        let burn = OpeningDuration - launchAt
+        // Kubischer Anlauf aus dem Stand: f(1) = 1, und die Endfahrt trifft genau 45 m/s.
+        let final = 45.0 * burn / launchRun
+        let path = u * u * (3.0 - final - (2.0 - final) * u)
+        let rate = u * (2.0 * (3.0 - final) - 3.0 * (2.0 - final) * u)
+        w.Position <- battleStart + v 0.0 0.0 (launchRun * (1.0 - path))
+        w.Velocity <- v 0.0 0.0 (-launchRun * rate / burn)
         w.Boost <- min 0.8 (u * 5.0)
         let claire = s.Allies.[int AllyKind.AllyBeryllium]
-        claire.Position <- w.Position + claireWing
+        claire.Position <- battleStart + claireWing + v 0.0 0.0 (claireRun * (1.0 - u * u))
         claire.Rotation <- w.Rotation
+        for slot = 0 to 1 do
+            s.Allies.[PrologueWing.firstWraith + slot].Position <- PrologueWing.shadowPost w slot
 
     let private stepWithCamera (s: PrologueState) (ctrl: PrologueInput) camera (dt: float) =
         if s.Phase = Done then ()
@@ -2899,6 +3258,13 @@ module internal PrologueSimulation =
 
             match s.Phase with
             | Opening ->
+                if not s.Intervention then
+                    if s.PhaseTime >= 0.65 then queueRadio s "prolog_shadow_two"
+                    if s.PhaseTime >= 8.45 then queueRadio s "prolog_shadow_three"
+                // Beim Befehl bleibt die Einstellung auf der wartenden Staffel.
+                // Funk und Kamerafahrt laufen auf der Echtzeituhr weiter.
+                let holding = not s.Intervention || (s.ActiveRadio |> Option.exists (fun r -> r.Cue.Id = "prolog_shadow_order"))
+                if holding && s.PhaseTime >= OpeningLaunch then s.PhaseTime <- OpeningLaunch
                 // Spectre verschwindet lautlos bei T = 5.5 s mit 0.15-s-Burst-Ping
                 if s.PhaseTime >= 5.5 && not s.BurstPingEmitted then
                     s.BurstPingEmitted <- true

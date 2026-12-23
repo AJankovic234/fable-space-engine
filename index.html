@@ -89,12 +89,15 @@
             <span id="prologue-sig-pill" hidden>[SIG: —]</span>
           </div>
           <div class="prologue-bar-actions">
-            <button id="prologue-skip-opening" type="button" hidden>Gefecht starten <kbd>Leertaste</kbd></button>
+            <button id="prologue-skip-opening" type="button" hidden>Staffel eingreifen lassen <kbd>Leertaste</kbd></button>
             <button id="prologue-trigger-jump" type="button" hidden>Notfall-Protokoll testen</button>
             <button id="prologue-skip" type="button">Überspringen <kbd>K</kbd></button>
           </div>
         </header>
         <div id="prologue-battle-hud" hidden>
+          <aside id="prologue-link" hidden aria-live="polite" aria-atomic="true">
+            <strong id="prologue-link-id"></strong><span id="prologue-link-text"></span>
+          </aside>
           <div id="prologue-weapon">
             <div><kbd>1</kbd> <strong id="prologue-slot">ZWILLINGSLASER</strong></div>
             <div id="prologue-arc-status"></div>
@@ -114,6 +117,7 @@
             <div>U Wischen/Halten · Komma/Punkt Empfindlichkeit · X Zentrieren</div>
             <div>O Optik · C Kamera · Bild ↑/↓ Abstand · H Heckblick · Mausrad halten zum Umsehen</div>
             <div>T/Rechtsklick Zielwechsel · N Nächstes Ziel · J Torpedo anfordern</div>
+            <div>T oder Beschuss gibt das Ziel frei · Zwei und Drei greifen es mit an</div>
             <div>Kreuzer · Markierte Systeme mit Zwillingslasern ausschalten, dann J für Niob</div>
             <div>B Angreifer erfassen · Zielmonitor zeigt Ausrichtung und Angriffsziel</div>
             <div>1 Laser/Lanze · Leertaste/Linksklick Feuer · F1 Hilfe schließen</div>

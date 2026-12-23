@@ -28,8 +28,6 @@ module Prologue =
     [<Literal>]
     let OpeningDuration = PrologueSimulation.OpeningDuration
     [<Literal>]
-    let EscalationStart = PrologueSimulation.EscalationStart
-    [<Literal>]
     let BeaconPeriod = PrologueSimulation.BeaconPeriod
     [<Literal>]
     let CruiseSpeed = PrologueSimulation.CruiseSpeed
@@ -43,8 +41,10 @@ module Prologue =
     let OpeningLaunch = PrologueSimulation.OpeningLaunch
     let emptyInput = PrologueSimulation.emptyInput
     let scriptLines = PrologueSimulation.scriptLines
+    let squadLines = PrologueWing.squadLines
+    let onAir s = PrologueWing.onAir s
     let awaitingVoice _id = PrologueSimulation.awaitingVoice _id
-    let EscalationFinalHit = PrologueSimulation.EscalationFinalHit
+    let FinalSequenceDuration = PrologueSimulation.FinalSequenceDuration
     let EmergencyJumpDuration = PrologueSimulation.EmergencyJumpDuration
     let GuetselEjectDuration = PrologueSimulation.GuetselEjectDuration
     let SalvagePickupDuration = PrologueSimulation.SalvagePickupDuration
@@ -73,6 +73,7 @@ module Prologue =
     let create () = PrologueSimulation.create ()
     let isDone s = PrologueSimulation.isDone s
     let skip s = PrologueSimulation.skip s
+    let intervene s = PrologueSimulation.intervene s
     let skipOpening s = PrologueSimulation.skipOpening s
     let triggerEmergencyTest s = PrologueSimulation.triggerEmergencyTest s
     let incomingFire s = PrologueSimulation.incomingFire s

@@ -70,6 +70,8 @@ type PrologueAudioCue =
     | Flyby
     | CanopyHit
     | Winch
+    | JumpContact
+    | DataSignal of hostile: bool
 
 type PrologueMusicMix =
     { Calm: float
@@ -136,6 +138,7 @@ type AllyKind =
     | AllyRhodium = 3
     | AllyBeryllium = 4
     | AllyNiob = 5
+    | AllyWraith = 6
 
 type AllyShip =
     { Kind: AllyKind
@@ -148,6 +151,50 @@ type AllyShip =
       mutable OrbitPhase: float
       mutable HitFlash: float
       mutable Alive: bool }
+
+/// Bewegungszustand der beiden FTA-Rotten und der getarnten Begleiter.
+type FtaFighter =
+    { mutable Velocity: Vec3
+      mutable Target: int
+      mutable Joined: bool }
+
+/// Wie es gerade um Zwei oder Drei steht. Der Ablauf liegt in PrologueStrike.
+type StrikeMode =
+    | Calm = 0
+    | Alarm = 1     // der nächste Schlag wartet auf eine Funklücke
+    | Hunted = 2    // Jäger im Heck, der Spieler kann sie abschießen
+    | Locked = 3    // die Hauptbatterie eines Kreuzers schaltet auf
+    | Burning = 4   // getroffen, die letzten Worte laufen
+
+type WingStrike =
+    { mutable Mode: StrikeMode
+      /// Betroffene Maschine als Index in Allies.
+      mutable Prey: int
+      /// 0 = erste Jagd, 1 = Hauptbatterie, 2 = letzte Jagd, 3 = vorbei.
+      mutable Stage: int
+      mutable Since: float
+      mutable NextAt: float
+      /// Fluchtrichtung im Raum. Sie dreht nicht mit dem Bug des Spielers, sonst wären die Verfolger nie zu treffen.
+      mutable Axis: Vec3
+      mutable Spin: float
+      /// Kreuzer, dessen Hauptbatterie aufschaltet, und das Ende seines Strahls.
+      mutable Battery: int
+      mutable FlareUntil: float
+      mutable Rescues: int
+      /// Einblendung zu Jagd, Verlust und Rettung.
+      mutable Note: string
+      mutable NoteText: string
+      mutable NoteGood: bool
+      mutable NoteUntil: float
+      /// Funkzeilen, die direkt auf den Schlag folgen. Solange hält das Drehbuch still.
+      Lines: ResizeArray<string> }
+
+/// Kurze Datenfunk-Sprüche laufen unabhängig vom gesprochenen Storyfunk.
+type FlightMessage =
+    { Sender: string
+      Text: string
+      Hostile: bool
+      Expires: float }
 
 type AetherKind =
     | KindMargay = 0
@@ -167,6 +214,8 @@ type AetherRole =
     | Pursuer = 4   // Claires Verfolger
     | Capital = 5
     | Ace = 6       // VOLLZUG-01: Einzelmaschine im Zweikampf mit der Wraith
+    | Bomber = 7    // Serval mit einer schweren Außenlast
+    | Stalker = 8   // hetzt Zwei oder Drei, bis der Spieler ihn abschießt
 
 /// Eine Rotte folgt einem gedachten Führungspunkt: Anlauf, Abdrehen, Sammeln.
 type AetherFlight =
@@ -216,6 +265,7 @@ type PrologueEnemy =
     { Kind: AetherKind
       Role: AetherRole
       mutable Objective: string
+      mutable BombAway: bool
       mutable WraithVolleyUntil: float
       Flight: int
       Slot: int
@@ -244,8 +294,9 @@ type PrologueEnemy =
 
 type PrologueBolt =
     { mutable Alive: bool
-      Team: int // 0=Wraith, 1=FTA, 2=AETHER
+      Team: int // 0=Spieler, 1=FTA, 2=AETHER, 3=Wraith-Staffel
       Heavy: bool
+      Bomb: bool
       mutable Position: Vec3
       mutable PrevPosition: Vec3
       Velocity: Vec3
@@ -258,7 +309,7 @@ type PrologueBlast =
       mutable Age: float
       Duration: float
       MaxScale: float
-      Kind: int } // 0=fire, 1=cyan shock/implosion, 2=shield flash, 3=Mündungsblitz, 4=Einschlag, 5=Torpedo
+      Kind: int } // 0=fire, 1=cyan shock/implosion, 2=shield flash, 3=Mündungsblitz, 4=Einschlag, 5=Torpedo, 6=Einsprung
 
 /// Schwere Außenlasten der FTA. Die Wraith liefert die Zielbeleuchtung.
 type NiobSupport =
@@ -273,6 +324,7 @@ type NiobSupport =
 type PrologueState =
     { mutable Phase: ProloguePhase
       mutable PhaseTime: float
+      mutable Intervention: bool
       mutable BattleTime: float
       mutable TotalTime: float
       mutable Wave: int
@@ -294,12 +346,35 @@ type PrologueState =
       mutable PursuerIdx: int
       mutable OfferPursuer: bool
       mutable ClaireCovered: bool
+      mutable ClaireRescued: bool
+      mutable ClaireSaves: int
+      WingPairs: FtaFighter[]
+      Messages: ResizeArray<FlightMessage>
+      mutable MessageUntil: float
+      mutable RaidTarget: int
+      mutable BomberKills: int
+      mutable TugEscaped: bool
+      mutable JumpCount: int
+      mutable NextJump: float
+      mutable JumpUntil: float
       mutable ClaireVelocity: Vec3
       mutable ClaireIntent: PilotPersonality.Kind
       mutable ClaireReviewAt: float
       mutable ClaireCall: string
       mutable ClaireCallUntil: float
       mutable WingHeading: Vec3
+      /// Gemeinsames Ziel von Zwei und Drei: der Jäger, den der Spieler markiert oder beschießt.
+      mutable SquadTarget: int
+      mutable SquadUntil: float
+      /// Rahmen der Formation: Blickrichtung und Querlage des Spielers, beide gedämpft.
+      mutable SquadHeading: Vec3
+      mutable SquadUp: Vec3
+      /// Kurzer Ruf von Zwei, Drei oder Claire. Er weicht jeder Zeile aus dem Drehbuch.
+      mutable SquadCall: ActiveRadioCue option
+      mutable SquadCallAt: float
+      mutable SquadTurn: int
+      SquadSaid: System.Collections.Generic.Dictionary<string, float>
+      Strike: WingStrike
       mutable CoverTarget: int
       mutable BreakUntil: float
       mutable InterceptAt: float
@@ -338,7 +413,7 @@ type PrologueState =
       mutable CoverImpact: Vec3
       mutable CoverSaves: int
       mutable HeavyKills: int
-      /// Sekunden, um die schwere Abschüsse den Hüllenbruch verschieben (höchstens 20).
+      /// Bereits gutgeschriebene Entlastung der Merian durch schwere Abschüsse.
       mutable Relief: float
       mutable ReliefTimer: float
       mutable BumpAt: float

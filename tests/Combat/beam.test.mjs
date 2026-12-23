@@ -137,11 +137,10 @@ test("the customs cruiser only fires on a sortie, from a working battery", () =>
 test("the prologue equips Serval and larger ships and uses the Wraith shield", () => {
   const s = Prologue_create();
   Prologue_skipOpening(s);
-  s.BattleTime = 130; // Earliest third wave, even with ten kills.
-  s.Kills = 10;
+  s.BattleTime = 145; // Latest entry of the capital ships.
   Prologue_step(s, Prologue_emptyInput, DT);
   const armed = s.Enemies.filter(e => e.BeamMount);
-  // Gun line, cruisers and escorts: every hull from the Serval up carries the optic.
+  // The gun line and cruisers carry optics, the bombers trade theirs for a payload.
   const SERVAL = 3, GEPARD = 4, PANTHER = 5, SMILODON = 6;
   assert.deepEqual([...new Set(armed.map(e => e.Kind))].sort(),
     [SERVAL, GEPARD, PANTHER, SMILODON]);

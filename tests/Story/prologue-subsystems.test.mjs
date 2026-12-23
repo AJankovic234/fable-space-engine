@@ -57,7 +57,7 @@ test('the hull stops a dorsal laser aimed through it at the keel generator', () 
   assert.equal(e.Hull, e.MaxHull);
 });
 
-test('each turret stops firing, relieves the flagship and leaves the story clock running', () => {
+test('disabling the Panther before sustained beam exposure saves the bow of the Bollwerk', () => {
   const pilot = encounter(), {s,e} = pilot;
   const [beam, guns] = e.Systems;
   s.FireFree = true;
@@ -76,7 +76,9 @@ test('each turret stops firing, relieves the flagship and leaves the story clock
   assert.ok(e.FireCooldown <= 0);
   assert.equal(s.BatteryHits,hits);
   assert.equal(e.Hull,e.MaxHull);
-  assert.ok(s.Beats & bowCut);
+  fly(s, 4);
+  assert.equal(s.Beats & bowCut, 0, 'elapsed time alone cannot cut the bow');
+  assert.equal(s.TriggeredRadio.has('prolog_16_niob_wolfram_burning'), false);
 });
 
 test('a disabled engine prevents the cruiser from returning to its post', () => {

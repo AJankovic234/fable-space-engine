@@ -173,17 +173,20 @@ module internal PrologueRender =
                     let pLen = (5.2 + w.Boost * 10.5) * flicker * shown
                     for nz, rad in StealthWingMeshes.wraithDrives do
                         pushDrivePlume exhaust halo camera.Rotation w.Position w.Rotation nz pLen (rad * 0.95) 0.18 0.88 1.0
+            // Derselbe Tarnsaum zeichnet alle drei Silhouetten. Die beiden
+            // Begleiter bleiben auch aus dem Cockpit ihrer Führung sichtbar.
+            let cloak (position: Vec3) rotation =
                 if reveal < 1.0 then
                     let front = reveal * 2.4
                     let fade = 1.0 - smooth ((reveal - 0.5) / 0.5)
                     // Getarnt bleibt nur ein Flimmern an den Kanten.
-                    let idle (along: float) = if reveal <= 0.0 then 0.06 + 0.05 * sin (s.TotalTime * 23.0 + along * 9.0) else 0.0
+                    let idle (along: float) = if reveal <= 0.0 then 0.28 + 0.14 * sin (s.TotalTime * 23.0 + along * 9.0) else 0.0
                     let edge (a: Vec3) (b: Vec3) (along: float) =
                         let power = max (idle along) (clamp 0.0 1.0 ((front - along) * 4.0) * fade)
                         if power > 0.01 then
-                            let from = w.Position + Quat.rotateVec3 w.Rotation a
-                            let axis = Quat.rotateVec3 w.Rotation (b - a)
-                            InstanceBatch.push beams from (Quat.lookRotation axis Vec3.up) (Vec3(0.07, 0.07, Vec3.length axis)) (0.22 * power) (1.25 * power) (1.55 * power) 1.0
+                            let from = position + Quat.rotateVec3 rotation a
+                            let axis = Quat.rotateVec3 rotation (b - a)
+                            InstanceBatch.push beams from (Quat.lookRotation axis Vec3.up) (Vec3(0.11, 0.11, Vec3.length axis)) (0.22 * power) (1.25 * power) (1.55 * power) 1.0
                     edge (v 0.0 0.9 -5.6) (v 0.0 1.1 1.1) 0.15
                     edge (v 0.0 1.1 1.1) (v 0.0 0.9 7.0) 0.57
                     for side in [ -1.0; 1.0 ] do
@@ -194,9 +197,19 @@ module internal PrologueRender =
                         edge (v (side * 6.85) 0.26 5.85) (v (side * 1.8) -0.05 5.4) 0.84
                     if reveal > 0.0 && front < 1.0 then
                         // Die Abtastfront wandert von der Nase zum Heck.
-                        let scan = w.Position + Quat.rotateVec3 w.Rotation (v 0.0 0.6 (-8.0 + 16.0 * front))
+                        let scan = position + Quat.rotateVec3 rotation (v 0.0 0.6 (-8.0 + 16.0 * front))
                         InstanceBatch.push glow scan camera.Rotation (Vec3.one * 2.6) 0.2 1.1 1.4 1.0
                         Lights.addPoint renderer.Lights scan.X scan.Y scan.Z 26.0 0.2 0.9 1.0 2.2
+            cloak w.Position w.Rotation
+            for i = PrologueWing.firstWraith to s.Allies.Length - 1 do
+                let a = s.Allies.[i]
+                if a.Alive then
+                    cloak a.Position a.Rotation
+                    if shown > 0.0 then
+                        let tint = shown * (1.0 + a.HitFlash * 0.45)
+                        InstanceBatch.push batches.Wraith a.Position a.Rotation Vec3.one tint tint tint (a.HitFlash * 0.25)
+                        for nz, rad in StealthWingMeshes.wraithDrives do
+                            pushDrivePlume exhaust halo camera.Rotation a.Position a.Rotation nz (5.0 * shown * flicker) (rad * 0.95) 0.18 0.88 1.0
             Lights.addPoint renderer.Lights w.Position.X w.Position.Y w.Position.Z 48.0 0.16 0.85 1.0 (1.4 * shown)
             if s.Phase = EmergencyJump then
                 // Die getroffene Maschine zieht Rauch und Funken nach, bis das Sprungfeld lädt.
@@ -242,8 +255,26 @@ module internal PrologueRender =
 
             // FTA-Verband
             let smokeDue = s.TotalTime - s.LastSmoke >= 0.03
+            // Angeschlagene Wraith ziehen Rauch nach. Nach dem tödlichen Treffer brennt das ganze Heck.
+            for i = PrologueWing.firstWraith to s.Allies.Length - 1 do
+                let a = s.Allies.[i]
+                if s.Phase = Battle && a.Alive && a.Hull < 0.55 * a.MaxHull then
+                    let burning = PrologueWing.stricken s i && s.Strike.Mode = StrikeMode.Burning
+                    let wound = a.Position + Quat.rotateVec3 a.Rotation (if burning then v 0.6 0.5 5.2 else v (if i % 2 = 0 then -2.4 else 2.4) 0.6 3.4)
+                    let size = if burning then 1.0 else 0.32
+                    InstanceBatch.push halo wound camera.Rotation (Vec3.one * (11.0 * size * flicker)) 1.3 0.34 0.06 1.0
+                    InstanceBatch.push halo wound camera.Rotation (Vec3.one * (4.6 * size * flicker)) 2.0 1.05 0.4 1.0
+                    if burning then Lights.addPoint renderer.Lights wound.X wound.Y wound.Z 60.0 1.0 0.45 0.14 (3.0 * flicker)
+                    if smokeDue then
+                        // Die Maschine fliegt schnell: Der Rauch bekommt einen Teil ihrer Fahrt mit, sonst reißt die Fahne ab.
+                        let pace = s.WingPairs.[i - 6].Velocity * (if burning then 0.72 else 0.6)
+                        let phase = s.TotalTime * 41.0
+                        GpuParticles.emit gpuParticles ParticleRecipes.smoke s.TotalTime wound.X wound.Y wound.Z pace.X (pace.Y + 2.0) pace.Z (if burning then 2.4 else 1.3) (6.5 * size) 0.9 1.05 1.5
+                        if burning then
+                            GpuParticles.emit gpuParticles ParticleRecipes.fire s.TotalTime wound.X wound.Y wound.Z (pace.X * 1.2) (pace.Y * 1.2) (pace.Z * 1.2) 0.5 3.4 1.0 0.8 0.5
+                            GpuParticles.emit gpuParticles ParticleRecipes.ember s.TotalTime wound.X wound.Y wound.Z (pace.X + 9.0 * sin phase) (pace.Y + 7.0 * cos (phase * 1.3)) (pace.Z + 9.0 * cos phase) 0.9 2.2 1.0 0.6 0.25
             for ally in s.Allies do
-                if ally.Alive then
+                if ally.Alive && ally.Kind <> AllyKind.AllyWraith then
                     let idx = int ally.Kind
                     let t = 1.0 + ally.HitFlash * 0.5
                     InstanceBatch.push batches.Allies.[idx] ally.Position ally.Rotation Vec3.one t t t (ally.HitFlash * 0.2)
@@ -255,7 +286,7 @@ module internal PrologueRender =
                         | AllyKind.AllyRhodium -> FtaMeshes.rhodiumDrives
                         | AllyKind.AllyBeryllium -> FtaMeshes.berylliumDrives
                         | _ -> FtaMeshes.niobDrives
-                    let damaged = ally.Kind = AllyKind.AllyBeryllium && ally.Hull < ally.MaxHull
+                    let damaged = ally.Kind = AllyKind.AllyBeryllium && ally.Hull < ally.MaxHull * 0.5
                     // Die Iridium verliert nach dem Tanktreffer Schub und treibt später ganz.
                     let tug = ally.Kind = AllyKind.AllyIridium
                     let drifting = (damaged && ally.Hull < ally.MaxHull * 0.2) || (tug && s.Beats &&& BeatTugDown <> 0)
@@ -314,6 +345,12 @@ module internal PrologueRender =
                         let charge = beam.Charge / beam.Profile.ChargeTime
                         let pulse = 0.92 + 0.08 * sin (s.TotalTime * 37.0)
                         InstanceBatch.push glow beam.Emitter camera.Rotation (Vec3.one * (46.0 * charge * pulse)) (2.4 * charge) (0.35 * charge) (0.55 * charge) 1.0
+                        // Der Zielstrahl auf Zwei oder Drei wird enger und heller, bis die Batterie zündet.
+                        if s.Strike.Mode = StrikeMode.Locked && obj.ReferenceEquals(e, s.Enemies.[s.Strike.Battery]) then
+                            let axis = beam.Impact - beam.Emitter
+                            let blink = if charge > 0.7 && sin (s.TotalTime * 34.0) < 0.0 then 0.45 else 1.0
+                            InstanceBatch.push beams beam.Emitter (Quat.lookRotation axis Vec3.up) (Vec3(0.8, 0.8, Vec3.length axis)) (2.2 * blink) (0.10 * blink) (0.14 * blink) 1.0
+                            InstanceBatch.push rings beam.Impact camera.Rotation (Vec3.one * (13.0 + 26.0 * (1.0 - charge))) (1.9 * blink) (0.16 * blink) (0.14 * blink) 1.0
                         if beam.Firing then
                             let axis = beam.Impact - beam.Emitter
                             let rotation = Quat.lookRotation axis Vec3.up
@@ -385,7 +422,11 @@ module internal PrologueRender =
                     let seed = float n * 0.618
                     match b.Team with
                     | 0 -> pushBoltLook laser glow camera.Rotation CombatVfx.LookHollow seed s.TotalTime b.Position b.Velocity 10.5 0.6 0.3 1.7 1.9
+                    | 3 -> pushBoltLook laser glow camera.Rotation CombatVfx.LookHollow seed s.TotalTime b.Position b.Velocity (10.0 * far) (0.32 * far) 0.15 1.3 1.7
                     | 1 -> pushBoltLook laser glow camera.Rotation CombatVfx.LookFlicker seed s.TotalTime b.Position b.Velocity (9.0 * far) (0.34 * far) 1.0 0.72 0.28
+                    | _ when b.Bomb ->
+                        pushBoltLook laser glow camera.Rotation CombatVfx.LookPackets seed s.TotalTime b.Position b.Velocity (22.0 * far) (1.5 * far) 1.0 0.38 0.14
+                        InstanceBatch.push halo b.Position camera.Rotation (Vec3.one * (4.0 * far)) 1.5 0.32 0.07 1.0
                     | _ -> pushBoltLook laser glow camera.Rotation CombatVfx.LookPackets seed s.TotalTime b.Position b.Velocity (12.5 * far) (0.42 * far) 1.0 0.22 0.32
         else
             // Außenrand Gütsel (Phase 4 & 5)
@@ -471,10 +512,16 @@ module internal PrologueRender =
             let fade = 1.0 - u
             let size = bl.MaxScale * (0.2 + u * 0.8)
             let r, g, b =
-                if bl.Kind = 1 then 0.16, 0.92, 1.0
+                if bl.Kind = 6 then 1.0, 0.19, 0.42
+                elif bl.Kind = 1 then 0.16, 0.92, 1.0
                 elif bl.Kind = 2 then 0.35, 0.78, 1.0
                 elif bl.Kind = 3 then 1.0, 0.25, 0.32
                 else 1.0, 0.58, 0.20
+            if bl.Kind = 6 then
+                // Die Sprungnaht klappt quer zum Anflug auf und zieht sich hinter dem Schiff zu.
+                let width = bl.MaxScale * sin (Math.PI * sqrt u)
+                InstanceBatch.push rings bl.Position Quat.identity (v width (width * 0.64) width) (1.6 * fade) (0.32 * fade) (0.56 * fade) 1.0
+                InstanceBatch.push halo bl.Position camera.Rotation (v (width * 3.6) (width * 0.11) width) (2.5 * fade) (1.6 * fade) (2.4 * fade) 1.0
             if bl.Kind = 5 && u > 0.15 then
                 InstanceBatch.push rings bl.Position camera.Rotation (Vec3.one * ((u-0.15)*bl.MaxScale*1.7))
                     (1.8*fade) (0.58*fade) (0.18*fade) 1.0

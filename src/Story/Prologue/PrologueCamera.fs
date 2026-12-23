@@ -24,10 +24,15 @@ module internal PrologueCamera =
             let w = s.Wraith
             cam.Bank <- 0.0
             cam.Jolt <- Quat.identity
+            let observe () =
+                // Totale aus der Deckung: vorn die drei getarnten Konturen, weit voraus der ganze
+                // Verband und die einschlagenden Salven.
+                let drift = sin (s.TotalTime * 0.39)
+                let eye = w.Position + v (drift * 4.0) (34.0 + drift) 92.0
+                lookAtCamera cam eye (w.Position + v 0.0 -24.0 -110.0) 0.75
             if t < OpeningPing then
                 // Totale: der ganze Verband in seiner Gefechtsformation, die Wraith wartet achtern.
-                let u = smooth (t / OpeningPing)
-                lookAtCamera cam (Vec3.lerp (v -400.0 190.0 300.0) (v -330.0 160.0 235.0) u) (v 70.0 42.0 -170.0) 0.62
+                observe ()
             elif t < OpeningAmbush then
                 // Am Sektorrand taucht die Spectre ab.
                 let u = smooth ((t - OpeningPing) / (OpeningAmbush - OpeningPing))
@@ -45,6 +50,7 @@ module internal PrologueCamera =
                 // Vom Verband aus: Die Salven kommen an.
                 let u = (t - OpeningImpact) / (OpeningLaunch - OpeningImpact)
                 lookAtCamera cam (Vec3.lerp (v -122.0 119.0 -525.0) (v -106.0 112.0 -500.0) u) (v 40.0 0.0 -250.0) 0.8
+            elif t <= OpeningLaunch then observe ()
             else
                 // Start: um die Wraith herum bis in die Verfolgerposition, mit der das Gefecht beginnt.
                 let u = clamp 0.0 1.0 ((t - OpeningLaunch) / (OpeningDuration - OpeningLaunch))
@@ -65,7 +71,7 @@ module internal PrologueCamera =
             let w = s.Wraith
             // Die Eröffnung endet dicht am Heck der Wraith: Von dort fährt die Kamera in die Verfolgerposition zurück.
             let ease = if s.FromFilm then smooth (s.PhaseTime / battleEaseIn) else 1.0
-            cam.ChaseOffset <- Vec3.lerp launchChase (Vec3(0.0, 5.4, 21.0)) ease
+            cam.ChaseOffset <- Vec3.lerp launchChase battleChase ease
             cam.CockpitOffset <- Vec3(0.0, 1.05, -3.35)
             let reset = not s.BattleCameraSnapped || lookBack <> s.LookBack
             s.BattleCameraSnapped <- true
@@ -83,8 +89,8 @@ module internal PrologueCamera =
                 // die Kanzel. Dort übernimmt der Film mit dem Blick ins Cockpit.
                 let u = smooth (t / jumpReelAt)
                 let angle = 1.84 * u + 0.05 * max 0.0 reel
-                let radius = 21.0 - 5.0 * u
-                let p = w.Position + Quat.rotateVec3 w.Rotation (v (-sin angle * radius) (5.4 - 2.4 * u) (cos angle * radius))
+                let radius = battleChase.Z + (16.0 - battleChase.Z) * u
+                let p = w.Position + Quat.rotateVec3 w.Rotation (v (-sin angle * radius) (battleChase.Y + (3.0 - battleChase.Y) * u) (cos angle * radius))
                 lookAtCamera cam p (w.Position + Quat.rotateVec3 w.Rotation (v 0.0 u (-2.5 * u))) (0.96 - 0.2 * u)
             else
                 // Außenansicht des Films: dicht hinter dem Heck, der Riss öffnet sich voraus.

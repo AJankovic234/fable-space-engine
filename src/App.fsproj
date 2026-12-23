@@ -262,6 +262,9 @@
     <Compile Include="Game/Training/DuelFlight.fs" />
     <Compile Include="Ships/Equipment/WraithPower.fs" />
     <Compile Include="Story/Prologue/PrologueState.fs" />
+    <Compile Include="Story/Prologue/PrologueTurrets.fs" />
+    <Compile Include="Story/Prologue/PrologueWing.fs" />
+    <Compile Include="Story/Prologue/PrologueStrike.fs" />
     <Compile Include="Story/Prologue/PrologueSimulation.fs" />
     <Compile Include="Story/Prologue/PrologueCamera.fs" />
     <Compile Include="Story/Prologue/PrologueModels.fs" />

@@ -114,14 +114,14 @@ module PrologueModels =
 
     let createBatches (renderer: Renderer) : Batches =
         let enemyModels =
-            [| AetherWingMeshes.margay (), 24
+            [| AetherWingMeshes.margay (), 32
                AetherWingMeshes.ocelot (), 28
-               AetherWingMeshes.caracal (), 20
-               AetherFleetMeshes.serval (), 6
+               AetherWingMeshes.caracal (), 32
+               AetherFleetMeshes.serval (), 14
                AetherFleetMeshes.gepard (), 4
-               AetherFleetMeshes.panther (), 2
+               AetherFleetMeshes.panther (), 8
                AetherFleetMeshes.smilodon (), 2 |]
-        { Wraith = mkBatch renderer (StealthWingMeshes.wraith ()) 1 56.0 0.42
+        { Wraith = mkBatch renderer (StealthWingMeshes.wraith ()) 3 56.0 0.42
           Spectre = mkBatch renderer (StealthFleetMeshes.spectre ()) 1 56.0 0.42
           Capsule = mkBatch renderer (obsidianCapsuleMesh ()) 1 52.0 0.40
           Tug = mkBatch renderer (CivilTrafficMeshes.tug ()) 1 32.0 0.26
@@ -132,7 +132,7 @@ module PrologueModels =
                mkBatch renderer (FtaMeshes.wolfram ()) 1 34.0 0.26
                mkBatch renderer (FtaMeshes.iridium ()) 1 34.0 0.26
                mkBatch renderer (FtaMeshes.rhodium ()) 1 38.0 0.30
-               mkBatch renderer (FtaMeshes.beryllium ()) 1 42.0 0.32
+               mkBatch renderer (FtaMeshes.beryllium ()) 5 42.0 0.32
                mkBatch renderer (FtaMeshes.niob ()) 1 42.0 0.32 |]
           Enemies = enemyModels |> Array.mapi (fun i (mesh, count) ->
               if i < 3 then mkBatch renderer mesh count 68.0 0.52

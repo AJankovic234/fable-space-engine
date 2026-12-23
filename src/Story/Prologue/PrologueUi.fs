@@ -137,10 +137,11 @@ module internal PrologueUi =
             let phaseText =
                 match s.Phase with
                 | Opening ->
-                    if s.PhaseTime < OpeningAmbush then "SEKTOR: [KEIN REGISTER] · AUFKLÄRUNG"
-                    elif s.PhaseTime < OpeningLaunch then "AETHER-KONTAKTE · ANFLUG AUS DEM TOTEN WINKEL"
-                    elif wraithReveal s < 1.0 then "WRAITH · TARNFELD FÄLLT"
-                    else "WRAITH · ALARMSTART"
+                    if s.TriggeredRadio.Contains "prolog_00_banshee_online" then "WRAITH 01   /   DIREKTKANAL → SILEX"
+                    elif s.Intervention then "WRAITH 01   /   STAFFELKANAL   ·   VERSCHLÜSSELT"
+                    elif s.PhaseTime >= OpeningLaunch then "WRAITH 01   /   STAFFELFÜHRUNG   ·   TARNUNG AKTIV"
+                    elif s.PhaseTime < OpeningAmbush then "WRAITH   /   03 SIGNALQUELLEN   ·   NUR BEOBACHTEN"
+                    else "AETHER-KONTAKTE · ANFLUG AUS DEM TOTEN WINKEL"
                 | Battle ->
                     let mode = if input.HoldStick then "HALTEN" else "WISCHEN"
                     if input.PointerLocked then
@@ -157,7 +158,9 @@ module internal PrologueUi =
             if not (isNull sigEl) then sigEl.hidden <- s.SigPingTimer <= 0.0
 
             let skipOpeningBtn = document.getElementById "prologue-skip-opening"
-            if not (isNull skipOpeningBtn) then skipOpeningBtn.hidden <- s.Phase <> Opening
+            if not (isNull skipOpeningBtn) then
+                skipOpeningBtn.hidden <- s.Phase <> Opening || s.Intervention
+                root.classList.toggle ("await-order", s.Phase = Opening && not s.Intervention && s.PhaseTime >= OpeningLaunch) |> ignore
 
 #if DEBUG
             let triggerJumpBtn = document.getElementById "prologue-trigger-jump"
@@ -171,6 +174,23 @@ module internal PrologueUi =
                 if s.Phase = Battle then
                     let w = s.Wraith
                     (document.getElementById "prologue-controls").hidden <- not s.ShowHelp
+                    let link = document.getElementById "prologue-link"
+                    if not (isNull link) then
+                        link.hidden <- s.Messages.Count = 0 || s.BattleTime >= s.MessageUntil
+                        if not link.hidden then
+                            let msg = s.Messages.[0]
+                            let body = document.getElementById "prologue-link-text"
+                            let sender = document.getElementById "prologue-link-id"
+                            let band =
+                                if msg.Hostile then "AETHER  /  ABGEFANGEN"
+                                elif msg.Sender.StartsWith "WRAITH" then
+                                    (if msg.Text = "Signal verloren." then "STAFFEL  /  ABBRUCH" else "STAFFEL  /  VERSCHLÜSSELT")
+                                else "FTA  /  DATENFUNK"
+                            let label = band + "     " + msg.Sender
+                            if sender.textContent <> label then
+                                link.classList.toggle ("hostile", msg.Hostile) |> ignore
+                                sender.textContent <- label
+                            if body.textContent <> msg.Text then body.textContent <- msg.Text
                     let weapon = document.getElementById "prologue-weapon"
                     if not (isNull weapon) then
                         let arc = w.Arc
@@ -232,7 +252,7 @@ module internal PrologueUi =
             // Funk-Untertitel
             let radioEl = document.getElementById "prologue-radio"
             if not (isNull radioEl) then
-                match s.ActiveRadio with
+                match PrologueWing.onAir s with
                 | Some active ->
                     radioEl.hidden <- false
                     radioEl.setAttribute ("data-faction", string active.Cue.Faction)

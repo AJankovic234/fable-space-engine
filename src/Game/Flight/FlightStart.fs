@@ -44,7 +44,7 @@ let internal initializeFlight () : Scene option =
             | None -> ())
         (document.getElementById "prologue-skip-opening").addEventListener ("click", fun _ ->
             match scene.Prologue with
-            | Some p -> Prologue.skipOpening p
+            | Some p -> Prologue.intervene p
             | None -> ())
         (document.getElementById "prologue-trigger-jump").addEventListener ("click", fun _ ->
             match scene.Prologue with

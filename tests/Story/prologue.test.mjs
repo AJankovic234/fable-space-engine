@@ -14,14 +14,16 @@ import {
   updateCamera,
   skip,
   skipOpening,
+  intervene,
   triggerEmergencyTest,
   isDone,
   scriptLines,
+  squadLines,
   awaitingVoice,
   beaconActive,
   musicMix,
   jumpSilence,
-  EscalationFinalHit as escalationFinalHit,
+  FinalSequenceDuration as finalSequenceDuration,
   EmergencyJumpDuration as emergencyJumpDuration,
   GuetselEjectDuration as guetselEjectDuration,
   SalvagePickupDuration as salvagePickupDuration,
@@ -57,10 +59,13 @@ const phaseTag = (p) => (p?.tag ?? p);
 
 const cueTag = (c) => c?.tag ?? c;
 
-test('prologue initializes in Opening with the full FTA fleet and 37 radio lines', () => {
+test('prologue initializes in Opening with the FTA, a cloaked three-ship flight and 44 radio lines', () => {
   const s = create();
   assert.equal(phaseTag(s.Phase), 0); // Opening
-  assert.equal(s.Allies.length, 6);
+  assert.equal(s.Allies.length, 12);
+  assert.equal(s.WingPairs.length, 6);
+  assert.deepEqual(s.Allies.slice(10).map(a => a.Callsign), ['WRAITH 02','WRAITH 03']);
+  assert.equal(new Set(s.Allies.map(a=>a.Callsign)).size, s.Allies.length);
   const callsigns = s.Allies.map(a => a.Callsign);
   assert.ok(callsigns.some(c => c.includes('Merian')));
   assert.ok(callsigns.some(c => c.includes('Bollwerk')));
@@ -68,39 +73,56 @@ test('prologue initializes in Opening with the full FTA fleet and 37 radio lines
   assert.ok(callsigns.some(c => c.includes('Bora')));
   assert.ok(callsigns.some(c => c.includes('Silex')));
   assert.ok(callsigns.some(c => c.includes('Hagel')));
-  assert.equal(scriptLines.length, 37);
-  assert.equal(scriptLines[0].Id, 'prolog_00_banshee_online');
-  assert.equal(scriptLines[1].Id, 'prolog_01_wraith_init');
+  assert.equal(scriptLines.length, 44);
+  assert.deepEqual(scriptLines.slice(0,3).map(l => l.Faction), [5,5,5]);
+  assert.equal(scriptLines[3].Id, 'prolog_00_banshee_online');
   assert.equal(scriptLines.at(-1).Id, 'prolog_28_voss_dock');
   assert.equal(s.Wraith.Hull, s.Wraith.MaxHull);
   assert.equal(s.Wraith.Shield, s.Wraith.MaxShield);
 });
 
-test('Opening emits stealth BurstPing at ~5.5 s and transitions into Battle at 16 s', () => {
+const command = s => {
+  intervene(s);
+  for (let i=0; i<70 && s.ActiveRadio?.Cue.Id==='prolog_shadow_order'; i++) step(s, emptyInput, 0.05);
+};
+
+test('the cloaked squad reports, then waits for its leader without advancing the battle clock', () => {
   const s = create();
-  advance(s, 6.2);
-  assert.ok(s.BurstPingEmitted);
-  assert.ok(s.AudioCues.some(c => cueTag(c) === 0)); // BurstPing
+  advance(s, 22);
+  assert.ok(s.BurstPingEmitted && s.AudioCues.some(c => cueTag(c) === 0));
   assert.equal(phaseTag(s.Phase), 0);
-  advance(s, 10.2);
-  assert.equal(phaseTag(s.Phase), 1); // Battle
-  assert.ok(s.Enemies.length >= 5);
+  assert.equal(s.BattleTime, 0);
+  assert.equal(wraithReveal(s), 0);
+  assert.equal(s.Wraith.Boost, 0);
+  assert.deepEqual([...s.TriggeredRadio], ['prolog_shadow_two','prolog_shadow_three']);
+  assert.ok(s.Bolts.length > 0 && s.Bolts.length < 100);
+  const trail = s.Bolts.at(-1), previous = { ...trail.Position };
+  step(s, emptyInput, 0.05);
+  assert.ok(far(trail.Position, previous) > 1, 'crossfire continues during observation');
+  command(s);
+  advance(s, 3.8);
+  assert.equal(phaseTag(s.Phase), 1);
 });
 
-test('an unidentified transmission announces Banshee once during decloaking and clears before Wraith speaks', () => {
-  const s = create();
-  advance(s, 12.8);
-  assert.equal(s.ActiveRadio, undefined);
-  advance(s, 0.3);
-  assert.ok(wraithReveal(s) > 0 && wraithReveal(s) < 1);
-  const cue = s.ActiveRadio.Cue;
-  assert.equal(cue.Speaker, 'UNBEKANNT');
-  assert.equal(cue.Text, 'Banshee online.');
-  advance(s, 2.8);
-  assert.equal(s.ActiveRadio, undefined);
-  advance(s, 0.25);
-  assert.equal(s.ActiveRadio.Cue.Id, 'prolog_01_wraith_init');
-  assert.equal(s.AudioCues.filter(c => c.fields?.[0]?.Id === cue.Id).length, 1);
+test('early and late orders keep the internal net private and hail Silex first, exactly once', () => {
+  for (const delay of [0.2, 15]) {
+    const s = create();
+    advance(s, delay);
+    intervene(s);
+    assert.equal(s.ActiveRadio.Cue.Id,'prolog_shadow_order');
+    intervene(s);
+    advance(s, 3.45);
+    assert.ok(wraithReveal(s) > 0 && wraithReveal(s) < 1);
+    assert.equal(s.ActiveRadio.Cue.Text, 'Banshee online.');
+    assert.match(s.ActiveRadio.Cue.Channel, /AN SILEX/);
+    advance(s, 11);
+    const calls = s.AudioCues.map(c=>c.fields?.[0]).filter(c=>c?.Id);
+    assert.deepEqual(calls.filter(c=>c.Faction!==5).slice(0,4).map(c=>c.Id), [
+      'prolog_00_banshee_online','prolog_00b_banshee_support','prolog_00c_claire_contact','prolog_01_wraith_init'
+    ]);
+    assert.equal(calls.filter(c=>c.Id==='prolog_shadow_order').length,1);
+    assert.ok(s.Flights.some(f => f.OnWing));
+  }
 });
 
 test('skipping the opening before or during the signal starts Wraith radio without replay or delay', () => {
@@ -280,11 +302,12 @@ test('cruisers arrive with dressed escorts, halt 2000 m out and hold the main ba
   });
   assert.equal(burning, 0);
   assert.ok(s.BatteryHits > 100);
-  assert.ok(s.FireFreeAt > 150 && s.Beats & beatBowCut);
+  assert.ok(s.FireFreeAt > s.WaveAt && s.Beats & beatBowCut);
   assert.ok(wolfram.Hull <= wolfram.MaxHull * 0.35);
   const heavy = s.Enemies.filter(e => e.Role === capital);
-  assert.deepEqual(heavy.map(e => e.Name), ['AETHER Tilgung', 'AETHER Storno', 'AETHER Regress']);
-  for (const e of heavy) {
+  assert.deepEqual(heavy.slice(0,3).map(e => e.Name), ['AETHER Tilgung', 'AETHER Storno', 'AETHER Regress']);
+  assert.ok(heavy.length > 3, 'further capital ships come through the corridor');
+  for (const e of heavy.slice(0,3)) {
     assert.ok(Math.abs(dist(e.Position, e.Station)) < 5);
     assert.ok(fleetCenter.Z - e.Position.Z > capitalLine - 150);
   }
@@ -338,7 +361,7 @@ const chronicle = (() => {
   return { s, beats, radio, events, gaps, pierced, tugFloor, flagshipBeforeBreach, wolframMovedAt };
 })();
 
-test('every radio call has its moment on the battlefield, in script order', () => {
+test('combat reports follow observed hits and orders precede their execution', () => {
   const { s, beats, radio, events, wolframMovedAt } = chronicle;
   const starts = id => radio[scriptLines.find(l => l.Id.startsWith(id)).Id];
   const ends = id => starts(id) + scriptLines.find(l => l.Id.startsWith(id)).Duration;
@@ -349,12 +372,11 @@ test('every radio call has its moment on the battlefield, in script order', () =
   // Bora calls two swarms from above; Hagel drops its stores.
   near(beats[beatDive], starts('prolog_06'));
   near(beats[beatSalvo], starts('prolog_08'));
-  // The drones reach the tug before anyone reports it.
-  assert.ok(beats[beatTankHit] >= events.wave2 + 7 && beats[beatTankHit] <= events.wave2 + 14.1);
-  near(starts('prolog_09'), beats[beatTankHit]);
+  // It takes a real bomb impact to break the tank. The second takes out the drive.
+  assert.ok(beats[beatTankHit] > events.wave2 + 15);
+  assert.ok(starts('prolog_09') >= beats[beatTankHit] - 0.1);
   near(beats[beatTurnAway], starts('prolog_10'));
-  // The disabled tug draws TARIFF-04’s attention to the unmarked fighter.
-  assert.ok(beats[beatTugDown] >= ends('prolog_10') - 0.11 && beats[beatTugDown] < ends('prolog_10') + 2.6);
+  assert.ok(beats[beatTugDown] > beats[beatTankHit]);
   assert.ok(beats[beatTugDown] < ends('prolog_11'));
   near(events.marked, ends('prolog_12'));
   // AUDIT-09 first sends a single executor. The hunter pair follows once the duel is
@@ -362,24 +384,19 @@ test('every radio call has its moment on the battlefield, in script order', () =
   near(events.duel, events.marked);
   assert.ok(events.hunters > events.marked + 1);
   assert.ok(events.hunters <= Math.min(events.marked + 60, (events.duelOver ?? Infinity) + 22) + 0.11);
-  near(beats[beatClaireHit], starts('prolog_12b'));
+  if (beats[beatClaireHit]) assert.ok(starts('prolog_12b') >= beats[beatClaireHit] - 0.1);
   near(events.fireFree, ends('prolog_15'));
-  // The Panthers cut the Bollwerk, Hagel reports it, Brenner urges Reyes to flee, then Silex is trapped.
-  assert.ok(beats[beatBowCut] > events.fireFree + 1 && beats[beatBowCut] <= events.fireFree + 9.1);
-  near(starts('prolog_16_'), beats[beatBowCut]);
-  near(beats[beatClaireTrapped], starts('prolog_16b'));
-  assert.ok(starts('prolog_16b') >= ends('prolog_16a') - 0.11);
-  for (const id of ['prolog_12c_bora_malfunction', 'prolog_16a_bollwerk_flee', 'prolog_16c_kranich_surrender', 'prolog_16d_aether_reject', 'prolog_16e_hagel_panic']) {
-    assert.ok(id in radio, `expected ${id} to play`);
-    assert.ok(radio[id] < events.breach, `expected ${id} before breach`);
+  // The bow only fails under sustained fire. Optional distress calls depend on damage.
+  assert.ok(beats[beatBowCut] > events.fireFree);
+  assert.ok(starts('prolog_16_') >= beats[beatBowCut] - 0.11);
+  assert.ok(starts('prolog_16a') >= ends('prolog_16_') - 0.11);
+  if (beats[beatClaireTrapped]) assert.ok(starts('prolog_16b') >= beats[beatClaireTrapped] - 0.1);
+  for (const id of ['prolog_16a_bollwerk_flee', 'prolog_16c_kranich_surrender', 'prolog_16d_aether_reject']) {
+    assert.ok(id in radio && radio[id] < events.breach, `expected ${id} before breach`);
   }
   near(starts('prolog_17'), events.breach);
   assert.ok(events.flagshipLost < starts('prolog_18') && events.claireLost > starts('prolog_18'));
-  const order = Object.entries(radio).sort((a, b) => a[1] - b[1]).map(([id]) => id);
-  const script = scriptLines.map(l => l.Id).filter(id => id in radio);
-  // The coffee line is the one that moves: it follows the pursuer's end.
-  const fixed = ids => ids.filter(id => id !== 'prolog_07b_beryllium_banter' && id !== 'prolog_13_wraith_shields');
-  assert.deepEqual(fixed(order), fixed(script));
+  assert.ok(starts('prolog_19') >= ends('prolog_18') - 0.11);
   assert.equal(phaseTag(s.Phase), 2);
   assert.equal(s.EarlyDeath, false);
 });
@@ -396,17 +413,19 @@ test('the FTA formation stays spread out and no hull is ever flown through', () 
   assert.ok(gaps['Bora-Silex'] > 39 && gaps['Bora-Hagel'] > 39 && gaps['Silex-Hagel'] > 29);
 });
 
-test('the tug holds until TARIFF-04 writes it off, and the flagship breaks on schedule without relief', () => {
+test('unopposed bombers disable Kranich and sustained pressure breaches the Merian', () => {
   const { s, events, tugFloor, flagshipBeforeBreach } = chronicle;
   const tug = s.Allies[2];
   assert.ok(tugFloor >= 0.3 - 1e-9);
   assert.ok(Math.abs(tug.Hull - tug.MaxHull * 0.12) < 1e-9 && tug.Alive);
-  assert.ok(Math.abs(events.breach - 225) < 0.06);
-  assert.ok(flagshipBeforeBreach < 215 && flagshipBeforeBreach >= 205);
-  assert.ok(Math.abs(s.BattleTime - escalationFinalHit) < 0.06);
+  assert.ok(events.breach > events.fireFree && events.breach < 300);
+  // The breach comes at 110 points. The last hit may land just after that check.
+  assert.ok(flagshipBeforeBreach > 100 && flagshipBeforeBreach < 150);
+  assert.ok(s.BreachHull <= 110);
+  assert.ok(Math.abs(s.BattleTime - events.breach - finalSequenceDuration) < 0.06);
 });
 
-test('each heavy ship the pilot destroys buys the flagship time, twenty seconds at most', () => {
+test('each destroyed line ship removes firepower and adds a capped repair credit', () => {
   const breach = kills => {
     const s = battle();
     fight(s, 400, emptyInput, () => {
@@ -421,13 +440,12 @@ test('each heavy ship the pilot destroys buys the flagship time, twenty seconds 
       }
     });
     assert.equal(s.HeavyKills, kills);
-    assert.ok(Math.abs(s.BattleTime - s.EscalationAt - (escalationFinalHit - 225)) < 0.06);
-    return s.EscalationAt;
+    assert.ok(Math.abs(s.BattleTime - s.EscalationAt - finalSequenceDuration) < 0.06);
+    return s;
   };
-  // A Serval buys 3 s, a Gepard 5 s; four and two of them would make 22 s.
-  assert.equal(breach(1), 228);
-  assert.equal(breach(2), 233);
-  assert.equal(breach(6), 245);
+  const one = breach(1), two = breach(2), six = breach(6);
+  assert.deepEqual([one.Relief, two.Relief, six.Relief], [3, 8, 20]);
+  assert.ok(six.EscalationAt > chronicle.events.breach + 10, 'taking out the line buys time');
 });
 
 test('only heavy torpedoes penetrate a frigate or cruiser, including at one hull point', () => {
@@ -684,7 +702,7 @@ test('the opening boost path clears the Osmium observatory', () => {
   assert.ok(s.Wraith.Position.Y + underside > dome);
 });
 
-test('Claire trails to port, flies through a turn with inertia and rejoins after a boost', () => {
+test('Claire pulls ahead to port, flies through a turn with inertia and rejoins in view after a boost', () => {
   const s = battle(), w = s.Wraith, c = s.Allies[4];
   // Measure formation flying without a new intercept pulling her off station.
   s.ReinforceAt = Infinity;
@@ -694,14 +712,14 @@ test('Claire trails to port, flies through a turn with inertia and rejoins after
   for (let i=0; i<720; i++) {
     const last = c.Position, velocity = s.ClaireVelocity;
     step(s, {...emptyInput, Throttle:0.65, Yaw:i<72 ? 0.66 : 0, Roll:i<95 ? 0.75 : 0, Boost:i>=90 && i<228}, tick);
-    assert.ok(dist(last,c.Position) <= tick*245.01);
-    assert.ok(dist(velocity,s.ClaireVelocity) <= tick*195.01);
-    assert.ok(dist(c.Position,w.Position) >= 120);
+    assert.ok(dist(last,c.Position) <= tick*310.01);
+    assert.ok(dist(velocity,s.ClaireVelocity) <= tick*320.01);
+    assert.ok(dist(c.Position,w.Position) >= 100);
   }
   const q = w.Rotation, p = c.Position, a = w.Position;
   const local = rotate({X:-q.X,Y:-q.Y,Z:-q.Z,W:q.W}, new Vec3(p.X-a.X,p.Y-a.Y,p.Z-a.Z));
   assert.ok(dist(before,c.Position) > 400);
-  assert.ok(local.Z > 60 && dist(p,a) > 175 && dist(p,a) < 225, 'back on the player’s aft quarter');
+  assert.ok(local.X < -50 && local.Z < -90 && dist(p,a) > 130 && dist(p,a) < 190, 'back ahead of the port wing');
 });
 
 test('Claire can engage a fighter across the bow from her own flank without crossing the sight', () => {
@@ -898,11 +916,11 @@ test('Early fatal hit clamps Wraith hull to 5%, skips prolog_17..19, and trigger
   assert.ok(s.JumpChargeEmitted);
 });
 
-test('Timed scripted escalation triggers prolog_17..19 and forces EmergencyJump', () => {
+test('Fleet collapse triggers prolog_17..19 and forces EmergencyJump', () => {
   const s = create();
   skipOpening(s);
   // Keep Wraith topped up to survive past escalation
-  const totalSteps = Math.ceil((escalationFinalHit + 2.0) / 0.1);
+  const totalSteps = 300 / 0.1;
   for (let i = 0; i < totalSteps && phaseTag(s.Phase) === 1; i++) {
     s.Wraith.Shield = s.Wraith.MaxShield;
     s.Wraith.Hull = s.Wraith.MaxHull;
@@ -1047,7 +1065,7 @@ function mp3Seconds(buf) {
 }
 
 test('all existing radio clips have a short gap to the next voice', () => {
-  for (const { Id, Duration } of scriptLines) {
+  for (const { Id, Duration } of [...scriptLines, ...squadLines]) {
     if (Id === 'prolog_00_banshee_online' && awaitingVoice(Id)) continue;
     const seconds = mp3Seconds(readFileSync(new URL('../../public/assets/sfx/' + Id + '.mp3', import.meta.url)));
     assert.ok(Duration >= seconds + 0.3 && Duration <= seconds + 0.5, Id);
@@ -1118,7 +1136,7 @@ test('boost turns back at the edge without a speed discontinuity', () => {
   assert.ok(farthest < 4300 && returned);
 });
 
-test('the wing rescue follows the introduction even with rapid kills, then Claire drifts and finishes her warning', () => {
+test('the wing rescue follows the introduction even with rapid kills and Claire stays in the fight', () => {
   const s = battle();
   const claire = s.Allies.find(a => a.Callsign.includes('Silex'));
   const flagship = s.Allies.find(a => a.Callsign.includes('Merian'));
@@ -1144,7 +1162,7 @@ test('the wing rescue follows the introduction even with rapid kills, then Clair
     const line = s.ActiveRadio?.Cue.Id;
     if (line !== last && line?.includes('beryllium')) heard.push(line);
     last = line;
-    if (s.BattleTime < 55) {
+    if (!s.TriggeredRadio.has('prolog_07_beryllium_wing') || s.BattleTime < 40) {
       assert.equal(s.Wave, 1);
       assert.equal(s.PursuerIdx, -1);
     }
@@ -1162,29 +1180,29 @@ test('the wing rescue follows the introduction even with rapid kills, then Clair
       if (claire.Alive) warning += tick;
     }
   }
-  assert.deepEqual(heard, scriptLines.filter(l => l.Id.includes('beryllium')).map(l => l.Id));
-  assert.ok(sawTarget && s.ClaireCovered && sawDrift);
+  assert.deepEqual(heard, ['prolog_07_beryllium_wing','prolog_07b_beryllium_banter','prolog_18_beryllium_lost']);
+  assert.ok(sawTarget && s.ClaireCovered && !sawDrift);
   assert.ok(warning >= 5.8 && !claire.Alive);
-  assert.ok(Math.abs(s.EscalationAt - (s.WaveAt + 80 + s.Relief)) < tick);
+  assert.ok(s.BreachHull <= 110);
   assert.ok(!s.EarlyDeath && s.FinalHitApplied);
 });
 
-test('Claire finishes her five transmissions and Kestrel records her as missing after the loss of B-2', () => {
+test('without rescue Claire omits the coffee promise and Kestrel records her as missing', () => {
   const s = create();
   skipOpening(s);
   const claire = s.Allies.find(a => a.Callsign.includes('Silex'));
   assert.ok(claire && claire.Alive);
   assert.equal(flightLog(s), tally(s));
-  const totalSteps = Math.ceil((escalationFinalHit + 2.0) / 0.1);
+  const totalSteps = 300 / 0.1;
   for (let i = 0; i < totalSteps && phaseTag(s.Phase) === 1; i++) {
     s.Wraith.Shield = s.Wraith.MaxShield;
     s.Wraith.Hull = s.Wraith.MaxHull;
     step(s, emptyInput, 0.1);
   }
   assert.ok(s.TriggeredRadio.has('prolog_07_beryllium_wing'));
-  assert.ok(s.TriggeredRadio.has('prolog_07b_beryllium_banter'));
-  assert.ok(s.TriggeredRadio.has('prolog_12b_beryllium_hit'));
-  assert.ok(s.TriggeredRadio.has('prolog_16b_beryllium_trapped'));
+  assert.equal(s.TriggeredRadio.has('prolog_07b_beryllium_banter'), false);
+  assert.equal(s.TriggeredRadio.has('prolog_12b_beryllium_hit'), !!(s.Beats & beatClaireHit));
+  assert.equal(s.TriggeredRadio.has('prolog_16b_beryllium_trapped'), !!(s.Beats & beatClaireTrapped));
   assert.ok(s.TriggeredRadio.has('prolog_18_beryllium_lost'));
   assert.equal(claire.Alive, false);
   assert.equal(claire.Hull, 0);
@@ -1365,6 +1383,7 @@ test('the Wraith waits cloaked, drops the field with the last cut and only then 
   const s = create();
   assert.equal(wraithReveal(s), 0);
   advance(s, 12.8);
+  command(s);
   // Cloaked through the whole opening, also in the wide shot of the formation.
   assert.equal(wraithReveal(s), 0);
   let last = 0, rings = 0, hadRing = false, litAt = null, shownAt = null;
@@ -1399,7 +1418,9 @@ test('the opening is staged in the engine and hands over to a battle already und
   advance(s, 4);
   // No film lies over the opening any more: the engine shows the real formation.
   assert.deepEqual(reel(s), { file: '', time: 0, show: 0 });
-  advance(s, 12.3);
+  advance(s, 8.5);
+  command(s);
+  advance(s, 3.9);
   assert.equal(phaseTag(s.Phase), 1);
   assert.equal(s.FromFilm, true);
   assert.equal(reel(s).show, 0);
@@ -1419,6 +1440,7 @@ test('the first wave flies in from far out as one strike group and opens fire fr
   const shape = () => s.Enemies.map(e => far(e.Position, s.Enemies[0].Position));
   let last = Infinity, firstBolt = null, firstHit = null, group = null;
   for (let i = 0; i < 16 * 20 - 1; i++) {
+    if (i===248) command(s);
     step(s, emptyInput, 0.05);
     const lead = far(s.Enemies[0].Position, flagshipAt);
     assert.ok(lead < last, 'the wave closes in all the time');
@@ -1451,13 +1473,15 @@ test('the opening changes nothing about the battle that follows', () => {
   // Only the salvo that is in flight at the hand-over is left; it was already in the picture.
   let inFlight = [], others = 0;
   while (phaseTag(watched.Phase) === 0) {
+    if (!watched.Intervention && watched.PhaseTime >= 12.4) intervene(watched);
     inFlight = watched.Bolts.filter(b => b.Team === 2).map(b => ({ ...b.Position }));
     others = watched.Bolts.length - inFlight.length;
     step(watched, emptyInput, 1 / 120);
   }
   assert.equal(others, 0);
   assert.equal(inFlight.length, 10);
-  assert.ok(Math.abs(watched.TotalTime - 16) < 0.01);
+  // Holding, releasing the order and crossing the cut each quantize to a frame.
+  assert.ok(Math.abs(watched.TotalTime - 16 - lineDuration('prolog_shadow_order')) < 3 / 120);
   const salvo = watched.Bolts.filter(b => b.Team === 2);
   assert.equal(salvo.length, 10);
   for (let i = 0; i < 10; i++) assert.ok(far(salvo[i].Position, inFlight[i]) < 4, `bolt ${i} continues its path`);
@@ -1484,12 +1508,13 @@ test('the Wraith waits behind the formation with Claire and arrives at battle sp
   advance(s, 6);
   const hold = { ...s.Wraith.Position };
   const claire = s.Allies[4];
-  // Behind and above the flagship, Claire on the port wing as in the battle.
-  assert.ok(hold.Z > 100 && hold.Y > 60);
-  assert.deepEqual([claire.Position.X - hold.X, claire.Position.Y - hold.Y, claire.Position.Z - hold.Z], [-108, 24, 82]);
+  // The cloaked flight watches from far behind; Claire already fights close to the fleet.
+  assert.ok(hold.Z > 340 && hold.Y > 60);
+  assert.ok(claire.Position.Z < hold.Z - 150);
   advance(s, 6.8);
   assert.deepEqual({ ...s.Wraith.Position }, hold, 'still waiting while the salvos come in');
   assert.equal(s.Wraith.Boost, 0);
+  command(s);
   // Engines light with the last cut; the run ends at the battle start with the battle's speed.
   let speed = 0;
   while (phaseTag(s.Phase) === 0) {
@@ -1499,7 +1524,7 @@ test('the Wraith waits behind the formation with Claire and arrives at battle sp
   }
   assert.ok(Math.abs(speed - 45) < 1, `arrives at ${speed.toFixed(1)} m/s`);
   assert.deepEqual({ ...s.Wraith.Velocity }, { X: 0, Y: 0, Z: -45 });
-  assert.ok(Math.abs(claire.Position.X - s.Wraith.Position.X + 108) < 1e-9);
+  assert.deepEqual([claire.Position.X - s.Wraith.Position.X, claire.Position.Y - s.Wraith.Position.Y, claire.Position.Z - s.Wraith.Position.Z], [-108, 24, 82]);
 });
 
 test('one continuous silent jump reel matches the cues frame by frame', () => {
