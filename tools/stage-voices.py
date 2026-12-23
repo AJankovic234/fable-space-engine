@@ -9,7 +9,7 @@ Beispiele:
   py tools/stage-voices.py --list
   py tools/stage-voices.py --dry-run --engine compare
   py tools/stage-voices.py --init-refs
-  py tools/stage-voices.py --engine compare --takes 2 --only kestrel_wake_01_voss kestrel_wake_06_voss
+  py tools/stage-voices.py --takes 3 --only kestrel_wake_01_voss kestrel_wake_06_voss
   py tools/stage-voices.py --qa [--asr]
   py tools/stage-voices.py --html-preview
   py tools/stage-voices.py --select kestrel_wake_06_voss:voxtral_take_02
@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 import wave
@@ -49,15 +50,13 @@ STAGING_DIR = ROOT / "artifacts" / "voices-staging"
 TAKES_DIR = STAGING_DIR / "takes"
 MANIFEST_FILE = STAGING_DIR / "manifest.json"
 PREVIEW_HTML = STAGING_DIR / "preview.html"
-FALLBACK_EL_KEY = Path(r"E:\Godot_Signal_Lost\signal_lost\tools\sfx\api_key.txt")
 
 GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 GEMINI_TTS_MODEL = "gemini-3.8-flash-tts"
 MISTRAL_SPEECH_URL = "https://api.mistral.ai/v1/audio/speech"
-VOXTRAL_MODEL = "voxtral-mini-tts-3-0"
+VOXTRAL_MODEL = "voxtral-mini-tts-3-1"
 ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech"
-ELEVENLABS_TTS_MODEL = "eleven_multilingual_v2"
-ELEVENLABS_DEFAULT_VOICE = "onwK4e9ZLuTAKqWW03F9"  # Daniel (Fallback, konfigurierbar über ELEVENLABS_VOICE_ID)
+ELEVENLABS_TTS_MODEL = "eleven_v4"
 
 
 def _ffmpeg_exe() -> str:
@@ -131,8 +130,6 @@ def _env_keys() -> dict[str, str]:
     gemini = _env_get("GEMINI_API_KEY") or _env_get("GOOGLE_API_KEY")
     mistral = _env_get("MISTRAL_API_KEY")
     eleven = _env_get("ELEVENLABS_API_KEY") or _env_get("XI_API_KEY")
-    if not eleven and FALLBACK_EL_KEY.exists():
-        eleven = FALLBACK_EL_KEY.read_text(encoding="utf-8").strip()
     return {"gemini": gemini, "voxtral": mistral, "elevenlabs": eleven}
 
 
@@ -182,7 +179,7 @@ def _write_wav(path: Path, raw: bytes, default_sr: int = 24000) -> None:
         tmp_mp3.write_bytes(raw)
         subprocess.run(
             [_ffmpeg_exe(), "-y", "-v", "error", "-i", str(tmp_mp3),
-             "-ar", str(default_sr), "-ac", "1", "-c:a", "pcm_s16le", str(path)],
+             "-ac", "1", "-c:a", "pcm_s16le", str(path)],
             check=True,
         )
         tmp_mp3.unlink(missing_ok=True)
@@ -192,6 +189,20 @@ def _write_wav(path: Path, raw: bytes, default_sr: int = 24000) -> None:
         wf.setsampwidth(2)
         wf.setframerate(default_sr)
         wf.writeframes(raw)
+
+
+def _post(url: str, headers: dict[str, str], payload: dict[str, Any]) -> bytes:
+    for attempt in range(6):
+        req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+                                     headers={"Content-Type": "application/json", **headers}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=90) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as err:
+            if err.code not in (429, 500, 502, 503) or attempt == 5:
+                raise RuntimeError(f"HTTP {err.code}: {err.read()[:300].decode('utf-8', 'replace')}") from None
+            time.sleep(2 ** attempt)
+    raise AssertionError
 
 
 def _synth_gemini(api_key: str, char: dict[str, Any], clip: dict[str, Any]) -> bytes:
@@ -209,14 +220,7 @@ def _synth_gemini(api_key: str, char: dict[str, Any], clip: dict[str, Any]) -> b
         "response_format": {"type": "audio"},
         "generation_config": {"speech_config": [{"voice": char["gemini_voice"]}]},
     }
-    req = urllib.request.Request(
-        GEMINI_INTERACTIONS_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=90) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
+    data = json.loads(_post(GEMINI_INTERACTIONS_URL, {"x-goog-api-key": api_key}, payload))
     raw = _extract_audio_b64(data)
     if not raw:
         raise RuntimeError(f"Gemini TTS lieferte kein Audio: {list(data.keys())}")
@@ -228,6 +232,7 @@ def _synth_voxtral(api_key: str, char: dict[str, Any], clip: dict[str, Any]) -> 
     payload: dict[str, Any] = {
         "model": VOXTRAL_MODEL,
         "input": clip.get("voxtral_input") or (clip.get("phonetic_text") or clip["text"]),
+        "language": "de",
         "response_format": "wav",
         "expressiveness": expr,
     }
@@ -238,39 +243,28 @@ def _synth_voxtral(api_key: str, char: dict[str, Any], clip: dict[str, Any]) -> 
         payload["voice_id"] = char["voxtral_preset"]
     else:
         raise FileNotFoundError(f"Clean-Ref fehlt für {char['id']}: {ref_rel} (erst --init-refs ausführen)")
-    req = urllib.request.Request(
-        MISTRAL_SPEECH_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=90) as resp:
-        raw = resp.read()
-        if raw[:4] == b"RIFF":
-            return raw
-        data = json.loads(raw.decode("utf-8"))
-        b64 = data.get("audio_data") or data.get("audio")
-        if not b64:
-            raise RuntimeError(f"Voxtral TTS lieferte kein audio_data: {list(data.keys())}")
-        return base64.b64decode(b64)
+    raw = _post(MISTRAL_SPEECH_URL, {"Authorization": f"Bearer {api_key}"}, payload)
+    if raw[:4] == b"RIFF":
+        return raw
+    data = json.loads(raw)
+    b64 = data.get("audio_data") or data.get("audio")
+    if not b64:
+        raise RuntimeError(f"Voxtral TTS lieferte kein audio_data: {list(data.keys())}")
+    return base64.b64decode(b64)
 
 
 def _synth_elevenlabs(api_key: str, char: dict[str, Any], clip: dict[str, Any]) -> bytes:
-    voice_id = (os.environ.get("ELEVENLABS_VOICE_ID") or char.get("elevenlabs_voice_id") or ELEVENLABS_DEFAULT_VOICE).strip()
-    text = clip.get("phonetic_text") or clip["text"]
+    # Same direction as Voxtral, in the [warm] notation of Eleven v4. It has no tag for the pace.
+    text = clip.get("voxtral_input") or clip.get("phonetic_text") or clip["text"]
+    text = re.sub(r"\[pace=\w+\]\s*", "", re.sub(r"\[emotion=(\w+)\]", r"[\1]", text))
     payload = {
         "text": text,
         "model_id": ELEVENLABS_TTS_MODEL,
-        "voice_settings": {"stability": 0.55, "similarity_boost": 0.78, "style": 0.15},
+        "language_code": "de",
+        "voice_settings": {"stability": 0.5, "similarity_boost": 0.75},
     }
-    req = urllib.request.Request(
-        f"{ELEVENLABS_TTS_URL}/{voice_id}?output_format=mp3_44100_128",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "xi-api-key": api_key},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=90) as resp:
-        return resp.read()
+    url = f"{ELEVENLABS_TTS_URL}/{char['elevenlabs_voice_id']}?output_format=mp3_44100_128"
+    return _post(url, {"xi-api-key": api_key}, payload)
 
 
 def cmd_list(bible: dict[str, Any], manifest: dict[str, Any]) -> int:
@@ -627,7 +621,8 @@ def main() -> int:
     ap.add_argument("--list", action="store_true", help="Voice Bible & Staging-Status anzeigen (0 Credits).")
     ap.add_argument("--dry-run", action="store_true", help="Geplante Generierungen anzeigen (0 Credits).")
     ap.add_argument("--init-refs", action="store_true", help="Unveränderliche 24-kHz-Clean-Refs anlegen.")
-    ap.add_argument("--engine", choices=["gemini", "voxtral", "elevenlabs", "compare"], default="compare")
+    ap.add_argument("--engine", choices=["gemini", "voxtral", "elevenlabs", "compare"], default="voxtral",
+                    help="Voxtral ist die Hauptstimme (Standard), compare nimmt alle.")
     ap.add_argument("--takes", type=int, default=2, help="Anzahl Takes pro Engine (Standard: 2).")
     ap.add_argument("--only", nargs="*", help="Nur bestimmte Clip-IDs (Präfix oder exakt).")
     ap.add_argument("--qa", action="store_true", help="Alle gestagten Takes mit story-media-qa.py prüfen.")

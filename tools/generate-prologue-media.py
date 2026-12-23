@@ -18,7 +18,7 @@ Three stages (run independently or together):
                public/assets/sfx/<clipId>.mp3
 
   2b. --voxtral Generate all 31 German voiceover clips (prolog_01..prolog_28)
-               via Mistral Voxtral 3 (voxtral-mini-tts-3-0) with inline
+               via Mistral Voxtral 3 (voxtral-mini-tts-3-1) with inline
                emotion/pace tags, per-character ref_audio cloning from clean
                German samples, emotional fr_marie_* presets for Claire (Silex),
                combat-radio compression/beds, and hard analog cutoffs ->
@@ -48,10 +48,12 @@ from __future__ import annotations
 import argparse
 import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import importlib.util
 import json
 import mimetypes
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -71,7 +73,7 @@ FILES_DOWNLOAD_BASE = "https://generativelanguage.googleapis.com/download/v1beta
 DEFAULT_TTS_MODEL = "gemini-3.8-flash-tts"
 DEFAULT_VIDEO_MODEL = "gemini-omni-1.2-flash"
 MISTRAL_SPEECH_URL = "https://api.mistral.ai/v1/audio/speech"
-DEFAULT_VOXTRAL_MODEL = "voxtral-mini-tts-3-0"
+DEFAULT_VOXTRAL_MODEL = "voxtral-mini-tts-3-1"
 DEFAULT_VOXTRAL_VOICE = "fr_marie_neutral"
 ELEVENLABS_SFX_URL = "https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128"
 DEFAULT_ELEVENLABS_SFX_MODEL = "eleven_text_to_sound_v3"
@@ -116,41 +118,67 @@ ELEVENLABS_SFX_CLIPS: list[tuple[str, float, float, str]] = [
 ]
 
 # --------------------------------------------------------------------------------------
-#  31 Mistral Voxtral 3 (voxtral-mini-tts-3-0) clips for the entire Prologue
+#  Mistral Voxtral 3.1 (voxtral-mini-tts-3-1) clips for the prologue and the Kestrel scene.
+#  The words must match the cues in PrologueSimulation.fs and KestrelWake.fs.
 #  Voice spec:
-#    ("preset", voice_id)                 -> built-in Mistral voice preset
-#    ("ref", filename, start_s, dur_s)    -> cloned via ref_audio (pre-cached in RAM
-#                                            before any prolog_*.mp3 is overwritten!)
+#    ("char", id)          -> voice of that character in tools/voice-bible.json
+#    ("preset", voice_id)  -> built-in Mistral voice preset (Claire changes with her mood)
 #
 #  Tuple: (stem, voice_spec, voxtral_input, expressiveness, flags)
 #    flags is a set/string containing any of:
 #      "battle" -> speech compression + RMS punch for combat clarity
 #      "alarm"  -> subtle (-24 dB) muffled bridge/cockpit stress bed
 #      "cutoff" -> hard mid-breath VHF static drop at end of line
+#      "cut240" -> with "cutoff": drop the last 240 ms of speech first, so the break falls inside the last word
 # --------------------------------------------------------------------------------------
 VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
+    # --- Banshee and wing, private channel ---
+    ("prolog_shadow_two", ("char", "wing_two"),
+     "[emotion=calm][pace=moderate] Zwei an Führung. Tarnung steht. Die sehen uns nicht.",
+     2.0, ""),
+    ("prolog_shadow_three", ("char", "wing_three"),
+     "[emotion=tense][pace=fast] Drei an Führung. Die zerlegen die Eskorte. [emotion=urgent][pace=fast] Greifen wir ein?",
+     2.6, ""),
+    ("prolog_shadow_order", ("char", "banshee"),
+     "[emotion=determined][pace=moderate] Tarnung aufheben. Wir greifen ein.",
+     1.5, ""),
+    ("prolog_00_banshee_online", ("char", "banshee"),
+     "[emotion=calm][pace=moderate] Banshee online.",
+     1.5, ""),
+    ("prolog_00b_banshee_support", ("char", "banshee"),
+     "[emotion=calm][pace=fast] Wir sind hier, um zu unterstützen.",
+     1.5, ""),
+    ("prolog_00c_claire_contact", ("preset", "fr_marie_excited"),
+     "[emotion=surprised][pace=fast] Was? Wo kommt ihr denn plötzlich her? [emotion=urgent][pace=fast] Ach, egal! Hier Silex. Nehmt mir die zwei vom Heck!",
+     3.4, "battle"),
+    ("prolog_shadow_loss2", ("char", "wraith"),
+     "[emotion=calm][pace=moderate] Zwei. Signal verloren.",
+     1.4, ""),
+    ("prolog_shadow_loss3", ("char", "wraith"),
+     "[emotion=calm][pace=moderate] Drei. Signal verloren.",
+     1.4, ""),
     # --- WRAITH-SYSTEM (calm, clinical, dry, zero radio bed) ---
-    ("prolog_01_wraith_init", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+    ("prolog_01_wraith_init", ("char", "wraith"),
      "[emotion=calm][pace=moderate] Gefechtsmodus aktiv. Transponder unterdrückt. Waffensysteme bereit.",
      1.4, ""),
     # --- FTA MERIAN (Reyes) ---
-    ("prolog_02_osm_ambush", ("ref", "story_act3_lind.wav", 1.2, 5.5),
+    ("prolog_02_osm_ambush", ("char", "reyes"),
      "[emotion=urgent][pace=fast] Merian an gesamten Verband — AETHER-Kontakte aus dem toten Winkel! [emotion=surprised][pace=fast] Wie zum Teufel haben die uns hier draußen geortet?! [emotion=urgent][pace=fast] Alle Schiffe, sofort Gefechtsformation!",
      3.7, "battle,alarm"),
     # --- FTA BOLLWERK (Brenner) ---
-    ("prolog_03_wolfram_flank", ("ref", "prolog_14_wolfram_capitals.mp3", 0.2, 5.0),
+    ("prolog_03_wolfram_flank", ("char", "brenner"),
      "[emotion=determined][pace=fast] Bollwerk hat verstanden! Ich schieb den Brechkopf vor eure Steuerbordflanke — die müssen erst durch zehn Meter Stahl, bevor die an eure Kuppel kommen!",
      3.6, "battle"),
     # --- AETHER TARIFF-04 (imperious, demanding, condescending) ---
-    ("prolog_04_aether_tariff_open", ("ref", "story_vance_intro.wav", 0.2, 6.2),
+    ("prolog_04_aether_tariff_open", ("char", "tariff"),
      "[emotion=stern][pace=moderate] Hier Tariff Vier. Triebwerke aus. Waffen sichern.",
      2.45, "aether"),
     # --- AETHER AUDIT-09 (cold sneering contempt) ---
-    ("prolog_05_aether_audit_open", ("ref", "story_vance_taunt.mp3", 0.2, 5.5),
-     "[emotion=cold][pace=moderate] Tariff Vier, die fliegen weiter. Keine Gefangenen.",
+    ("prolog_05_aether_audit_open", ("char", "audit"),
+     "[emotion=cold][pace=fast] Tariff Vier, die fliegen weiter. Keine Gefangenen.",
      2.45, "aether"),
     # --- BORA (corvette pilot) ---
-    ("prolog_06_rhodium_swarms", ("ref", "story_sera_ghosts.wav", 0.4, 5.8),
+    ("prolog_06_rhodium_swarms", ("char", "bora"),
      "[emotion=urgent][pace=fast] Hier Bora! Zwei Schwärme Abfangjäger stürzen von oben rein! Die kleben sich direkt an Silex — deckt ihre Flanke!",
      3.6, "battle"),
     # --- SILEX (Claire) — French accent, emotional tragic arc ---
@@ -161,23 +189,23 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
      "[emotion=excited][pace=fast] Haha — magnifique! Hast du gesehen, wie der zerplatzt ist?! [emotion=happy][pace=moderate] Wenn wir hier lebend rauskommen, schuldest du mir ’nen echten Kaffee auf der Merian — [emotion=amused] kein Dock-Zeug!",
      3.5, "battle"),
     # --- HAGEL (heavy rocket fighter) ---
-    ("prolog_08_niob_salvo", ("ref", "story_kipper_drift.wav", 0.2, 5.5),
+    ("prolog_08_niob_salvo", ("char", "hagel"),
      "[emotion=tense][pace=fast] Hier Hagel, Außenlasten sind raus! [emotion=surprised][pace=fast] Aber das ist kein normaler Zollstreifen — seit wann schicken die für Schmuggelware ganze Jägerstaffeln?!",
      3.5, "battle"),
     # --- FTA KRANICH (damaged tug frigate) ---
-    ("prolog_09_iridium_hit", ("ref", "story_kaltstrom_tamm.mp3", 0.2, 5.8),
+    ("prolog_09_iridium_hit", ("char", "kranich"),
      "[emotion=anxious][pace=fast] Kranich unter schwerem Beschuss! Backbord-Tank hat ’nen Volltreffer — wir verlieren Schub! [emotion=urgent][pace=fast] Wenn uns keiner diese Bomber vom Hals hält, gehen wir hoch!",
      4.0, "battle,alarm"),
     # --- FTA MERIAN (Reyes) ---
-    ("prolog_10_osm_shields", ("ref", "story_act3_lind.wav", 0.3, 6.0),
+    ("prolog_10_osm_shields", ("char", "reyes"),
      "[emotion=tense][pace=fast] Kranich, sofort abdrehen hinter die Bollwerk! [emotion=urgent][pace=fast] Unsere Schilde fallen unter fünfzig — die legen jedes Langstreckenband mit Störträgern zu!",
      3.7, "battle"),
     # --- AETHER TARIFF-04 (condescending contempt) ---
-    ("prolog_11_aether_tariff_id", ("ref", "story_vance_intro.wav", 0.2, 6.2),
+    ("prolog_11_aether_tariff_id", ("char", "tariff"),
      "[emotion=confused][pace=moderate] Audit Neun, der schwarze Jäger … dem fehlt die Kennung.",
      2.45, "aether"),
     # --- AETHER AUDIT-09 (ruthless Borg-like erasure order) ---
-    ("prolog_12_aether_audit_writeoff", ("ref", "story_vance_taunt.mp3", 0.2, 5.5),
+    ("prolog_12_aether_audit_writeoff", ("char", "audit"),
      "[emotion=stern][pace=moderate] Dann wird ihn keiner vermissen. Vollzug Eins, abschießen.",
      2.45, "aether"),
     # --- SILEX (Claire) ---
@@ -185,27 +213,27 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
      "[emotion=angry][pace=fast] Merde! Steuerbord-Triebwerk brennt! Meine Schilde sind weg, ich krieg die nicht mehr aus dem Nacken — verdammt, das sind zu viele! [emotion=urgent][pace=fast] Ich halt die Linie… bleib bei der Merian, hörst du?!",
      4.0, "battle,alarm"),
     # --- BORA (malfunction & abort plea) ---
-    ("prolog_12c_bora_malfunction", ("ref", "story_sera_ghosts.wav", 0.4, 6.2),
+    ("prolog_12c_bora_malfunction", ("char", "bora"),
      "[emotion=anxious][pace=fast] Warnung — meine Feuerleitung ist tot! Die Sensoren spielen komplett verrückt, ich seh nur noch Störrauschen! [emotion=urgent][pace=fast] Merian, wir halten das nicht durch — wir müssen abbrechen und hier raus!",
      4.0, "battle,alarm"),
     # --- WRAITH-SYSTEM ---
-    ("prolog_13_wraith_shields", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+    ("prolog_13_wraith_shields", ("char", "wraith"),
      "[emotion=calm][pace=moderate] Schildintegrität kritisch. Feindliche Feuerleitung priorisiert diese Einheit.",
      1.4, ""),
     # --- FTA BOLLWERK (Brenner) ---
-    ("prolog_14_wolfram_capitals", ("ref", "prolog_14_wolfram_capitals.mp3", 0.2, 5.0),
+    ("prolog_14_wolfram_capitals", ("char", "brenner"),
      "[emotion=angry][pace=fast] Verdammt nochmal — AETHER-Kreuzer direkt voraus! Das ist ’ne ganze Sperrflotte! Alle Jäger, raus aus der Hauptachse!",
      4.0, "battle,alarm"),
     # --- AETHER TILGUNG (heavy cruiser — supreme imperial arrogance) ---
-    ("prolog_15_aether_smilodon", ("ref", "story_vance_intro.wav", 0.2, 6.2),
+    ("prolog_15_aether_smilodon", ("char", "tilgung"),
      "[emotion=cold][pace=moderate] Hier Sperrkreuzer Tilgung. Hauptbatterie auf die Merian. Feuer frei.",
      2.45, "aether_cap"),
     # --- HAGEL ---
-    ("prolog_16_niob_wolfram_burning", ("ref", "story_kipper_drift.wav", 0.2, 5.5),
+    ("prolog_16_niob_wolfram_burning", ("char", "hagel"),
      "[emotion=anxious][pace=fast] Bollwerk brennt! Der halbe Bug ist weg — oh Gott, die schneiden einfach durch uns durch!",
      4.0, "battle"),
     # --- FTA BOLLWERK (Brenner — reactor failure & urging Reyes to flee) ---
-    ("prolog_16a_bollwerk_flee", ("ref", "prolog_14_wolfram_capitals.mp3", 0.2, 5.2),
+    ("prolog_16a_bollwerk_flee", ("char", "brenner"),
      "[emotion=angry][pace=fast] Kühlkreislauf drei geplatzt — Reaktor geht durch! [emotion=anxious][pace=fast] Verdammt, die Ruder reagieren nicht mehr, meine Sprungberechnung hängt fest! Reyes — rettet die Merian, verschwindet verdammt noch mal ohne mich!",
      4.0, "battle,alarm"),
     # --- SILEX (Claire) ---
@@ -213,19 +241,19 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
      "[emotion=anxious][pace=fast] Nein, nein, nein… Druckabfall im Cockpit, Steuerung klemmt! [emotion=sad][pace=moderate] Ich komm hier nicht mehr raus… Mon dieu, mein Schub ist tot! [emotion=urgent][pace=fast] Banshee — dreh ab, ich zieh die Staffel auf mich…",
      4.0, "battle,alarm"),
     # --- FTA KRANICH (desperate surrender offer) ---
-    ("prolog_16c_kranich_surrender", ("ref", "story_kaltstrom_tamm.mp3", 0.2, 6.0),
+    ("prolog_16c_kranich_surrender", ("char", "kranich"),
      "[emotion=anxious][pace=fast] AETHER, hört auf — wir ergeben uns! Unsere Schilde sind unten, wir fahren alle Waffen runter! [emotion=urgent][pace=fast] Nehmt die Fracht, nehmt alles — lasst nur die Leute leben!",
      4.0, "battle,alarm"),
     # --- AETHER TILGUNG (cold Borg-style rejection of surrender) ---
-    ("prolog_16d_aether_reject", ("ref", "story_vance_intro.wav", 0.2, 6.2),
+    ("prolog_16d_aether_reject", ("char", "tilgung"),
      "[emotion=cold][pace=moderate] Kapitulation abgelehnt. Räumung fortsetzen.",
      2.45, "aether_cap"),
     # --- HAGEL (realization & panic) ---
-    ("prolog_16e_hagel_panic", ("ref", "story_kipper_drift.wav", 0.2, 5.7),
+    ("prolog_16e_hagel_panic", ("char", "hagel"),
      "[emotion=anxious][pace=fast] Die lassen niemanden raus! Mein Antrieb überhitzt — Notausstieg klemmt! [emotion=urgent][pace=fast] Alle fliehen, sofort auseinanderbrechen — die vernichten uns alle!",
      4.0, "battle,alarm"),
     # --- FTA MERIAN (Reyes) — hull breach cutoff ---
-    ("prolog_17_osm_breach", ("ref", "story_act3_lind.wav", 0.3, 6.0),
+    ("prolog_17_osm_breach", ("char", "reyes"),
      "[emotion=anxious][pace=fast] Hüllenbruch am Laborring! Die Kisten — versiegelt die Datenkerne, das darf nicht in deren Beschlagnahme—",
      4.0, "battle,alarm,cutoff"),
     # --- SILEX (Claire) — final warning cutoff ---
@@ -233,59 +261,172 @@ VOXTRAL_CLIPS: list[tuple[str, tuple, str, float, str]] = [
      "[emotion=urgent][pace=fast] Merian ist weg! Alles was noch fliegt — raus hier! [emotion=anxious][pace=fast] Banshee, bitte — lauf! Hinter dir, die schalten alle auf dich—",
      4.0, "battle,alarm,cutoff"),
     # --- WRAITH-SYSTEM (SCHLEIER-0) ---
-    ("prolog_19_wraith_multilock", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+    ("prolog_19_wraith_multilock", ("char", "wraith"),
      "[emotion=calm][pace=moderate] Mehrfach-Aufschaltung. Ausweichwahrscheinlichkeit: null.",
      1.3, ""),
-    ("prolog_20_wraith_schleier", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+    ("prolog_20_wraith_schleier", ("char", "wraith"),
      "[emotion=calm][pace=moderate] Steuerung gesperrt. Schleier Null aktiviert.",
      1.4, ""),
-    ("prolog_21_wraith_jump", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+    ("prolog_21_wraith_jump", ("char", "wraith"),
      "[emotion=calm][pace=moderate] Kein Tor in Reichweite. Sprung.",
      1.4, ""),
-    ("prolog_22_wraith_seal", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+    ("prolog_22_wraith_seal", ("char", "wraith"),
      "[emotion=calm][pace=moderate] Kortikal-Stack versiegelt. Herkunftsdaten gesperrt.",
      1.4, ""),
-    ("prolog_23_wraith_destruct", ("ref", "prolog_01_wraith_init.mp3", 0.2, 5.2),
+    ("prolog_23_wraith_destruct", ("char", "wraith"),
      "[emotion=calm][pace=moderate] Kapsel frei. Spurenvernichtung.",
      1.4, ""),
     # --- SCHÜRFER „KALTE ADER“ (grounded outer-rim prospector) ---
-    ("prolog_24_ader_hail", ("ref", "story_helios_orlov.wav", 0.2, 6.0),
+    ("prolog_24_ader_hail", ("char", "ader"),
      "[emotion=concerned][pace=moderate] Kestrel, hier Kalte Ader. Ich hab ’ne Kapsel. Hinter Zeche Null.",
      2.45, ""),
     # --- KESTREL DISPO (Voss) ---
-    ("prolog_25_voss_check", ("ref", "story_act1_voss.wav", 0.2, 6.0),
-     "[emotion=questioning][pace=moderate] Hier Voss. Hat die Kapsel ’ne Kennung?",
+    ("prolog_25_voss_check", ("char", "voss"),
+     "[emotion=questioning][pace=fast] Hier Voss. Hat die Kapsel ’ne Kennung?",
      2.45, ""),
     # --- SCHÜRFER „KALTE ADER“ ---
-    ("prolog_26_ader_anomaly", ("ref", "story_helios_orlov.wav", 0.2, 6.0),
+    ("prolog_26_ader_anomaly", ("char", "ader"),
      "[emotion=confused][pace=moderate] Da ist keine. Kein Wrack, keine Trümmer. Warte … hörst du das?",
      2.45, ""),
-    ("prolog_27_ader_clamp", ("ref", "story_helios_orlov.wav", 0.2, 6.0),
-     "[emotion=relieved][pace=moderate] Hab sie. Da drin atmet jemand.",
+    ("prolog_27_ader_clamp", ("char", "ader"),
+     "[emotion=relieved][pace=fast] Hab sie. Da drin atmet jemand.",
      2.45, ""),
     # --- KESTREL DISPO (Voss) ---
-    ("prolog_28_voss_dock", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+    ("prolog_28_voss_dock", ("char", "voss"),
      "[emotion=serious][pace=moderate] Nimm Dock zwei. Und mach die Bake aus.",
      2.45, ""),
     # --- Übergang ins Spiel: Voss vor Ort an Dock zwei (src/Story/KestrelWake.fs, kein Funkfilter) ---
-    ("kestrel_wake_01_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+    ("kestrel_wake_01_voss", ("char", "voss"),
      "[emotion=warm][pace=moderate] Hey, ganz ruhig. Ich bin Voss. Weißt du noch, wie du heißt?",
      2.45, ""),
-    ("kestrel_wake_02_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+    ("kestrel_wake_02_voss", ("char", "voss"),
      "[emotion=concerned][pace=moderate] Schon gut. Dein Stack verrät mir auch nichts.",
      2.45, ""),
-    ("kestrel_wake_03_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
-     "[emotion=tired][pace=moderate] Ohne Kennung drehen sie dir hier sogar die Luft ab. Wart mal, ich hab da was.",
+    ("kestrel_wake_03_voss", ("char", "voss"),
+     "[emotion=tired][pace=fast] Ohne Kennung drehen sie dir hier sogar die Luft ab. Wart mal, ich hab da was.",
      2.6, ""),
-    ("kestrel_wake_04_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+    ("kestrel_wake_04_voss", ("char", "voss"),
      "[emotion=calm][pace=moderate] Kestrel vier. Die hat ’nem Kurier gehört. Bei dem war ich zu spät.",
      2.5, ""),
-    ("kestrel_wake_05_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+    ("kestrel_wake_05_voss", ("char", "voss"),
      "[emotion=serious][pace=moderate] Siehst du die Wracks da hinten? Wenn du mit anpackst, kriegen wir eins davon wieder hoch.",
      2.45, ""),
-    ("kestrel_wake_06_voss", ("ref", "story_act1_voss.wav", 0.2, 6.0),
+    ("kestrel_wake_06_voss", ("char", "voss"),
      "[emotion=somber][pace=moderate] Und wenn dir da draußen Äther über den Weg läuft, ruf mich. Mit denen hab ich noch was zu klären.",
      2.45, ""),
+    # --- Squad calls during the battle (PrologueWing.squadLines). Short, they yield to every story line ---
+    ("squad_two_attack", ("char", "wing_two"),
+     "[emotion=calm][pace=fast] Zwei geht links rein.",
+     2.0, ""),
+    ("squad_two_target", ("char", "wing_two"),
+     "[emotion=calm][pace=fast] Zwei sieht dein Ziel. Bin dran.",
+     2.0, ""),
+    ("squad_two_kill", ("char", "wing_two"),
+     "[emotion=calm][pace=moderate] Der ist weg. Zwei zurück an deinem Flügel.",
+     2.0, ""),
+    ("squad_two_praise", ("char", "wing_two"),
+     "[emotion=calm][pace=moderate] Guter Schuss, Führung.",
+     2.0, ""),
+    ("squad_two_cover", ("char", "wing_two"),
+     "[emotion=tense][pace=fast] Dein Schild ist unten. Zwei ist bei dir.",
+     2.0, ""),
+    ("squad_two_hit", ("char", "wing_two"),
+     "[emotion=tense][pace=fast] Zwei hat was abbekommen. Fliegt noch.",
+     2.0, ""),
+    ("squad_two_bomber", ("char", "wing_two"),
+     "[emotion=determined][pace=fast] Bomber erfasst. Wir nehmen ihn in die Zange.",
+     2.0, ""),
+    ("squad_two_silex", ("char", "wing_two"),
+     "[emotion=calm][pace=moderate] Silex hält sich links. Zwei macht ihr Platz.",
+     2.0, ""),
+    ("squad_three_attack", ("char", "wing_three"),
+     "[emotion=determined][pace=fast] Drei kommt von rechts.",
+     2.6, ""),
+    ("squad_three_target", ("char", "wing_three"),
+     "[emotion=determined][pace=fast] Drei schneidet ihm den Weg ab.",
+     2.6, ""),
+    ("squad_three_kill", ("char", "wing_three"),
+     "[emotion=excited][pace=fast] Erledigt! Drei schließt wieder auf.",
+     2.6, ""),
+    ("squad_three_praise", ("char", "wing_three"),
+     "[emotion=excited][pace=fast] Sauber, Führung! Der Nächste.",
+     2.6, ""),
+    ("squad_three_cover", ("char", "wing_three"),
+     "[emotion=urgent][pace=fast] Dreh ab, Führung! Drei hält sie auf.",
+     2.6, ""),
+    ("squad_three_hit", ("char", "wing_three"),
+     "[emotion=tense][pace=fast] Drei getroffen. Ich bleib dran.",
+     2.6, ""),
+    ("squad_three_bomber", ("char", "wing_three"),
+     "[emotion=urgent][pace=fast] Drei ist am Bomber. Los!",
+     2.6, ""),
+    ("squad_claire_wing", ("preset", "fr_marie_excited"),
+     "[emotion=curious][pace=fast] Banshee, deine zwei Leute fliegen verdammt eng! Ich häng mich links dran.",
+     3.4, "battle"),
+    ("squad_claire_bomber", ("preset", "fr_marie_excited"),
+     "[emotion=determined][pace=fast] Allez, alle auf den Bomber!",
+     3.4, "battle"),
+    ("squad_claire_lost", ("preset", "fr_marie_angry"),
+     "[emotion=anxious][pace=fast] Nein … einer von euch ist weg. Ich rück auf, Banshee.",
+     3.4, "battle"),
+    ("squad_claire_second", ("preset", "fr_marie_excited"),
+     "[emotion=determined][pace=fast] Bleib dran, ich nehm den Zweiten!",
+     3.4, "battle"),
+    ("squad_claire_tail", ("preset", "fr_marie_excited"),
+     "[emotion=urgent][pace=fast] Ich nehm dir den vom Heck!",
+     3.4, "battle"),
+    ("squad_claire_shooter", ("preset", "fr_marie_excited"),
+     "[emotion=urgent][pace=fast] Allez, den Schützen nehm ich!",
+     3.4, "battle"),
+    ("squad_claire_right", ("preset", "fr_marie_excited"),
+     "[emotion=urgent][pace=fast] Rechts offen. Ich deck dich!",
+     3.4, "battle"),
+    ("squad_claire_left", ("preset", "fr_marie_excited"),
+     "[emotion=urgent][pace=fast] Links offen. Ich deck dich!",
+     3.4, "battle"),
+    ("squad_claire_rear", ("preset", "fr_marie_excited"),
+     "[emotion=urgent][pace=fast] Schild weg! Ich nehm dein Heck!",
+     3.4, "battle"),
+    ("squad_claire_front", ("preset", "fr_marie_excited"),
+     "[emotion=urgent][pace=fast] Vorne offen. Ich geh dazwischen!",
+     3.4, "battle"),
+    ("squad_claire_saved", ("preset", "fr_marie_excited"),
+     "[emotion=happy][pace=fast] Den hab ich dir abgefangen, Banshee!",
+     3.4, "battle"),
+    # --- Losses of WRAITH 02 and 03 (PrologueStrike). The falling pilots are cut off inside the last word ---
+    ("squad_two_hunted", ("char", "wing_two"),
+     "[emotion=urgent][pace=fast] Hier Zwei! Die hängen mir im Heck, ich krieg sie nicht los!",
+     2.4, ""),
+    ("squad_two_again", ("char", "wing_two"),
+     "[emotion=urgent][pace=fast] Da sind neue in meinem Heck! Diesmal sind es drei!",
+     2.4, ""),
+    ("squad_two_saved", ("char", "wing_two"),
+     "[emotion=calm][pace=moderate] Die sind weg. Danke, Führung. Das war knapp.",
+     2.0, ""),
+    ("squad_two_falls", ("char", "wing_two"),
+     "[emotion=anxious][pace=moderate] Triebwerk ist weg. Führung, dreh nicht um. Flieg einfach weiter.",
+     2.4, "battle,cutoff,cut340"),
+    ("squad_two_grief", ("char", "wing_two"),
+     "[emotion=somber][pace=moderate] Drei ist weg. Ich seh nur noch Trümmer.",
+     2.2, ""),
+    ("squad_three_hunted", ("char", "wing_three"),
+     "[emotion=urgent][pace=fast] Drei hier! Ich werd die nicht los! Schieß sie mir vom Heck!",
+     2.8, ""),
+    ("squad_three_saved", ("char", "wing_three"),
+     "[emotion=excited][pace=fast] Weg sind sie! Führung, ich schuld dir was.",
+     2.6, ""),
+    ("squad_three_falls", ("char", "wing_three"),
+     "[emotion=urgent][pace=fast] Volltreffer! Ich halt sie noch gerade. Los, weg hier, Führung.",
+     2.8, "cutoff,cut260"),
+    ("squad_three_beam", ("char", "wing_three"),
+     "[emotion=urgent][pace=fast] Die Tilgung zielt auf mich! Führung, weg von mir! Weg von mir.",
+     2.8, "cutoff,cut250"),
+    ("squad_three_grief", ("char", "wing_three"),
+     "[emotion=anxious][pace=moderate] Zwei, melde dich! … Zwei!",
+     2.8, ""),
+    ("squad_claire_alone", ("preset", "fr_marie_sad"),
+     "[emotion=somber][pace=moderate] Jetzt sind nur noch wir zwei übrig, Banshee. Ich bleib bei dir.",
+     3.4, "battle"),
 ]
 
 # --------------------------------------------------------------------------------------
@@ -767,25 +908,6 @@ def _load_asset(filename: str, sr: int = SR) -> "np.ndarray":
     return arr.reshape(-1, 2).copy()
 
 
-def _load_ref_wav_b64(filename: str, start: float, dur: float) -> str:
-    """Extract a clean 24 kHz mono WAV slice from public/assets/sfx/ as base64 for Voxtral ref_audio."""
-    import subprocess
-
-    src = SFX_DIR / filename
-    r = subprocess.run(
-        [
-            _ffmpeg_exe(), "-v", "error",
-            "-ss", str(start), "-t", str(dur),
-            "-i", str(src),
-            "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1",
-        ],
-        capture_output=True,
-    )
-    if r.returncode != 0 or not r.stdout:
-        raise RuntimeError(f"Failed extracting ref_audio from {filename}: {r.stderr.decode('utf-8', errors='replace')}")
-    return base64.b64encode(r.stdout).decode("ascii")
-
-
 def _fit_len(arr: "np.ndarray", n: int) -> "np.ndarray":
     import numpy as np
 
@@ -1252,7 +1374,8 @@ def _call_voxtral_tts(
 ) -> bytes:
     payload: dict = {
         "model": model,
-        "input": text_input,
+        "input": text_input.replace("AETHER", "Äther"),  # 3.1 misreads the capitals
+        "language": "de",
         "response_format": "wav",
         "expressiveness": expressiveness,
     }
@@ -1368,7 +1491,8 @@ def _process_voice_wav(wav_bytes: bytes, flags: set[str], seed: int = 260118) ->
         idx = np.where(np.abs(pcm) > thresh)[0]
         if len(idx) > 0:
             end = min(len(pcm), int(idx[-1]) + int(0.015 * sr))
-            pcm = pcm[:end]
+            inside = next((int(f[3:]) for f in flags if re.fullmatch(r"cut\d+", f)), 0)
+            pcm = pcm[:max(sr // 2, end - inside * sr // 1000)]
         cut = min(len(pcm), int(0.012 * sr))
         if cut > 0:
             pcm[-cut:] *= np.linspace(1.0, 0.22, cut, dtype=np.float32)
@@ -1401,41 +1525,81 @@ def _process_voice_wav(wav_bytes: bytes, flags: set[str], seed: int = 260118) ->
     return buf.getvalue()
 
 
+def _tool(name: str):
+    spec = importlib.util.spec_from_file_location(name.replace("-", "_"), ROOT / "tools" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _audio_seconds(path: Path) -> float:
+    pcm = subprocess.run([_ffmpeg_exe(), "-v", "error", "-i", str(path), "-f", "s16le", "-ac", "1", "-ar", "48000", "-"],
+                         capture_output=True, check=True).stdout
+    return len(pcm) / 96000.0
+
+
 def run_voxtral(args: argparse.Namespace, api_key: str) -> None:
+    """Record several takes per line and keep the one the speech check understands best.
+
+    The game fixes the length of every line, so a take is stretched or padded to the length
+    of the file it replaces. Takes that would need more than 15 % extra speed are dropped.
+    """
     selected = [c for c in VOXTRAL_CLIPS if not args.only or any(c[0].startswith(p) for p in args.only)]
-    print(f"\n=== [VOXTRAL] {args.voxtral_model} ({len(selected)} prologue clips) ===")
+    print(f"\n=== [VOXTRAL] {args.voxtral_model} ({len(selected)} clips, {args.takes} takes each) ===")
     if args.dry_run:
-        for stem, vspec, text_input, expr, flags in selected:
-            vlabel = vspec[1] if vspec[0] == "preset" else f"ref:{vspec[1]}"
-            print(f"  {stem:34s} {vlabel:24s} expr={expr:.1f} flags={flags or '-':14s} {text_input[:48]}")
+        for stem, voice, text_input, expr, flags in selected:
+            print(f"  {stem:34s} {voice[1]:24s} expr={expr:.1f} flags={flags or '-':14s} {text_input[:48]}")
         return
 
-    # Pre-cache ALL ref_audio slices in RAM before overwriting any prolog_*.mp3!
-    ref_cache: dict[tuple, str] = {}
-    for _stem, vspec, _text_input, _expr, _flags in selected:
-        if vspec[0] == "ref" and vspec not in ref_cache:
-            _, fname, start_s, dur_s = vspec
-            ref_cache[vspec] = _load_ref_wav_b64(fname, start_s, dur_s)
-            print(f"  cached ref_audio: {fname} ({start_s}s..{start_s + dur_s}s)", flush=True)
+    qa, stage = _tool("story-media-qa"), _tool("stage-voices")
+    bible = stage._load_bible()
+    chars, mastering = stage._chars_by_id(bible), bible["mastering"]
+    work = ROOT / ".tmp" / "prolog-voices"
+    work.mkdir(parents=True, exist_ok=True)
 
-    for idx, (stem, vspec, text_input, expr, flag_str) in enumerate(selected, 1):
+    def record(job: tuple) -> dict | None:
+        (stem, (kind, who), text_input, expr, flags), n = job
+        char = chars[who] if kind == "char" else {"voxtral_preset": who}
+        voice = ({"ref_audio_b64": base64.b64encode((ROOT / char["voxtral_ref"]).read_bytes()).decode("ascii")}
+                 if char.get("voxtral_ref") else {"voice_id": char["voxtral_preset"]})
+        raw = _call_voxtral_tts(api_key, args.voxtral_model, text_input, expr, **voice)
+        raw = _process_voice_wav(raw, {f for f in flags.split(",") if f}, seed=260100 + n)
+        wav, mp3, live = work / f"{stem}_{n}.wav", work / f"{stem}_{n}.mp3", SFX_DIR / f"{stem}.mp3"
+        wav.write_bytes(raw)
+        length = stage._master_voice_to_mp3(wav, mp3, mastering)[0]
+        tempo = 1.0
+        if live.exists():
+            goal = _audio_seconds(live)
+            tempo = min(1.15, max(0.92, length / goal))
+            if length / tempo > goal + 0.04:
+                return None
+            fitted = work / f"{stem}_{n}_fit.wav"
+            subprocess.run([_ffmpeg_exe(), "-v", "error", "-y", "-i", str(wav), "-af", f"atempo={tempo:.4f},apad=pad_dur=6", str(fitted)], check=True)
+            pad = mastering["voice_trail_pad_ms"]
+            for _ in range(2):  # the tail is only known after the first pass
+                length = stage._master_voice_to_mp3(fitted, mp3, {**mastering, "voice_trail_pad_ms": max(0, pad)})[0]
+                pad += (goal - length) * 1000
+        heard = qa.asr_check(mp3, re.sub(r"\[[^\]]*\]", "", text_input))
+        wrong = heard["missing_words"] + heard["extra_words"] if heard["available"] else ["?"]
+        return {"stem": stem, "mp3": mp3, "wrong": wrong, "tempo": tempo, "length": length,
+                "clean": qa.analyze_audio(mp3, role="voice", label=stem)["status"] == "PASS"}
+
+    with ThreadPoolExecutor(6) as pool:
+        takes = [t for t in pool.map(record, [(c, n) for c in selected for n in range(1, args.takes + 1)]) if t]
+    for stem, *_ in selected:
+        mine = sorted((t for t in takes if t["stem"] == stem), key=lambda t: (not t["clean"], len(t["wrong"]), abs(t["tempo"] - 1)))
         out = SFX_DIR / f"{stem}.mp3"
-        if out.exists() and not args.force:
-            print(f"  [{idx:02d}/{len(selected):02d}] SKIP {out.name} (use --force to overwrite)", flush=True)
+        if not mine:
+            print(f"  ZU LANG  {stem}: no take fits, the old file stays")
             continue
-        if vspec[0] == "preset":
-            raw = _call_voxtral_tts(api_key, args.voxtral_model, text_input, expr, voice_id=vspec[1])
-            vlabel = vspec[1]
-        else:
-            raw = _call_voxtral_tts(api_key, args.voxtral_model, text_input, expr, ref_audio_b64=ref_cache[vspec])
-            vlabel = f"ref:{vspec[1][:18]}"
-        flags = {f.strip() for f in flag_str.split(",") if f.strip()}
-        raw = _process_voice_wav(raw, flags, seed=260100 + idx)
-        dur = _write_pcm_mp3(out, raw)
-        kb = out.stat().st_size / 1024.0
-        print(f"  [{idx:02d}/{len(selected):02d}] OK   {out.name:36s} {vlabel:22s} expr={expr:.1f} {dur:5.2f}s {kb:5.1f} KB", flush=True)
-        if args.pace > 0 and idx < len(selected):
-            time.sleep(args.pace)
+        best = mine[0]
+        if out.exists() and not args.force:
+            print(f"  SKIP     {stem} (use --force to overwrite)")
+            continue
+        shutil.copyfile(best["mp3"], out)
+        verdict = ("" if best["clean"] else "LAUTSTÄRKE PRÜFEN ") + ("ok" if not best["wrong"] else "PRÜFEN: " + ", ".join(best["wrong"]))
+        print(f"  {stem:34s} take {best['mp3'].stem[-1]}, {len(mine)} usable  {best['length']:5.2f}s  tempo {best['tempo']:.2f}  {verdict}", flush=True)
 
 
 def run_voices(args: argparse.Namespace, api_key: str) -> None:
@@ -1773,6 +1937,7 @@ def main() -> int:
     ap.add_argument("--video-model", default=DEFAULT_VIDEO_MODEL)
     ap.add_argument("--workers", type=int, default=1)
     ap.add_argument("--pace", type=float, default=1.0)
+    ap.add_argument("--takes", type=int, default=3, help="Takes per Voxtral line")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
@@ -1786,7 +1951,7 @@ def main() -> int:
         do_sfx = do_voices = do_videos = True
 
     api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or ""
-    mistral_key = os.environ.get("MISTRAL_API_KEY") or ""
+    mistral_key = _tool("stage-voices")._env_keys()["voxtral"] if do_voxtral else ""
     eleven_key = _load_elevenlabs_key() if do_sfx_el else ""
     if not args.dry_run and (do_voices or do_videos) and not api_key:
         print(

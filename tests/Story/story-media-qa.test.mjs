@@ -87,3 +87,21 @@ test("stage-voices --list and --dry-run work offline without API keys", () => {
   assert.match(dryOut, /voxtral_take_01\.wav/);
   assert.match(dryOut, /elevenlabs_take_01\.wav/);
 });
+
+test("speech check flags misheard words but not spelling variants", () => {
+  // [script, transcript, missing, extra], all taken from real recordings
+  const cases = [
+    ["Hier Voss. Hat die Kapsel \u2019ne Kennung?", "Air Force? Hat die Kapsel eine Kennung?", ["hier", "voss"], ["air", "force"]],
+    ["Hier Tariff Vier. Waffen sichern.", "Hier Tarif 4. Waffen sichern.", [], []],
+    ["Backbord-Tank hat \u2019nen Volltreffer!", "Backbordtank hat einen Volltreffer.", [], []],
+    ["Unsere Schilde fallen unter f\u00fcnfzig. [Rauschen]", "Unsere Schilde fallen unter 50.", [], []],
+    ["Ich bin Voss. Ich schieb die Wracks.", "Ich bin Foss. Ich schiebe die Frax.", [], []],
+  ];
+  const script = `
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("qa", "tools/story-media-qa.py")
+qa = importlib.util.module_from_spec(spec); spec.loader.exec_module(qa)
+print(json.dumps([qa._misheard(qa._normalize_de(a), qa._normalize_de(b)) for a, b in json.loads(sys.argv[1])]))`;
+  const found = JSON.parse(runPy(["-c", script, JSON.stringify(cases.map(([a, b]) => [a, b]))]));
+  assert.deepEqual(found, cases.map(([, , missing, extra]) => [missing, extra]));
+});
