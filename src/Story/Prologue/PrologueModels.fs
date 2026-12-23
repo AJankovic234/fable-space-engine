@@ -121,8 +121,8 @@ module PrologueModels =
                AetherFleetMeshes.gepard (), 4
                AetherFleetMeshes.panther (), 8
                AetherFleetMeshes.smilodon (), 2 |]
-        { Wraith = mkBatch renderer (StealthWingMeshes.wraith ()) 3 56.0 0.42
-          Spectre = mkBatch renderer (StealthFleetMeshes.spectre ()) 1 56.0 0.42
+        { Wraith = StealthSkin.batch renderer StealthWingMeshes.wraithDrives 9.3 3 (StealthWingMeshes.wraith ())
+          Spectre = StealthSkin.batch renderer StealthFleetMeshes.spectreDrives 101.2 1 (StealthFleetMeshes.spectre ())
           Capsule = mkBatch renderer (obsidianCapsuleMesh ()) 1 52.0 0.40
           Tug = mkBatch renderer (CivilTrafficMeshes.tug ()) 1 32.0 0.26
           Shoes = mkBatch renderer (grappleShoe ()) 2 42.0 0.45

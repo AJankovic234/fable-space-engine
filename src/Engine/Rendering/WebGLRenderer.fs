@@ -180,7 +180,7 @@ type InstanceBatch =
       mutable Shininess: float
       /// Staerke des Glanzlichts (0 = matt).
       mutable Specular: float
-      /// -4 = Werftblech der Serienschiffe, -2 = Anlagenplatten, -1 = transparente Kuppel, 0 = Standard, 1 = Gestein, 2 = Eis, 3 = Meteoreisen.
+      /// -(4 + Tafelmaß) = Tarnhaut der Geheimflotte (StealthSkin), -4 = Werftblech der Serienschiffe, -2 = Anlagenplatten, -1 = transparente Kuppel, 0 = Standard, 1 = Gestein, 2 = Eis, 3 = Meteoreisen.
       mutable Material: float }
 
 /// Lichtzustand der Szene; wird in beginFrame als Uniforms hochgeladen.
@@ -272,6 +272,7 @@ type Renderer =
       UShininess: WebGLUniformLocation
       USpecular: WebGLUniformLocation
       UMaterial: WebGLUniformLocation
+      USweep: WebGLUniformLocation
       UTime: WebGLUniformLocation
       USkySh: WebGLUniformLocation
       UHdr: WebGLUniformLocation
@@ -401,7 +402,8 @@ uniform vec4 uPointColor[MAX_POINT_LIGHTS];    // rgb = Farbe * Intensitaet
 uniform float uShininess;
 uniform float uSpecular;
 uniform float uMaterial;
-uniform float uTime;       // Sekunden, nur für fließendes Plasma
+uniform vec2 uSweep;       // lokale Z-Front, Saumbreite (0 = ausgeschaltet)
+uniform float uTime;       // Sekunden, für fließendes Plasma und das Tarnfeld
 uniform vec3 uSkySh[4];   // Himmelslicht (L1): Konstante, Anteile entlang x, y, z
 
 uniform bool uHdr;
@@ -496,9 +498,19 @@ vec3 turnHue(vec3 c, float angle) {
 
 void main() {
     vec3 albedo = vColor.rgb;
+    // Ein wandernder Schnitt durch die echte Oberfläche. Auch Leuchten und
+    // Tiefenwerte bleiben hinter der Front vollständig ausgeblendet.
+    vec3 seam = vec3(0.0);
+    if (uSweep.y > 0.0) {
+        float depth = (uSweep.x - vLocalPos.z) / uSweep.y - 0.32 * grain(vLocalPos * 2.4);
+        if (depth < 0.0) discard;
+        float core = 1.0 - smoothstep(0.04, 0.18, depth);
+        float halo = 1.0 - smoothstep(0.0, 0.68, depth);
+        seam = vec3(0.65, 2.4, 2.9) * core + vec3(0.02, 0.6, 1.1) * halo;
+    }
     // Additive effects stay linear in brightness and avoid all surface work.
     if (vColor.a > 0.999) {
-        vec3 emission = max(albedo, 0.0) * vColor.a;
+        vec3 emission = max(albedo, 0.0) * vColor.a + seam;
         outColor = vec4(uHdr ? emission : displayColor(emission), 1.0);
         return;
     }
@@ -577,6 +589,83 @@ void main() {
             vec3 slope = (tx * dFdx(height) + ty * dFdy(height)) * sign(det) / max(0.00001, abs(det));
             N = normalize(N - slope * (iron ? 0.035 : 0.069) * midFade);
             specScale = iron ? mix(0.6, 1.5, exposed) : mix(0.35, 1.25, exposed);
+        }
+    } else if (uMaterial < -4.5) {
+        // Tarnhaut der Geheimflotte: matte Absorbertafeln mit Sägezahnstößen und hellerem
+        // Dichtband, in der Nähe ein Wabengewebe. -(4 + Tafelmaß): Großschiffe tragen größere Tafeln.
+        if (!glass) {
+            float unit = -uMaterial - 4.0;
+            vec3 p = vLocalPos / unit;
+            vec3 lx = dFdx(p), ly = dFdy(p);
+            float texel = length(abs(lx) + abs(ly));
+            float close = 1.0 - smoothstep(0.003, 0.012, texel);
+            float mid = 1.0 - smoothstep(0.030, 0.150, texel);
+            float cloud = grain(p * vec3(1.1, 1.4, 0.7) + 5.0);
+            float smudge = grain(p * vec3(5.0, 6.0, 2.2) + 17.0);
+            if (metal || rubber) {
+                float brushed = grain(vec3(p.xy * 70.0, p.z * 6.0));
+                albedo *= mix(0.82, 1.14, cloud) * mix(1.0, 0.88 + 0.24 * brushed, close);
+                plateVar = 0.35 + 0.45 * smudge;
+                specScale = mix(1.0, 0.75 + 0.50 * smudge, mid);
+            } else {
+                vec3 axis = abs(cross(lx, ly));
+                bool bow = axis.z > 1.6 * max(axis.x, axis.y);
+                bool wall = !bow && axis.x > 1.3 * axis.y;
+                vec3 along = bow ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+                vec3 across = bow || wall ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                float side = dot(p, across), off = abs(side);
+                // Stöße pfeilen mit dem Flügel nach achtern und laufen im Sägezahn.
+                float saw = abs(fract(off / 0.26) - 0.5);
+                float sweep = wall || bow ? 0.25 : 0.62;
+                float lead = dot(p, along) - sweep * off;
+                float pitch = 1.95;
+                float row = floor(lead / pitch);
+                float jagged = step(0.42, hash31(vec3(row, 2.0, 9.0)));
+                float run = lead / pitch - row;
+                float shift = (saw - 0.25) * 0.20 * jagged;
+                float d0 = run * pitch + shift, d1 = (1.0 - run) * pitch - shift;
+                // Längsstöße, je Reihe versetzt.
+                float wide = mix(0.85, 1.75, hash31(vec3(row, 5.0, 1.0)));
+                float col = off / wide + hash31(vec3(row, 7.0, 3.0));
+                float lane = floor(col);
+                float e0 = fract(col) * wide, e1 = wide - e0;
+                float slant = mix(0.85, 0.66, jagged);
+                float gapZ = min(abs(d0), abs(d1)) * slant, gapX = min(e0, e1);
+                float gap = min(gapZ, gapX);
+                float batch = hash31(vec3(row, lane, 11.7));
+                float joint = (1.0 - smoothstep(0.0025, 0.0055 + texel * 0.8, gap)) * mid;
+                float tape = (1.0 - smoothstep(0.034, 0.040 + texel, gap)) * (1.0 - joint) * mid;
+                // Schrauben im Dichtband.
+                vec2 pin = vec2(fract((gapZ < gapX ? off : lead) / 0.105) - 0.5, (gap - 0.020) / 0.105) * 0.105;
+                float screw = (1.0 - smoothstep(0.0035, 0.0060 + texel * 0.5, length(pin))) * close;
+                // Wabengewebe des Tarnfelds, 3 cm Teilung.
+                vec2 h = vec2(lead, side) / 0.030;
+                vec2 s = vec2(1.0, 1.7320508), ha = mod(h, s) - s * 0.5, hb = mod(h + s * 0.5, s) - s * 0.5;
+                vec2 hex = dot(ha, ha) < dot(hb, hb) ? ha : hb;
+                vec2 cellId = h - hex;
+                hex = abs(hex);
+                float wall6 = smoothstep(0.38, 0.47, max(hex.x, dot(hex, vec2(0.5, 0.8660254)))) * (1.0 - smoothstep(0.0015, 0.0065, texel));
+                float tone = mix(0.86, 1.20, cloud) * mix(1.0, 0.74 + 0.52 * batch, mid) * (0.94 + 0.12 * smudge);
+                albedo = albedo * tone * (1.0 - 0.80 * joint) * (1.0 - 0.30 * wall6 * (1.0 - tape));
+                albedo += tape * (vec3(0.0120, 0.0140, 0.0175) + 0.45 * albedo) + screw * vec3(0.020, 0.022, 0.026);
+                film = 0.55 * cloud + 0.25 * smudge + 0.20 * batch;
+                specScale = mix(1.0, 0.45 + 1.05 * batch, mid) * mix(0.84, 1.10, smudge) * (1.0 - 0.7 * joint) * (1.0 - 0.35 * tape) * (1.0 - 0.18 * wall6);
+                // Das Feld im Leerlauf: Alle paar Sekunden zieht ein schwacher Schimmer nach achtern.
+                float phase = fract(uTime * 0.085 - lead * 0.020 + 0.06 * cloud);
+                float ripple = exp(-pow((phase - 0.5) * 26.0, 2.0));
+                float spark = step(0.72, hash31(vec3(floor(cellId * 2.0 + 0.5), 4.0)));
+                seam += vec3(0.010, 0.125, 0.170) * ripple * (joint * 0.9 + wall6 * 0.30 + spark * 0.16 * (1.0 - smoothstep(0.004, 0.014, texel)));
+                // Relief: Der Stoß fällt ein, Tafeln liegen minimal verkantet.
+                vec2 toward = gapZ < gapX ? vec2(d0 < d1 ? 1.0 : -1.0, 0.0) : vec2(0.0, e0 < e1 ? 1.0 : -1.0);
+                vec2 tilt = toward * (1.0 - smoothstep(0.002, 0.010 + texel, gap)) * 0.50 * mid;
+                tilt += (vec2(batch, hash31(vec3(lane, row, 23.0))) - 0.5) * 0.045 * mid;
+                vec3 incline = along * tilt.x + across * (tilt.y * (side < 0.0 ? -1.0 : 1.0));
+                vec3 dx = dFdx(vWorldPos), dy = dFdy(vWorldPos);
+                vec3 tx = cross(dy, N), ty = cross(N, dx);
+                float det = dot(dx, tx);
+                vec3 slope = (tx * dot(incline, lx) + ty * dot(incline, ly)) * vScale * unit * sign(det) / max(1e-9, abs(det));
+                N = normalize(N - slope / max(1.0, length(slope) * 1.6));
+            }
         }
     } else if (uMaterial < -3.5) {
         // Werftblech der vier Serienschiffe: Lack auf genieteten Tafeln unregelmäßiger Länge,
@@ -803,6 +892,7 @@ void main() {
         if (uMaterial < -3.5) {
             // Bedampfte Kanzel: Der Glaston färbt die Spiegelung, dahinter bleibt es dunkel.
             f0 = clamp(vColor.rgb * 1.5 + 0.04, 0.0, 0.7);
+            if (uMaterial < -4.5) f0 = mix(vec3(0.050, 0.072, 0.125), f0 * 0.55, smoothstep(0.10, 0.75, max(dot(N, V), 0.0)));
             albedo *= 0.16;
         }
     } else if (rubber) {
@@ -823,6 +913,12 @@ void main() {
         coat = open;
         kd = 0.84;
         rough = clamp(rough * 0.92, 0.26, 1.0);
+    } else if (uMaterial < -4.5) {
+        // Dünner Schichtglanz: petrol von vorn, violett im Streiflicht.
+        float facing = max(dot(N, V), 0.0);
+        vec3 sheen = mix(vec3(0.34, 0.24, 0.62), vec3(0.10, 0.42, 0.52), smoothstep(0.05, 0.62, facing + 0.30 * (film - 0.5)));
+        f0 = mix(f0, sheen * 0.060, 0.80);
+        rough = clamp(rough * 0.92, 0.30, 1.0);
     }
     float a = rough * rough;
     // Direkte Lichter nicht schaerfer als Rauheit 0,14 (Glas 0,2): Sonst flimmert der
@@ -865,6 +961,8 @@ void main() {
         float horizon = smoothstep(-0.30, 0.12, seen.y) * (1.0 - 0.78 * smoothstep(0.12, 0.80, seen.y));
         float slant = dot(vLocalPos, vec3(1.5, 2.3, 1.1)) + dot(seen, vec3(0.7, 0.4, 0.5));
         float sweep = smoothstep(0.42, 0.52, grain(vec3(slant * 3.4, 2.0, 5.0))) * 0.7 + 0.3 * smoothstep(0.50, 0.54, grain(vec3(slant * 9.0, 7.0, 1.0)));
+        // Tarnglas bleibt ruhig: keine Lichtbahnen, nur der Horizontsaum.
+        if (uMaterial < -4.5) { sweep = 0.34 * horizon; reflection *= vec3(0.46, 0.60, 0.68); }
         reflection *= (0.22 + 1.9 * horizon) * mix(0.38, 1.12, sweep);
         // Ebene Scheiben würden im Gegenlicht sonst ganz weiß.
         reflection = min(reflection, vec3(0.75));
@@ -911,6 +1009,7 @@ void main() {
 
     // Bei flachem Blickwinkel spiegelt die Kuppel stärker. In der Mitte bleiben die Beete sichtbar.
     float opacity = uMaterial < -0.5 && uMaterial > -1.5 ? 0.13 + 0.58 * rim + 0.21 * (1.0 - NdotV) : 1.0;
+    color += seam;
     outColor = vec4(uHdr ? color : displayColor(color), opacity);
 }
 """
@@ -1521,6 +1620,7 @@ module Renderer =
           UShininess = uniform "uShininess"
           USpecular = uniform "uSpecular"
           UMaterial = uniform "uMaterial"
+          USweep = uniform "uSweep"
           UTime = uniform "uTime"
           USkySh = uniform "uSkySh[0]"
           UHdr = uniform "uHdr"
@@ -1798,6 +1898,12 @@ module Renderer =
 
             drawInstances renderer batch
             renderer.InstancesDrawn <- renderer.InstancesDrawn + batch.Count
+
+    /// Nur dieser Batch wird bis zur lokalen Z-Front mit leuchtendem Saum gezeichnet.
+    let drawSweep (renderer: Renderer) batch front width =
+        renderer.Gl.uniform2f (renderer.USweep, front, width)
+        draw renderer batch
+        renderer.Gl.uniform2f (renderer.USweep, 0.0, 0.0)
 
     /// Beginnt den Schatten-Pass: richtet die Sonnenmatrix auf `center` aus und bindet
     /// die Tiefenkarte. `radius` ist die halbe Kantenlaenge des beschatteten Bereichs:

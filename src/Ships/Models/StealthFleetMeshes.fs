@@ -33,6 +33,8 @@ module StealthFleetMeshes =
     let private cockpitGlow = StealthWingMeshes.cockpitGlow
     let private cylNacelle = StealthWingMeshes.cylNacelle
     let private sensorMast = StealthWingMeshes.sensorMast
+    let private lightSeam = StealthWingMeshes.lightSeam
+    let private wingLine = StealthWingMeshes.wingLine
 
     let private finish (smooth: SmoothTracker) (b: MeshBuilder) (drives: (Vec3 * float)[]) (lamps: Vec3[]) lampSize =
         for p, r in drives do stealthDrive smooth b p r
@@ -112,7 +114,7 @@ module StealthFleetMeshes =
                11.0, 8.0, -4.2, 4.8
                19.5, 6.6, -3.4, 3.8
                21.3, 5.4, -2.8, 3.1 |]
-        stealthHull b 0.0 hullProf slate obsidian carbon seam
+        stealthHull b 0.0 hullProf carbon obsidian obsidian seam
         hullArmorGrid b 0.0 hullProf 0.42 1.0 3 false
         cockpitGlow b 0.0 2.6 -14.8 1.85
         let rib = ProceduralMeshes.hullSection
@@ -121,7 +123,7 @@ module StealthFleetMeshes =
                rib 0.0 -14.2 4.2 1.8 4.6
                rib 0.0 -8.8 4.0 2.6 5.2
                rib 0.0 -4.8 2.8 3.2 4.9 |] 0.14
-        deckPlate b 0.0 5.25 -4.0 16.5 3.6 2.8 0.35 armor
+        deckPlate b 0.0 5.25 -4.0 16.5 3.6 2.8 0.35 slate
         deckPlate b 0.0 5.58 0.0 13.0 1.9 1.4 0.25 cobalt
         plasmaBlister smooth b 0.0 5.38 1.5 1.15
         stealthVentGrille b 0.0 5.8 13.7 1.95 2.6
@@ -132,24 +134,25 @@ module StealthFleetMeshes =
                -4.0, 3.2, -5.0, -3.8
                12.0, 2.8, -4.8, -3.6
                19.0, 1.6, -3.6, -2.6 |]
-            obsidian slate seam seam
+            obsidian carbon seam seam
         for s in sides do
             louverBay b (v (s * 7.85) 0.2 -3.8) s 1.35 4.4 0.82 5 true
             let rootWing =
                 [| 5.8, -5.0, 15.5, 0.2, 1.15
                    9.6, -1.5, 16.5, 0.25, 0.95 |]
-            curvedWing b s rootWing slate obsidian armor
+            curvedWing b s rootWing carbon obsidian slate
             cylNacelle smooth b (s * 9.6) 0.3 2.0 21.8 3.55
             conduitSpine smooth b (v (s * 6.9) 2.4 2.5) (v (s * 6.9) 2.4 17.5) 0.22
             let tipWing =
                 [| 11.4, 3.5, 16.5, 0.10, 0.80
                    14.2, 7.5, 15.2, -0.35, 0.42
                    16.2, 11.2, 14.6, -0.68, 0.22 |]
-            curvedWing b s tipWing slate obsidian silverTrim
-            wingPlate b s tipWing 0 0.20 0.78 0.12 0.86 0.10 cobalt
+            curvedWing b s tipWing carbon obsidian slate
+            wingPlate b s tipWing 0 0.24 0.66 0.12 0.86 0.06 cobalt
+            wingLine b s tipWing 0 0.14 0.06 0.95 0.070 cyan
+            wingLine b s tipWing 1 0.14 0.05 0.92 0.055 iceBlue
             stealthFin b (v (s * 5.2) 3.6 7.5) s 0.42 8.2 9.5 6.8 4.4 0.34 true
             b.Box(v (s * 15.7) -0.35 12.0, v 0.38 0.26 0.95, gunmetal)
-            b.Box(v (s * 13.8) -0.10 12.2, v 0.14 0.08 1.9, iceBlue)
             rcsQuad b (v (s * 6.4) -0.2 -12.0) s 1.55
             rcsQuad b (v (s * 12.4) 0.2 5.2) s 1.45
             octBeam smooth b (v (s * 2.2) -2.1 -15.0) (v (s * 2.2) -2.1 -21.2) 0.28 0.16 silverTrim
@@ -173,7 +176,7 @@ module StealthFleetMeshes =
                18.0, 10.4, -7.4, 6.4
                36.0, 9.2, -6.2, 5.4
                44.0, 7.6, -4.8, 4.4 |]
-        stealthHull b 0.0 hullProf slate obsidian carbon seam
+        stealthHull b 0.0 hullProf carbon obsidian obsidian seam
         hullArmorGrid b 0.0 hullProf 0.42 1.0 3 true
         cockpitGlow b 0.0 2.0 -39.0 2.2
         let rib = ProceduralMeshes.hullSection
@@ -186,7 +189,7 @@ module StealthFleetMeshes =
                -2.0, 5.8, 5.4, 10.6
                14.0, 5.4, 5.2, 9.8
                28.0, 4.2, 4.6, 8.2 |]
-            armor cobalt obsidian seam
+            slate cobalt obsidian seam
         bridgeVisor smooth b 0.0 10.1 -6.5 4.4 1.6 7.5
         stealthEmitterPod smooth b (v 0.0 10.55 6.0) Vec3.unitY 1.35
         ecmBladeCluster smooth b (v 0.0 9.95 14.5) 1.85
@@ -197,13 +200,13 @@ module StealthFleetMeshes =
                -10.0, 4.4, -8.8, -6.2
                22.0, 4.0, -8.6, -6.0
                38.0, 2.4, -6.2, -4.4 |]
-            obsidian slate seam seam
+            obsidian carbon seam seam
         for s in sides do
             sensorMast smooth b (v (s * 2.4) -2.4 -37.5) (v (s * 2.0) -2.6 -48.0) 0.30 0.09
             b.Box(v (s * 2.0) -2.6 -47.95, v 0.14 0.14 0.20, tealGlow)
             louverBay b (v (s * 9.35) -1.2 -4.0) s 2.05 11.8 1.05 10 true
             louverBay b (v (s * 9.65) -1.2 14.5) s 1.75 5.4 0.92 5 false
-            deckPlate b (s * 6.2) 5.95 -18.0 24.0 2.0 2.2 0.42 armor
+            deckPlate b (s * 6.2) 5.95 -18.0 24.0 2.0 2.2 0.42 slate
             conduitSpine smooth b (v (s * 5.8) 6.5 -10.0) (v (s * 5.8) 6.5 22.0) 0.30
             fairing b (s*6.75) 3.92 -24. 1.94 5.
             stealthAirlock b (v (s * 8.68) 2.4 -24.0) (Vec3.unitX * s) (Vec3.unitZ * (-s)) Vec3.unitY 1.35
@@ -211,12 +214,13 @@ module StealthFleetMeshes =
                 [| 8.8, 12.0, 36.0, 0.0, 1.35
                    14.8, 21.0, 35.0, -0.2, 0.72
                    20.0, 29.0, 34.0, -0.5, 0.35 |]
-            curvedWing b s wing slate obsidian armor
-            wingPlate b s wing 0 0.20 0.78 0.12 0.86 0.12 cobalt
+            curvedWing b s wing carbon obsidian slate
+            wingPlate b s wing 0 0.24 0.66 0.12 0.86 0.08 cobalt
+            wingLine b s wing 0 0.14 0.06 0.95 0.110 cyan
+            wingLine b s wing 1 0.14 0.05 0.92 0.085 iceBlue
             stealthFin b (v (s * 5.4) 5.2 16.0) s 0.28 16.5 17.5 14.0 6.2 0.48 true
             stealthFin b (v (s * 6.8) -3.4 24.0) s 0.65 -9.5 10.5 11.0 5.5 0.36 false
             b.Box(v (s * 19.5) 0.1 26.5, v 0.45 0.30 1.25, gunmetal)
-            b.Box(v (s * 16.2) 0.15 27.5, v 0.18 0.10 3.0, iceBlue)
             rcsQuad b (v (s * 7.8) 0.5 -27.0) s 1.8
             fairing b (s*4.8) 9.8 6. 2.25 6.6
             sensorMast smooth b (v (s * 4.8) 9.8 6.0) (v (s * 6.2) 14.6 9.5) 0.18 0.06
@@ -245,11 +249,11 @@ module StealthFleetMeshes =
                32.0, 17.8, -7.6, 7.4
                54.0, 15.8, -6.6, 6.4
                59.2, 13.8, -5.8, 5.4 |]
-        stealthHullWith b 0.0 hullProf 0.38 1.04 slate obsidian carbon seam
+        stealthHullWith b 0.0 hullProf 0.38 1.04 carbon obsidian obsidian seam
         hullArmorGrid b 0.0 hullProf 0.38 1.04 4 true
-        deckPlate b 0.0 3.8 -52.0 -22.0 1.8 6.8 0.48 armor
+        deckPlate b 0.0 3.8 -52.0 -22.0 1.8 6.8 0.48 slate
         deckPlate b 0.0 6.5 -26.0 10.0 6.2 10.6 0.56 cobalt
-        deckPlate b 0.0 7.75 10.0 48.0 9.6 8.4 0.52 armor
+        deckPlate b 0.0 7.75 10.0 48.0 9.6 8.4 0.52 slate
         plasmaBlister smooth b 0.0 6.85 -22.0 2.05
         plasmaBlister smooth b 0.0 7.90 48.0 1.95
         stealthHull b 0.0
@@ -257,7 +261,7 @@ module StealthFleetMeshes =
                2.0, 8.6, 6.8, 13.8
                24.0, 8.8, 6.8, 14.2
                44.0, 6.6, 6.2, 11.4 |]
-            armor cobalt obsidian seam
+            slate cobalt obsidian seam
         bridgeVisor smooth b 0.0 12.9 -4.5 6.4 1.8 9.0
         stealthEmitterPod smooth b (v 0.0 14.25 18.0) Vec3.unitY 1.85
         ecmBladeCluster smooth b (v 0.0 14.05 9.0) 2.25
@@ -267,14 +271,14 @@ module StealthFleetMeshes =
                -12.0, 7.2, -10.2, -6.8
                32.0, 6.8, -9.8, -6.6
                52.0, 4.4, -7.6, -5.2 |]
-            obsidian slate seam seam
+            obsidian carbon seam seam
         for s in sides do
             stealthHull b (s * 14.8)
                 [| -24.0, 2.8, -4.4, 3.6
                    -12.0, 5.2, -5.4, 4.8
                    14.0, 5.4, -5.2, 4.8
                    28.0, 4.6, -4.4, 4.0 |]
-                armor cobalt obsidian seam
+                slate cobalt obsidian seam
             louverBay b (v (s * 19.65) -0.4 -6.0) s 2.65 9.2 1.38 8 true
             conduitSpine smooth b (v (s * 13.0) 4.95 -10.0) (v (s * 13.0) 4.95 24.0) 0.40
             b.Box(v (s * 14.8) -0.4 -24.15, v 2.0 1.4 0.35, seam)
@@ -286,12 +290,13 @@ module StealthFleetMeshes =
                 [| 15.8, 18.0, 54.0, -0.4, 1.85
                    23.0, 28.0, 52.0, -0.5, 1.05
                    28.0, 38.0, 49.0, -0.2, 0.45 |]
-            curvedWing b s wing slate obsidian armor
-            wingPlate b s wing 0 0.20 0.78 0.14 0.86 0.16 cobalt
+            curvedWing b s wing carbon obsidian slate
+            wingPlate b s wing 0 0.24 0.66 0.14 0.86 0.10 cobalt
+            wingLine b s wing 0 0.14 0.06 0.95 0.150 cyan
+            wingLine b s wing 1 0.14 0.05 0.92 0.115 iceBlue
             stealthFin b (v (s * 9.8) 6.2 28.0) s 0.34 15.2 19.5 15.5 6.8 0.56 true
             stealthAirlock b (v (s * 11.4) 6.4 16.0) Vec3.unitY Vec3.unitX (-Vec3.unitZ) 1.85
             b.Box(v (s * 27.4) -0.2 42.0, v 0.55 0.38 1.65, gunmetal)
-            b.Box(v (s * 23.0) 0.25 41.0, v 0.22 0.12 4.4, iceBlue)
             rcsQuad b (v (s * 11.2) 0.4 -31.0) s 2.2
             octBeam smooth b (v (s * 2.8) -2.2 -38.0) (v (s * 2.2) -1.8 -56.0) 0.42 0.22 silverTrim
             b.Box(v (s * 2.2) -1.8 -56.1, v 0.20 0.20 0.22, cyanCore)
@@ -314,11 +319,11 @@ module StealthFleetMeshes =
                42.0, 22.8, -10.2, 10.6
                76.0, 21.4, -9.2, 9.4
                90.5, 18.2, -7.8, 7.6 |]
-        stealthHullWith b 0.0 hullProf 0.36 1.06 slate obsidian carbon seam
+        stealthHullWith b 0.0 hullProf 0.36 1.06 carbon obsidian obsidian seam
         hullArmorGrid b 0.0 hullProf 0.36 1.06 4 true
-        deckPlate b 0.0 3.6 -76.0 -34.0 1.8 6.4 0.60 armor
+        deckPlate b 0.0 3.6 -76.0 -34.0 1.8 6.4 0.60 slate
         deckPlate b 0.0 6.8 -42.0 8.0 5.4 12.6 0.72 cobalt
-        deckPlate b 0.0 10.2 4.0 74.0 12.2 11.4 0.78 armor
+        deckPlate b 0.0 10.2 4.0 74.0 12.2 11.4 0.78 slate
         // Leuchtender dorsaler Energielanzen-Kanal auf dem Nadelbug.
         lance b 0. -74. -38. 4.46 7.85 1.98
         plasmaBlister smooth b 0.0 8.35 -28.0 2.75
@@ -333,7 +338,7 @@ module StealthFleetMeshes =
                10.0, 9.8, 9.6, 18.8
                38.0, 10.2, 9.8, 19.2
                68.0, 7.6, 8.6, 15.6 |]
-            armor cobalt obsidian seam
+            slate cobalt obsidian seam
         bridgeVisor smooth b 0.0 17.25 -2.0 7.4 2.2 11.5
         stealthFin b (v 0.0 18.2 16.0) 0.0 0.0 24.5 28.0 22.0 10.0 1.15 true
         ecmBladeCluster smooth b (v 0.0 42.7 48.0) 2.2
@@ -343,14 +348,14 @@ module StealthFleetMeshes =
                -16.0, 9.2, -13.4, -8.8
                44.0, 8.8, -13.0, -8.6
                78.0, 5.2, -9.4, -6.2 |]
-            obsidian slate seam seam
+            obsidian carbon seam seam
         for s in sides do
             let rootWing =
                 [| 16.5, 4.0, 78.0, 0.4, 3.8
                    24.0, 18.0, 80.0, 0.8, 3.2
                    30.0, 26.0, 79.0, 1.0, 2.6 |]
-            curvedWing b s rootWing slate obsidian armor
-            wingPlate b s rootWing 0 0.18 0.78 0.12 0.86 0.28 cobalt
+            curvedWing b s rootWing carbon obsidian slate
+            wingPlate b s rootWing 0 0.24 0.66 0.12 0.86 0.20 slate
             cylNacelle smooth b (s * 30.0) 1.0 24.0 93.7 9.6
             conduitSpine smooth b (v (s * 22.0) 6.2 26.0) (v (s * 22.0) 6.2 78.0) 0.62
             louverBay b (v (s * 39.2) 1.0 54.0) s 2.6 12.8 1.38 9 true
@@ -358,15 +363,16 @@ module StealthFleetMeshes =
                 [| 36.5, 36.0, 79.0, 0.2, 2.15
                    48.5, 51.0, 76.0, -2.6, 1.15
                    59.0, 64.0, 72.0, -5.2, 0.48 |]
-            curvedWing b s tipWing slate obsidian silverTrim
-            wingPlate b s tipWing 0 0.22 0.78 0.12 0.88 0.22 cobalt
+            curvedWing b s tipWing carbon obsidian slate
+            wingPlate b s tipWing 0 0.24 0.66 0.12 0.88 0.16 cobalt
+            wingLine b s tipWing 0 0.14 0.06 0.95 0.230 cyan
+            wingLine b s tipWing 1 0.14 0.05 0.92 0.180 iceBlue
             louverBay b (v (s * 18.2) -1.2 4.0) s 2.2 9.5 1.25 7 false
             fairing b (s*14.5) 10.6 24. 3.65 8.
             stealthEmitterPod smooth b (v (s * 14.5) 10.6 24.0) Vec3.unitY 2.15
             fairing b (s*16.5) 10.5 10. 3.8 7.
             stealthAirlock b (v (s * 16.5) 10.5 10.0) Vec3.unitY Vec3.unitX (-Vec3.unitZ) 2.2
             b.Box(v (s * 58.0) -4.8 66.5, v 0.75 0.48 2.2, gunmetal)
-            b.Box(v (s * 49.0) -1.4 64.0, v 0.30 0.18 6.8, iceBlue)
             rcsQuad b (v (s * 14.0) 0.2 -38.0) s 2.6
             stealthFin b (v (s * 16.5) 7.4 48.0) s 0.48 13.5 18.0 15.0 7.0 0.65 false
         finish smooth b spectreDrives spectreLights 0.34
@@ -442,12 +448,12 @@ module StealthFleetMeshes =
                72.0, 33.0, -12.6, 11.8
                98.0, 26.0, -10.4, 9.6
                102.0, 22.0, -8.8, 8.2 |]
-        stealthHullWith b 0.0 hullProf 0.34 1.04 slate obsidian carbon seam
+        stealthHullWith b 0.0 hullProf 0.34 1.04 carbon obsidian obsidian seam
         hullArmorGrid b 0.0 hullProf 0.34 1.04 4 true
         cockpitGlow b 0.0 4.6 -96.0 4.2
         let rib = ProceduralMeshes.hullSection
         stealthCanopy smooth b
-            [| rib 0.0 -104.5 5.8 0.2 5.4
+            [| rib 0.0 -102.0 6.2 0.6 5.8
                rib 0.0 -94.0 9.6 1.8 8.8
                rib 0.0 -80.0 10.4 4.2 10.4 |] 0.36
         stealthEmitterPod smooth b (v 0.0 -8.2 -86.0) (-Vec3.unitY) 2.2
@@ -458,7 +464,7 @@ module StealthFleetMeshes =
                -20.0, 15.0, -16.2, -11.2
                52.0, 14.0, -15.8, -10.8
                92.0, 9.0, -11.4, -7.8 |]
-            obsidian slate seam seam
+            obsidian carbon seam seam
         for s in sides do
             let wing =
                 [| 24.0, -68.0, 92.0, -0.8, 8.4
@@ -467,15 +473,20 @@ module StealthFleetMeshes =
                    104.0, 6.0, 62.0, 0.8, 2.0
                    120.0, 20.0, 52.0, 6.2, 1.15
                    128.0, 30.0, 44.0, 11.4, 0.65 |]
-            curvedWing b s wing slate obsidian armor
-            wingPlate b s wing 0 0.16 0.80 0.08 0.90 0.45 armor
-            wingPlate b s wing 0 0.36 0.56 0.10 0.88 0.58 cobalt
-            wingPlate b s wing 1 0.18 0.76 0.10 0.88 0.36 paleSlate
-            wingPlate b s wing 2 0.22 0.74 0.12 0.86 0.26 cobalt
+            curvedWing b s wing carbon obsidian slate
+            wingPlate b s wing 0 0.24 0.66 0.42 0.90 0.30 slate
+            wingPlate b s wing 1 0.24 0.66 0.08 0.92 0.26 cobalt
+            wingPlate b s wing 2 0.24 0.66 0.08 0.92 0.22 slate
+            wingPlate b s wing 3 0.24 0.66 0.08 0.92 0.18 cobalt
+            wingLine b s wing 0 0.12 0.30 0.96 0.300 cyan
+            wingLine b s wing 1 0.12 0.04 0.97 0.300 cyan
+            wingLine b s wing 2 0.12 0.04 0.97 0.280 cyan
+            wingLine b s wing 3 0.13 0.04 0.96 0.230 iceBlue
+            wingLine b s wing 4 0.15 0.05 0.92 0.170 iceBlue
             launchTunnel b (s*17.5)
             // Dorsale Startschacht-Leitschlitze & Spantenrippen.
             b.Box(v (s * 17.5) 22.05 4.0, v 1.15 0.25 34.0, seam)
-            b.Box(v (s * 17.5) 22.20 4.0, v 0.42 0.16 30.0, cyanCore)
+            lightSeam b (v (s * 17.5) 22.32 -24.0) (v (s * 17.5) 22.32 34.0) Vec3.unitY 0.24 cyan
             conduitSpine smooth b (v (s * 10.2) 17.6 -22.0) (v (s * 10.2) 17.6 54.0) 0.65
             plasmaBlister smooth b (s * 17.5) 22.25 -22.0 2.55
             stealthEmitterPod smooth b (s * 21.0 |> fun x -> v x 20.6 32.0) Vec3.unitY 2.1
@@ -487,11 +498,9 @@ module StealthFleetMeshes =
             b.Box(v (s * 17.5) -14.9 28.2, v 5.0 0.26 0.90, cyanCore)
             stealthFin b (v (s * 22.0) 14.2 44.0) s 0.28 24.5 28.0 22.0 11.0 0.95 true
             b.Box(v (s * 126.4) 10.6 32.0, v 0.95 0.60 2.6, gunmetal)
-            b.Box(v (s * 108.0) 4.4 26.0, v 0.42 0.26 11.0, iceBlue)
-            b.Box(v (s * 42.0) 4.6 -12.0, v 0.42 0.26 20.0, cyan)
             rcsQuad b (v (s * 28.0) 0.4 -68.0) s 3.0
         b.Box(v 0.0 13.85 6.0, v 1.5 0.22 58.0, obsidian)
-        b.Box(v 0.0 14.02 -16.0, v 0.44 0.18 38.0, cyan)
+        lightSeam b (v 0.0 14.10 -50.0) (v 0.0 14.10 20.0) Vec3.unitY 0.26 cyan
         dockedEclipse b
         finish smooth b mirageDrives mirageLights 0.34
 
@@ -517,14 +526,14 @@ module StealthFleetMeshes =
                82.0, 52.0, -24.0, 29.0
                134.0, 45.0, -19.0, 23.0
                156.0, 36.0, -14.0, 17.5 |]
-        stealthHullWith b 0.0 hullProf 0.38 1.04 slate obsidian carbon seam
+        stealthHullWith b 0.0 hullProf 0.38 1.04 carbon obsidian obsidian seam
         hullArmorGrid b 0.0 hullProf 0.38 1.04 4 true
         stealthHull b 0.0
             [| -128.0, 9.0, -19.0, -11.0
                -40.0, 24.0, -31.0, -20.0
                58.0, 25.0, -31.5, -20.0
                130.0, 16.0, -24.0, -15.0 |]
-            obsidian slate seam seam
+            obsidian carbon seam seam
         // Langgezogene Kommandozitadelle mit Kobalt-Panzerung & Fensterreihen.
         let citProf =
             [| -82.0, 10.5, 22.0, 34.0
@@ -532,13 +541,13 @@ module StealthFleetMeshes =
                24.0, 22.0, 25.0, 44.0
                78.0, 17.5, 22.0, 38.5
                118.0, 11.0, 17.5, 29.0 |]
-        stealthHullWith b 0.0 citProf 0.40 1.02 armor cobalt obsidian seam
+        stealthHullWith b 0.0 citProf 0.40 1.02 slate cobalt obsidian seam
         hullArmorGrid b 0.0 citProf 0.40 1.02 2 true
         bridgeVisor smooth b 0.0 44.1 -26.0 13.0 3.4 18.0
         bridgeVisor smooth b 0.0 40.1 -58.0 8.5 2.3 14.0
         lance b 0. -143. -83. 15.4 29.45 5.6
         b.Box(v 0.0 44.2 12.0, v 4.2 1.1 26.0, gunmetal)
-        b.Box(v 0.0 45.0 8.0, v 1.5 0.72 19.0, cyanCore)
+        stealthVentGrille b 0.0 45.35 9.0 2.3 15.0
         // Vier schwere Plasma-Energiewaffentürme.
         plasmaBlister smooth b 0.0 44.4 -4.0 3.8
         plasmaBlister smooth b 0.0 43.2 44.0 3.6
@@ -568,12 +577,12 @@ module StealthFleetMeshes =
                 let yBot = cyBot + (hiBot - cyBot) * 0.12
                 octBeam smooth b (v (xTop + s * 0.35) (yTop - 0.35) zTop) (v (xBot + s * 0.35) (yBot - 0.1) zBot) 1.50 1.30 seam
                 if k % 2 = 0 then
-                    octBeam smooth b (v (xTop + s * 0.72) (yTop - 1.2) (zTop + 1.8)) (v (xBot + s * 0.72) (yBot + 0.4) (zBot - 1.0)) 0.52 0.46 cyanDim
-                octBeam smooth b (v (xTop + s * 1.18) yTop (zTop - 1.2)) (v (xBot + s * 1.28) yBot (zBot - 1.2)) 0.92 0.80 silverTrim
+                    octBeam smooth b (v (xTop + s * 0.72) (yTop - 1.2) (zTop + 1.8)) (v (xBot + s * 0.10) (yBot + 0.4) (zBot - 1.0)) 0.52 0.30 cyanDim
+                octBeam smooth b (v (xTop + s * 0.62) yTop (zTop - 1.2)) (v (xBot + s * 0.30) yBot (zBot - 1.2)) 0.74 0.40 armor
             // Mehrstufige Bug- & Mittelflanken-Emitterbuchten.
             louverBay b (v (s * 24.5) -10.8 -106.0) s 3.9 18.5 3.3 10 true
             louverBay b (v (s * 49.8) -4.2 -10.0) s 7.0 29.0 4.2 14 true
-            b.Box(v (s * 14.5) -13.2 -118.0, v 1.8 1.1 20.0, cyanCore)
+            lightSeam b (v (s * 14.5) -14.4 -136.0) (v (s * 14.5) -17.6 -102.0) -Vec3.unitY 0.50 cyan
             // Zwei weitere schwere Seitentürme, Tarnfeldgeneratoren, Schleusen & Leitungen.
             fairing b (s*32.) 30.8 -18. 6.8 18.
             plasmaBlister smooth b (s * 32.0) 30.8 -18.0 3.2
@@ -588,9 +597,12 @@ module StealthFleetMeshes =
                    64.0, -24.0, 58.0, -2.5, 5.2
                    86.0, 2.0, 40.0, -2.6, 2.6
                    98.0, 14.0, 32.0, -2.2, 1.3 |]
-            curvedWing b s wing slate obsidian armor
-            wingPlate b s wing 0 0.18 0.78 0.12 0.88 0.50 cobalt
-            wingPlate b s wing 1 0.20 0.74 0.14 0.86 0.36 paleSlate
+            curvedWing b s wing carbon obsidian slate
+            wingPlate b s wing 0 0.24 0.66 0.12 0.88 0.34 cobalt
+            wingPlate b s wing 1 0.24 0.66 0.14 0.86 0.26 slate
+            wingLine b s wing 0 0.13 0.10 0.96 0.420 cyan
+            wingLine b s wing 1 0.13 0.04 0.96 0.360 cyan
+            wingLine b s wing 2 0.15 0.05 0.92 0.260 iceBlue
             // Kreisrunde Heck-Energiekerne mit 6 radialen Silber-Statorstreben.
             let coreX, coreY, coreZ = s * 51.8, 3.5, 92.0
             let coreRing r off =
@@ -598,16 +610,16 @@ module StealthFleetMeshes =
                     let ang = 2.0 * Math.PI * float i / 14.0
                     v (coreX + s * off) (coreY + sin ang * r) (coreZ + cos ang * r))
             smooth.Add(b, fun () ->
-                b.Loft([| coreRing 10.6 -1.2; coreRing 11.2 1.8; coreRing 8.6 2.6 |], true, false, gunmetal)
+                b.Loft([| coreRing 10.6 -1.2; coreRing 11.2 1.8; coreRing 8.6 2.6 |], true, false, carbon)
                 b.Loft([| coreRing 8.0 2.4; coreRing 5.8 1.5 |], false, false, cobaltTrim))
-            b.PolygonOutward(coreRing 5.7 1.6, v 0.0 coreY coreZ, tealGlow)
-            b.PolygonOutward(coreRing 4.4 1.8, v 0.0 coreY coreZ, cyan)
-            b.PolygonOutward(coreRing 2.6 2.0, v 0.0 coreY coreZ, cyanCore)
+            // Drei schmale Ringe um den dunklen Kern.
+            for r, off, color in [ 5.7, 1.60, cyanDim; 5.1, 1.66, seam; 4.4, 1.72, cyan; 3.7, 1.78, seam; 2.6, 1.84, iceBlue; 2.0, 1.90, obsidian ] do
+                b.PolygonOutward(coreRing r off, v 0.0 coreY coreZ, color)
             for k in 0 .. 5 do
                 let ang = float k * Math.PI / 3.0
                 let outer = v (coreX + s * 2.5) (coreY + sin ang * 8.4) (coreZ + cos ang * 8.4)
                 let inner = v (coreX + s * 2.1) (coreY + sin ang * 3.0) (coreZ + cos ang * 3.0)
-                beam b inner outer 0.58 silverTrim
+                beam b inner outer 0.40 titanium
             stealthFin b (v (s * 34.0) 12.5 104.0) s 0.44 19.5 26.0 24.0 12.0 1.25 true
             // Flache Schubabschirmung über dem äußeren Düsenpaar. Das Heck
             // behält die breite Kontur, ohne die Austrittsringe zu verdecken.
@@ -621,6 +633,4 @@ module StealthFleetMeshes =
                 beam b (rail 17.5 159.) (rail 15. 168.7) 0.3 cobaltTrim
             b.Box(v (s*32.) 14. 169.51,v 1.95 0.15 0.08,cyanDim)
             b.Box(v (s * 96.4) -2.2 18.0, v 1.15 0.65 2.8, gunmetal)
-            b.Box(v (s * 82.0) -0.4 20.0, v 0.42 0.24 9.5, iceBlue)
-            b.Box(v (s * 14.5) 39.2 18.0, v 1.2 0.75 24.0, cyan)
         finish smooth b phantomDrives phantomLights 0.34

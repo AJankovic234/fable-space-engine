@@ -1219,10 +1219,12 @@ module Traffic =
     let create renderer =
         let hulls = models |> Array.mapi (fun i model ->
             let count = rosterLimits |> Array.map (Array.sumBy (fun kind -> if int kind = i then 1 else 0)) |> Array.max
-            let batch = Renderer.createBatch renderer (Renderer.createMesh renderer (model.Mesh ())) count Opaque
-            batch.Shininess <- if model.Aether then 50.0 elif isStealth model then 56.0 else 36.0
-            batch.Specular <- if model.Aether then 0.39 elif isStealth model then 0.42 else 0.26
-            batch)
+            if isStealth model then StealthSkin.batch renderer model.Drives model.Radius count (model.Mesh ())
+            else
+                let batch = Renderer.createBatch renderer (Renderer.createMesh renderer (model.Mesh ())) count Opaque
+                batch.Shininess <- if model.Aether then 50.0 else 36.0
+                batch.Specular <- if model.Aether then 0.39 else 0.26
+                batch)
         let gear = gearMeshes |> Array.mapi (fun i mesh ->
             Renderer.createBatch renderer (Renderer.createMesh renderer (mesh ())) gearCapacity.[i] Opaque)
         { Hulls=hulls; Gear=gear; Bridge=Renderer.createBatch renderer (Renderer.createMesh renderer (bridgeMesh ())) 3 Opaque

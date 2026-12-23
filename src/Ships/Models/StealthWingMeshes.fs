@@ -2,28 +2,30 @@ namespace SpaceEngine
 
 open System
 
-/// Farbpalette der Geheimflotte »Die Unbekannten«: tiefes Obsidian & Tarn-Schiefergrau,
-/// Mitternachts-Kobalt-Bänder, gebürstetes Titan/Silber, Rauchglas und mehrschichtige
-/// Lichthierarchie (Cyan-Kern, elektrisches Cyan, Eisblau, Spektral-Türkis, Amber-Wartungspips).
+/// Farbpalette der Geheimflotte »Die Unbekannten«: fast schwarze Absorberhaut in drei
+/// Stufen, tiefes Kobalt für einzelne Felder, brüniertes Metall und Rauchglas. Licht tritt
+/// nur aus schmalen Fugen: heller Kern, Cyan, Eisblau, Türkis und ein tiefer Auslauf.
 module internal StealthLivery =
-    let seam = MeshColor.rgb 0.007 0.009 0.013
-    let obsidian = MeshColor.rgb 0.017 0.021 0.029
-    let carbon = MeshColor.rgb 0.030 0.036 0.046
-    let slate = MeshColor.rgb 0.056 0.064 0.078
-    let armor = MeshColor.rgb 0.104 0.116 0.136
-    let paleSlate = MeshColor.rgb 0.158 0.172 0.194
-    let cobalt = MeshColor.rgb 0.026 0.050 0.098
-    let cobaltTrim = MeshColor.rgb 0.048 0.088 0.155
-    let gunmetal = MeshColor.metal 0.14 0.16 0.20
-    let titanium = MeshColor.metal 0.27 0.30 0.35
-    let silverTrim = MeshColor.metal 0.38 0.42 0.48
-    let rubber = MeshColor.rubber 0.016 0.020 0.026
-    let canopy = MeshColor.glass 0.014 0.026 0.048 0.12
+    let seam = MeshColor.rgb 0.004 0.005 0.008
+    let obsidian = MeshColor.rgb 0.011 0.013 0.018
+    let carbon = MeshColor.rgb 0.020 0.024 0.031
+    let slate = MeshColor.rgb 0.034 0.040 0.050
+    let armor = MeshColor.rgb 0.058 0.067 0.082
+    let paleSlate = MeshColor.rgb 0.112 0.126 0.150
+    let cobalt = MeshColor.rgb 0.013 0.031 0.068
+    let cobaltTrim = MeshColor.rgb 0.026 0.070 0.140
+    let gunmetal = MeshColor.metal 0.082 0.092 0.112
+    let titanium = MeshColor.metal 0.17 0.19 0.225
+    let silverTrim = MeshColor.metal 0.27 0.30 0.35
+    let rubber = MeshColor.rubber 0.012 0.015 0.020
+    let canopy = MeshColor.glass 0.030 0.105 0.150 0.0
     let cyanCore = MeshColor.glow 0.70 0.98 1.0 1.0
     let cyan = MeshColor.glow 0.14 0.84 1.0 0.94
     let iceBlue = MeshColor.glow 0.36 0.74 1.0 0.78
     let tealGlow = MeshColor.glow 0.06 0.94 0.78 0.88
-    let cyanDim = MeshColor.glow 0.08 0.38 0.58 0.56
+    let cyanDim = MeshColor.glow 0.05 0.30 0.46 0.56
+    /// Auslauf einer Lichtfuge: kaum noch heller als die Haut.
+    let ember = MeshColor.glow 0.010 0.075 0.125 0.52
     let amberPip = MeshColor.glow 1.0 0.62 0.16 0.85
 
 /// Leichte Tarnjäger, autonome Drohne und gemeinsamer Stealth-Mikrodetail-Baukasten.
@@ -52,6 +54,45 @@ module StealthWingMeshes =
     let private smoothQuad (b: MeshBuilder) a0 a1 c1 c0 color =
         smoothTri b a0 a1 c1 color
         smoothTri b a0 c1 c0 color
+
+    /// Viereck mit einer Farbe je Ecke, Vorderseite nach `toward`.
+    let private tinted (b: MeshBuilder) (p: Vec3[]) (c: MeshColor[]) (toward: Vec3) =
+        let n = Vec3.cross (p.[2] - p.[0]) (p.[3] - p.[1])
+        if Vec3.dot n toward >= 0.0 then
+            b.TriangleColors(p.[0], p.[1], p.[2], c.[0], c.[1], c.[2])
+            b.TriangleColors(p.[0], p.[2], p.[3], c.[0], c.[2], c.[3])
+        else
+            b.TriangleColors(p.[0], p.[2], p.[1], c.[0], c.[2], c.[1])
+            b.TriangleColors(p.[0], p.[3], p.[2], c.[0], c.[3], c.[2])
+
+    /// Lichtfuge in der Haut: dunkles Bett mit spitzen Enden, darin ein schmaler Streifen,
+    /// der von der Mitte zu beiden Spitzen hin verglimmt.
+    let internal lightSeam (b: MeshBuilder) (a: Vec3) (c: Vec3) (normal: Vec3) width color =
+        let n = Vec3.normalize normal
+        let along = Vec3.normalize (c - a)
+        let side = Vec3.normalize (Vec3.cross along n)
+        let at (p: Vec3) s lift = p + side * s + n * lift
+        let tip = along * (5.0 * width)
+        let bed, low, high = 2.1 * width, 0.22 * width, 0.42 * width
+        b.PolygonOutward([| at (a - tip) 0.0 low; at a bed low; at c bed low; at (c + tip) 0.0 low; at c -bed low; at a -bed low |], a - n, seam)
+        let mid = Vec3.lerp a c 0.5
+        let half (e: Vec3) (point: Vec3) =
+            tinted b [| at mid -width high; at mid width high; at e (0.8 * width) high; at e (-0.8 * width) high |] [| color; color; ember; ember |] n
+            b.TriangleColors(at e (-0.8 * width) high, at e (0.8 * width) high, at point 0.0 high, ember, ember, ember)
+            b.TriangleColors(at e (0.8 * width) high, at e (-0.8 * width) high, at point 0.0 high, ember, ember, ember)
+        half a (a - tip * 0.7)
+        half c (c + tip * 0.7)
+
+    /// Facettierte Haut über Spanten gleicher Punktzahl, je Längsstreifen eine Farbe.
+    let private facets (b: MeshBuilder) (ribs: Vec3[][]) (colors: MeshColor[]) =
+        for a, c in Array.pairwise ribs do
+            let axis = (Array.reduce (+) a + Array.reduce (+) c) / float (a.Length + c.Length)
+            for i in 0 .. a.Length - 2 do
+                let quad = [| a.[i]; a.[i + 1]; c.[i + 1]; c.[i] |]
+                let middle = (quad.[0] + quad.[1] + quad.[2] + quad.[3]) * 0.25
+                let n = Vec3.cross (quad.[2] - quad.[0]) (quad.[3] - quad.[1])
+                let toward = if Vec3.dot n (middle - Vec3(0.0, axis.Y, middle.Z)) >= 0.0 then n else -n
+                tinted b quad (Array.create 4 colors.[i]) toward
 
     let private surfNormal (section: Vec3) (along: Vec3) =
         let tangent = Vec3(-section.Y, section.X, 0.0)
@@ -195,7 +236,7 @@ module StealthWingMeshes =
             for face in [ 0; 1; 7 ] do
                 let depth = if face = 0 then d else d * 0.60
                 if i = bandIdx then
-                    zonePanel b a c face 0.03 0.16 0.06 0.94 depth paleSlate seam
+                    zonePanel b a c face 0.03 0.16 0.06 0.94 depth armor seam
                     zonePanel b a c face 0.18 0.82 0.06 0.94 depth cobalt seam
                     zonePanel b a c face 0.84 0.97 0.06 0.94 depth cobaltTrim seam
                 else
@@ -206,7 +247,7 @@ module StealthWingMeshes =
                         let col =
                             if tone = 0 then cobalt
                             elif tone < 4 then obsidian
-                            elif tone < 7 then armor
+                            elif tone < 8 then carbon
                             else slate
                         zonePanel b a c face t0 t1 0.05 0.95 depth col seam
             // Versetzte Facetten auf den Schultern. Die schmale Lichtspur
@@ -230,7 +271,7 @@ module StealthWingMeshes =
                     for j in 0..2 do
                         let t = 0.59+float j*0.086
                         zonePanel b a c face t (t+0.048) (if face=1 then 0.62 else 0.19)
-                                  (if face=1 then 0.81 else 0.38) (d*1.12) gunmetal seam
+                                  (if face=1 then 0.81 else 0.38) (d*1.12) (if i = bandIdx then carbon else obsidian) seam
                 for face in [3;5] do
                     zonePanel b a c face 0.04 0.65 0.11 0.89 (d*0.85) carbon seam
                     zonePanel b a c face 0.68 0.95 0.11 0.89 (d*0.85) obsidian seam
@@ -246,7 +287,7 @@ module StealthWingMeshes =
                     let u = if face=2 then 0.78 else 0.22
                     let la = Vec3.lerp pa0 pa1 u + outN * (d * 0.26)
                     let lc = Vec3.lerp pc0 pc1 u + outN * (d * 0.26)
-                    beam b (Vec3.lerp la lc 0.06) (Vec3.lerp la lc 0.94) (min 0.24 (d * 0.42)) titanium
+                    beam b (Vec3.lerp la lc 0.06) (Vec3.lerp la lc 0.94) (min 0.16 (d * 0.28)) gunmetal
                     if withWindows && i <> bandIdx then
                         let count = min 9 (max 2 (int (span / 6.5)))
                         let hSpan = min (Vec3.length (pa1 - pa0)) (Vec3.length (pc1 - pc0))
@@ -298,10 +339,9 @@ module StealthWingMeshes =
         smooth.Add(b, fun () ->
             b.Loft([| ring -0.10 1.45; ring 0.28 1.32; ring 0.72 0.98; ring 0.96 0.45 |], true, true, obsidian))
         b.Box(p 0.0 0.56 0.38, Vec3(0.74 * scale, 0.26 * scale, 0.85 * scale), armor)
-        b.Box(p 0.0 0.68 -0.12, Vec3(0.52 * scale, 0.14 * scale, 0.14 * scale), cyanCore)
-        b.Box(p 0.0 0.86 -0.22, Vec3(0.24 * scale, 0.12 * scale, 0.18 * scale), tealGlow)
+        lightSeam b (p -0.40 0.80 -0.30) (p 0.40 0.80 -0.30) (Vec3(0.0, 0.8, -0.6)) (0.045 * scale) cyan
         for s in sides do
-            octBeam smooth b (p (s * 0.34) 0.52 -0.55) (p (s * 0.34) 0.52 -2.65) (0.14 * scale) (0.08 * scale) silverTrim
+            octBeam smooth b (p (s * 0.34) 0.52 -0.55) (p (s * 0.34) 0.52 -2.65) (0.11 * scale) (0.07 * scale) titanium
             octBeam smooth b (p (s * 0.34) 0.52 -0.55) (p (s * 0.34) 0.52 -1.25) (0.20 * scale) (0.18 * scale) gunmetal
             b.Box(p (s * 0.34) 0.52 -2.68, Vec3(0.06 * scale, 0.06 * scale, 0.06 * scale), cyanCore)
 
@@ -311,24 +351,37 @@ module StealthWingMeshes =
         for dz in [ -0.16; 0.16 ] do
             b.Box(p + Vec3(side * 0.13 * scale, 0.03 * scale, dz * scale), Vec3(0.03 * scale, 0.045 * scale, 0.045 * scale), seam)
             b.Box(p + Vec3(0.0, 0.13 * scale, dz * scale), Vec3(0.045 * scale, 0.03 * scale, 0.045 * scale), seam)
-        b.Box(p + Vec3(side * 0.14 * scale, 0.08 * scale, 0.0), Vec3(0.025 * scale, 0.025 * scale, 0.07 * scale), iceBlue)
+        b.Box(p + Vec3(side * 0.14 * scale, 0.08 * scale, 0.0), Vec3(0.012 * scale, 0.012 * scale, 0.05 * scale), iceBlue)
 
-    /// Tief liegendes Kühl- und Plasma-Abluftgitter mit Gummirahmen, Türkis-/Cyan-Schimmer & Titan-Lamellen.
+    /// Lamellenrücken über dem Tarnfeldgenerator: gepfeilte, ansteigende Schuppen, zwischen
+    /// denen das Feld nach achtern glimmt.
     let internal stealthVentGrille (b: MeshBuilder) x y z halfW halfL =
-        let depth = max 0.18 (halfW*0.68)
-        let casing dz width top = ProceduralMeshes.hullSection x (z+dz) width (y-depth) (y+top)
-        let edge = halfL+halfW*0.34
-        AetherTrafficMeshes.shell b [|casing -edge halfW (-depth*0.48); casing -halfL (halfW*1.14) 0.
-                                      casing halfL (halfW*1.14) 0.; casing edge halfW (-depth*0.48)|]
-                                  seam gunmetal carbon obsidian
-        b.Box(Vec3(x, y, z), Vec3(halfW + 0.14, 0.10, halfL + 0.14), rubber)
-        b.Box(Vec3(x, y + 0.02, z), Vec3(halfW, 0.10, halfL), seam)
-        b.Box(Vec3(x, y + 0.09, z), Vec3(halfW * 0.52, 0.05, halfL * 0.88), cyanDim)
-        b.Box(Vec3(x, y + 0.11, z), Vec3(halfW * 0.18, 0.05, halfL * 0.80), tealGlow)
-        let n = max 3 (min 9 (int (halfL * 1.15)))
-        for i in 0 .. n - 1 do
-            let dz = halfL * ((2.0 * float i + 1.0) / float n - 1.0)
-            b.Box(Vec3(x, y + 0.16, z + dz), Vec3(halfW * 0.92, 0.09, max 0.04 (0.42 * halfL / float n)), titanium)
+        let p dx dy dz = Vec3(x + dx * halfW, y + dy * halfW, z + dz)
+        let sweep = 0.62 * halfW
+        let outline k lift =
+            [| p 0.0 lift (-halfL - sweep * k); p k (lift - 0.10) -halfL; p k (lift - 0.10) (halfL * 0.96)
+               p (0.45 * k) lift (halfL + sweep * 0.7 * k); p (-0.45 * k) lift (halfL + sweep * 0.7 * k)
+               p -k (lift - 0.10) (halfL * 0.96); p -k (lift - 0.10) -halfL |]
+        b.Loft([| outline 1.34 -0.55; outline 1.24 0.06; outline 1.08 0.11 |], false, false, gunmetal)
+        b.PolygonOutward(outline 1.08 0.11, Vec3(x, y - 1.0, z), seam)
+        let count = max 4 (min 9 (int (2.0 * halfL / (halfW * 0.72))))
+        let pitch = (2.0 * halfL - sweep * 0.5) / float count
+        for i in 0 .. count - 1 do
+            let z0 = -halfL - sweep * 0.42 + pitch * float i
+            // Zum Heck hin wird das Glimmen schwächer.
+            let hot = if i < count / 3 + 1 then cyan elif i < 2 * count / 3 + 1 then iceBlue else cyanDim
+            for s in sides do
+                let edge t dz lift = p (s * t) (lift - 0.10 * t) (z0 + sweep * t + dz)
+                let low, high = 0.14, 0.40
+                let front, back = pitch * 0.02, pitch * 0.80
+                let below = Vec3(x, y - 1.0, z)
+                b.PolygonOutward([| edge 0.0 front low; edge 0.98 front low; edge 0.98 back high; edge 0.0 back high |], below, (if i % 3 = 1 then slate else carbon))
+                // Die Stufe selbst leuchtet: hell am Grund, dunkel unter der Kante.
+                tinted b [| edge 0.0 (back - 0.10 * pitch) low; edge 0.94 (back - 0.10 * pitch) low; edge 0.94 back (high - 0.05); edge 0.0 back (high - 0.05) |]
+                       [| hot; cyanDim; ember; cyanDim |] Vec3.unitZ
+                tinted b [| edge 0.0 (back - 0.10 * pitch) low; edge 0.94 (back - 0.10 * pitch) low; edge 0.94 (pitch * 1.02) low; edge 0.0 (pitch * 1.02) low |]
+                       [| hot; cyanDim; ember; cyanDim |] Vec3.unitY
+                b.PolygonOutward([| edge 0.98 front low; edge 0.98 back high; edge 0.98 back low |], p 0.0 0.2 z0, gunmetal)
 
     /// Sechseckige Tarn-Wartungsluke mit Kobalt-Inlay, Silberriegel & warmem Amber-Anflugpip.
     let internal stealthAirlock (b: MeshBuilder) (p: Vec3) (normal: Vec3) (across: Vec3) (up: Vec3) size =
@@ -402,31 +455,30 @@ module StealthWingMeshes =
                 let col =
                     if k = 0 then edgeCol
                     elif k = 1 then topCol
-                    elif k = 2 then (if i % 2 = 0 then armor else obsidian)
+                    elif k = 2 then carbon
                     elif k = 3 then seam
                     else botCol
                 b.PolygonOutward([| a.[k]; a.[kn]; c.[kn]; c.[k] |], inside, col)
             let leadThick = max 0.018 ((wingThick stations.[i] + wingThick stations.[i + 1]) * 0.085)
-            beam b (Vec3.lerp a.[0] c.[0] 0.04) (Vec3.lerp a.[0] c.[0] 0.96) leadThick silverTrim
+            // Aufgeklebtes Absorberband: hellere Kante, die den Umriss zeichnet.
+            for lower in [ 1; 6 ] do
+                let strip u t = Vec3.lerp (Vec3.lerp a.[0] c.[0] t) (Vec3.lerp a.[lower] c.[lower] t) u
+                let raise = Vec3.unitY * (if lower = 1 then leadThick * 0.22 else -leadThick * 0.22)
+                b.PolygonOutward([| strip 0.0 0.0; strip 0.0 1.0; strip 0.12 1.0 + raise; strip 0.12 0.0 + raise |], inside, paleSlate)
             // Hinterkanten-Klappenfuge & Scharnier-Aktuatoren.
             let tA = Vec3.lerp a.[2] a.[3] 0.25
             let tC = Vec3.lerp c.[2] c.[3] 0.25
             beam b (Vec3.lerp tA tC 0.08) (Vec3.lerp tA tC 0.92) (leadThick * 0.45) seam
-            beam b (Vec3.lerp a.[3] c.[3] 0.12) (Vec3.lerp a.[3] c.[3] 0.88) (leadThick * 0.48) gunmetal
             // Gepfeilte Klappen mit einem Paar verdeckter Stellglieder.
             let flap t u = Vec3.lerp (Vec3.lerp a.[2] a.[3] u) (Vec3.lerp c.[2] c.[3] u) t
             let cover = [|flap 0.08 0.36;flap 0.92 0.36;flap 0.78 0.85;flap 0.16 0.85|]
-            ProceduralMeshes.armorPanel b cover Vec3.unitY leadThick (if i%2=0 then carbon else slate) seam
-            for t in [0.23;0.70] do
+            ProceduralMeshes.armorPanel b cover Vec3.unitY leadThick (if i%2=0 then obsidian else carbon) seam
+            let broad = Vec3.length (c.[2] - a.[2]) > 0.55 * Vec3.length (a.[3] - a.[0])
+            for t in (if broad then [0.23;0.70] else [0.50]) do
                 let pt u = flap t u + Vec3.unitY*leadThick
-                beam b (pt 0.19) (pt 0.62) (leadThick*1.25) gunmetal
-                beam b (pt 0.47) (pt 0.76) (leadThick*0.62) titanium
-            if i>0 then
-                let start,stop = Vec3.lerp a.[0] c.[0] 0.16,Vec3.lerp a.[0] c.[0] 0.60
-                beam b start stop (leadThick*1.45) obsidian
-                beam b (start-Vec3.unitZ*leadThick) (stop-Vec3.unitZ*leadThick) (leadThick*0.69) cyanDim
+                beam b (pt 0.19) (pt 0.62) (leadThick*0.9) gunmetal
         b.PolygonOutward(secs.[0], center secs.[1], obsidian)
-        b.PolygonOutward(Array.last secs, center secs.[secs.Length - 2], silverTrim)
+        b.PolygonOutward(Array.last secs, center secs.[secs.Length - 2], titanium)
 
     /// Flügel-Oberflächenplatte zwischen zwei normierten Profilpunkten.
     let internal wingPlate (b: MeshBuilder) (side: float) (stations: (float * float * float * float * float)[]) seg u0 u1 v0 v1 depth color =
@@ -441,29 +493,52 @@ module StealthWingMeshes =
                 let outward = if normal.Y<0. then -normal else normal
                 ProceduralMeshes.armorPanel b panel outward depth color seam
 
+    /// Lichtfuge auf der Flügeloberseite, gleichlaufend zur Vorderkante bei der Profiltiefe `u`.
+    let internal wingLine (b: MeshBuilder) (side: float) (stations: (float * float * float * float * float)[]) seg u v0 v1 width color =
+        let k = if u < 0.36 then 0 elif u < 0.72 then 1 else 2
+        let (uA, hA), (uB, hB) = wingProfile.[k], wingProfile.[k + 1]
+        let on q t =
+            let sample i = wingPoint side stations.[i] (q, hA + (hB - hA) * (q - uA) / (uB - uA))
+            Vec3.lerp (sample seg) (sample (seg + 1)) t
+        let n = Vec3.cross (on uB 0.5 - on uA 0.5) (on u 1.0 - on u 0.0)
+        lightSeam b (on u v0) (on u v1) (if n.Y < 0.0 then -n else n) width color
+
     /// Schräg angestellte Tarn-Heckflosse mit Kobalt-Inlay, Silber-Vorderkante & Eisblau-/Cyan-Spitze.
     let internal stealthFin (b: MeshBuilder) (root: Vec3) (side: float) (lean: float) (height: float) (rootChord: float) (tipSweep: float) (tipChord: float) (thick: float) glowTip =
-        let p h z = root + Vec3(side * lean * h, h, z)
         let t = max 0.025 thick
-        let pts = [| p 0.0 0.0; p height tipSweep; p height (tipSweep + tipChord); p 0.0 rootChord |]
-        b.Slab(pts, [| t; t * 0.28; t * 0.28; t |], Vec3.unitX, obsidian)
+        // Keilprofil: scharfe Kanten, dickste Stelle bei zwei Fünfteln der Tiefe.
+        let skin level u lift =
+            let h = level * height
+            let chord = rootChord + level * (tipChord - rootChord)
+            let k = if u < 0.40 then u / 0.40 else (1.0 - u) / 0.60
+            root + Vec3(side * lean * h + lift * t * (1.0 - 0.72 * level) * (0.10 + 0.90 * k), h, level * tipSweep + u * chord)
+        let sign = if height < 0.0 then -1.0 else 1.0
         for s in sides do
-            let normal = Vec3.unitX*s
-            let skin level u =
-                let chord = rootChord + level*(tipChord-rootChord)
-                p (level*height) (level*tipSweep + u*chord) + normal*(t*(1.-0.72*level))
-            let tile a c left right col =
-                let points = [|skin a left;skin c left;skin c right;skin a right|]
-                ProceduralMeshes.armorPanel b points normal (t*0.16) col seam
-            tile 0.08 0.38 0.09 0.91 carbon
-            tile 0.41 0.61 0.09 0.91 slate
-            tile 0.64 0.90 0.09 0.91 cobalt
-            let strip u = skin 0.7 u + normal*(t*0.18)
-            beam b (strip 0.18) (strip 0.69) (t*0.088) (if glowTip then cyanDim else gunmetal)
-        beam b (p 0.0 0.0) (p height tipSweep) (t * 0.36) silverTrim
+            let inside = skin 0.5 0.5 -s
+            let field l0 l1 u0 u1 lift color =
+                let on l u = skin l u s + Vec3.unitX * (s * lift * t)
+                b.PolygonOutward([| on l0 u0; on l1 u0; on l1 u1; on l0 u1 |], inside, color)
+            for l0, l1, color in [ 0.0, 0.62, carbon; 0.62, 1.0, obsidian ] do
+                field l0 l1 0.0 0.40 0.0 color
+                field l0 l1 0.40 1.0 0.0 color
+            field 0.0 1.0 0.0 0.07 0.05 paleSlate
+            // Ruder mit eigenem Feld und Scharnierlinie.
+            field 0.10 0.58 0.70 0.96 0.05 slate
+            field 0.08 0.60 0.672 0.70 0.05 seam
+            field 0.66 0.94 0.12 0.40 0.05 cobalt
+            field 0.66 0.94 0.40 0.64 0.05 cobalt
+            let n = Vec3.unitX * s
+            lightSeam b (skin 0.12 0.62 s + n * (0.05 * t)) (skin (if glowTip then 0.90 else 0.55) 0.62 s + n * (0.05 * t)) n (0.085 * t) (if glowTip then cyan else cyanDim)
+        b.PolygonOutward([| skin 1.0 0.0 1.0; skin 1.0 0.40 1.0; skin 1.0 1.0 1.0; skin 1.0 1.0 -1.0; skin 1.0 0.40 -1.0; skin 1.0 0.0 -1.0 |],
+                         skin 0.5 0.5 0.0, titanium)
+        // Zwei Zähne in der Hinterkante.
+        for l0, l1 in [ 0.16, 0.42; 0.50, 0.76 ] do
+            let tip = skin ((l0 + l1) * 0.5) 1.0 0.0 + Vec3.unitZ * (0.07 * rootChord)
+            for s in sides do
+                b.PolygonOutward([| skin l0 1.0 s; skin l1 1.0 s; tip |], skin 0.5 0.5 0.0 - Vec3.unitX * s, armor)
         if glowTip then
-            beam b (p height (tipSweep + tipChord * 0.12)) (p height (tipSweep + tipChord * 0.88)) (t * 0.28) cyan
-            b.Box(p height (tipSweep + tipChord * 0.06), Vec3(t * 0.24, t * 0.24, t * 0.24), iceBlue)
+            let crest u = skin 1.0 u 0.0 + Vec3.unitY * (sign * 0.02 * t)
+            lightSeam b (crest 0.18) (crest 0.82) (Vec3.unitY * sign) (0.09 * t) cyan
 
     /// Versenkte Tarnfeld-/Kühllamellen-Bucht auf einer Seitenfläche (`normalX = ±1`).
     let internal louverBay (b: MeshBuilder) (center: Vec3) (normalX: float) (halfH: float) (halfL: float) (depth: float) (slats: int) (bright: bool) =
@@ -471,68 +546,157 @@ module StealthWingMeshes =
         let frame = [| center + Vec3(0.0, -halfH, -halfL); center + Vec3(0.0, -halfH, halfL)
                        center + Vec3(0.0, halfH, halfL); center + Vec3(0.0, halfH, -halfL) |]
         ProceduralMeshes.armorPanel b frame nx (depth * 0.34) gunmetal seam
-        let glowCol = if bright then cyanCore else cyan
-        let inset = [| center + Vec3(0.0, -halfH * 0.82, -halfL * 0.90) + nx * (depth * 0.38)
-                       center + Vec3(0.0, -halfH * 0.82, halfL * 0.90) + nx * (depth * 0.38)
-                       center + Vec3(0.0, halfH * 0.82, halfL * 0.90) + nx * (depth * 0.38)
-                       center + Vec3(0.0, halfH * 0.82, -halfL * 0.90) + nx * (depth * 0.38) |]
-        b.PolygonOutward(inset, center - nx, glowCol)
-        // Ober- und Unterkanten in tiefem Kobalt für satten Kontrast.
+        let glowCol = if bright then cyan else iceBlue
+        let on y z lift = center + Vec3(0.0, y * halfH, z * halfL) + nx * (depth * lift)
+        // Das Licht steht unten im Schacht und verliert sich nach oben.
+        tinted b [| on -0.82 -0.90 0.38; on -0.82 0.90 0.38; on -0.10 0.90 0.38; on -0.10 -0.90 0.38 |] [| glowCol; glowCol; cyanDim; cyanDim |] nx
+        tinted b [| on -0.10 -0.90 0.38; on -0.10 0.90 0.38; on 0.82 0.90 0.38; on 0.82 -0.90 0.38 |] [| cyanDim; cyanDim; ember; ember |] nx
         for sy in sides do
             b.Box(center + Vec3(0.0, sy * halfH * 0.92, 0.0) + nx * (depth * 0.50),
-                  Vec3(max 0.05 (depth * 0.22), max 0.05 (halfH * 0.14), halfL * 0.96), cobaltTrim)
-        let n = max 2 slats
+                  Vec3(max 0.05 (depth * 0.22), max 0.05 (halfH * 0.14), halfL * 0.96), gunmetal)
+        // Schräge Lamellen, von der Seite fast geschlossen.
+        let n = max 3 (slats * 2)
         for i in 0 .. n - 1 do
-            let frac = (float i + 0.5) / float n
-            let dz = -halfL * 0.84 + frac * (halfL * 1.68)
-            let p = center + Vec3(0.0, 0.0, dz) + nx * (depth * 0.58)
-            b.Box(p, Vec3(max 0.06 (depth * 0.30), halfH * 0.86, max 0.05 (halfL * 0.42 / float n)), (if i % 3 = 0 then titanium else obsidian))
-        b.Box(center + nx * (depth * 0.62), Vec3(max 0.04 (depth * 0.22), max 0.04 (halfH * 0.13), halfL * 0.92), silverTrim)
+            let z0 = -0.90 + 1.80 * float i / float n
+            let w = 1.80 / float n
+            b.PolygonOutward([| on -0.84 z0 0.42; on -0.84 (z0 + w * 0.74) 0.72; on 0.84 (z0 + w * 1.10) 0.72; on 0.84 (z0 + w * 0.36) 0.42 |], on 0.0 (z0 + w * 0.55) 0.57 - nx * halfL, (if i % 4 = 0 then armor else carbon))
+        b.Box(center + nx * (depth * 0.66), Vec3(max 0.04 (depth * 0.16), max 0.04 (halfH * 0.05), halfL * 0.92), gunmetal)
 
-    /// Tief eingezogene 14-eckige Low-IR-Tarndüse mit gezackten Schubblättern & Cyan-Plasmakern.
+    /// Tarntriebwerk: kantiger Mantel, acht Schubklappen mit Sägezahnkante und ein Kern, von
+    /// dem hinter Leitschaufeln nur zwei Lichtringe zu sehen sind. Austritt bei `exit`.
     let internal stealthDrive (smooth: SmoothTracker) (b: MeshBuilder) (exit: Vec3) r =
-        let ring dz w = ProceduralMeshes.ring(14, exit.X, exit.Y, exit.Z + dz * r, w * r, w * r)
-        let back, collar, neck, lip = ring -1.85 1.06, ring -1.10 1.13, ring -0.52 1.05, ring 0.0 0.96
-        let bore, mid, throat, core = ring 0.0 0.78, ring -0.30 0.62, ring -0.60 0.46, ring -0.57 0.27
-        let petalA, petalB = ring -0.78 1.07, ring -0.02 0.98
-        let finA, finB = ring -1.55 1.09, ring -0.45 1.02
+        let n = 16
+        let at d k i =
+            let a = 2.0 * Math.PI * (float i + 0.5) / float n
+            Vec3(exit.X + cos a * k * r, exit.Y + sin a * k * r, exit.Z + d * r)
+        let turned (d0, k0, c0) (d1, k1, c1) (facing: Vec3 -> Vec3) =
+            for i in 0 .. n - 1 do
+                let a = 2.0 * Math.PI * (float i + 1.0) / float n
+                tinted b [| at d0 k0 i; at d0 k0 (i + 1); at d1 k1 (i + 1); at d1 k1 i |] [| c0; c0; c1; c1 |] (facing (Vec3(cos a, sin a, 0.0)))
+        let outside (q: Vec3) = q
+        let inside (q: Vec3) = -q
+        let aft (_: Vec3) = Vec3.unitZ
         smooth.Add(b, fun () ->
-            b.Loft([| back; collar; neck; lip |], true, false, gunmetal)
-            b.Loft([| ring -1.18 1.14; ring -0.96 1.12 |], false, false, rubber)
-            b.Loft([| ring -0.84 1.08; ring -0.70 1.07 |], false, false, cobaltTrim))
-        for i in 0 .. 13 do
-            let j = (i + 1) % 14
-            b.PolygonOutward([| lip.[i]; lip.[j]; bore.[j]; bore.[i] |], exit - Vec3.unitZ, seam)
-            // Innenflächen zeigen zur Düsenachse, die Lamellen nach außen.
-            let outside = lip.[i] - Vec3.unitZ*r
-            b.PolygonOutward([|bore.[i];bore.[j];mid.[j];mid.[i]|],outside,if i%2=0 then obsidian else cobalt)
-            b.PolygonOutward([|mid.[i];mid.[j];throat.[j];throat.[i]|],outside,cyanDim)
-            if i % 2 = 0 then
-                let normal = Vec3.normalize (lip.[i] + lip.[j] - exit * 2.0)
-                ProceduralMeshes.armorPanel b [| petalA.[i]; petalA.[j]; petalB.[j]; petalB.[i] |] normal
-                                              (0.085 * r) (if i % 4 = 0 then silverTrim else gunmetal) seam
-                let a, c = finA.[i], finB.[i]
-                let rad = Vec3.normalize (Vec3(a.X - exit.X, a.Y - exit.Y, 0.0))
-                beam b (a + rad * (0.07 * r)) (c + rad * (0.05 * r)) (0.05 * r) titanium
-        b.PolygonOutward(throat, exit - Vec3.unitZ * r, cyan)
-        b.PolygonOutward(core, exit - Vec3.unitZ * r, cyanCore)
+            turned (-1.85, 1.02, carbon) (-1.12, 1.09, carbon) outside
+            turned (-1.12, 1.09, gunmetal) (-1.02, 1.09, gunmetal) outside)
+        turned (-1.02, 1.09, seam) (-1.02, 0.99, seam) aft
+        turned (-1.02, 0.99, seam) (-0.20, 0.94, seam) outside
+        // Klappen: außen Absorberhaut, zur Spitze hin angelassenes Metall.
+        let cool, warm, lip = MeshColor.rgb 0.020 0.023 0.030, MeshColor.metal 0.055 0.055 0.075, MeshColor.metal 0.07 0.11 0.17
+        for k in 0 .. n / 2 - 1 do
+            let i = 2 * k
+            let along t =
+                // Klappen folgen der Rundung, nicht der Sehne.
+                let p = Vec3.lerp (at 0.0 1.0 i) (at 0.0 1.0 (i + 2)) t
+                let u = Vec3.normalize (Vec3(p.X - exit.X, p.Y - exit.Y, 0.0))
+                fun d radius -> Vec3(exit.X + u.X * radius * r, exit.Y + u.Y * radius * r, exit.Z + d * r)
+            let a0, a1, mid = along 0.04, along 0.96, along 0.5
+            let out = mid 0.0 1.0 - Vec3(exit.X, exit.Y, exit.Z)
+            for edge in [| a0; a1 |] do
+                tinted b [| edge -0.98 1.055; mid -0.98 1.065; mid -0.27 1.030; edge -0.27 1.020 |] [| cool; cool; warm; warm |] out
+                b.TriangleColors(edge -0.27 1.020, mid -0.27 1.030, mid 0.0 0.955, warm, warm, lip)
+                b.TriangleColors(mid -0.27 1.030, edge -0.27 1.020, mid 0.0 0.955, warm, warm, lip)
+                tinted b [| edge -0.27 1.020; mid 0.0 0.955; mid 0.0 0.905; edge -0.27 0.955 |] [| lip; lip; lip; lip |] Vec3.unitZ
+                tinted b [| edge -0.27 0.955; mid -0.27 0.960; mid -0.98 0.90; edge -0.98 0.90 |] [| warm; warm; cool; cool |] -out
+                b.TriangleColors(edge -0.27 0.955, mid -0.27 0.960, mid 0.0 0.905, warm, warm, lip)
+                b.TriangleColors(mid -0.27 0.960, edge -0.27 0.955, mid 0.0 0.905, warm, warm, lip)
+            // Stellglied auf jeder zweiten Klappe.
+            if k % 2 = 0 then beam b (mid -1.00 1.10) (mid -0.60 1.07) (0.035 * r) titanium
+        // Hals: Das Licht der Ringe läuft an der Wand aus.
+        smooth.Add(b, fun () ->
+            turned (-0.36, 0.88, MeshColor.metal 0.030 0.034 0.044) (-0.72, 0.80, MeshColor.metal 0.030 0.050 0.070) inside
+            turned (-0.72, 0.80, ember) (-1.05, 0.70, cyan) inside)
+        let floor = -1.05
+        turned (floor, 0.70, cyan) (floor, 0.55, cyanCore) aft
+        turned (floor, 0.55, seam) (floor + 0.10, 0.50, gunmetal) aft
+        turned (floor + 0.10, 0.50, gunmetal) (floor + 0.10, 0.40, seam) aft
+        turned (floor, 0.40, cyanDim) (floor, 0.28, cyan) aft
+        smooth.Add(b, fun () ->
+            turned (floor, 0.28, gunmetal) (floor + 0.34, 0.20, gunmetal) outside
+            turned (floor + 0.34, 0.20, gunmetal) (floor + 0.62, 0.02, titanium) outside)
+        for i in 0 .. 9 do
+            let a = 2.0 * Math.PI * (float i + 0.25) / 10.0
+            let radial, across = Vec3(cos a, sin a, 0.0), Vec3(-sin a, cos a, 0.0)
+            let q k w d = Vec3(exit.X, exit.Y, exit.Z + d * r) + radial * (k * r) + across * (w * r)
+            // Verwundene Leitschaufel vor den Ringen.
+            b.PolygonOutward([| q 0.24 -0.020 (floor + 0.22); q 0.24 0.045 (floor + 0.05); q 0.77 0.085 (floor + 0.05); q 0.77 -0.030 (floor + 0.26) |], q 0.5 0.0 (floor - 1.0), carbon)
 
-    /// Kompakte Positionsleuchte im Stealth-Gehäuse mit Eisblau-/Cyan-Doppelstrip.
+    /// Positionsleuchte: flacher Tropfen mit schmaler Lichtkante nach außen.
     let internal stealthLamp (b: MeshBuilder) (p: Vec3) size =
         let s = min 0.34 size
-        b.Box(p, Vec3(s * 0.9, s * 0.55, s * 2.1), gunmetal)
-        b.Box(p + Vec3.unitX * (s * 0.62 * float (sign p.X)), Vec3(s * 0.36, s * 0.44, s * 1.48), cyan)
-        b.Box(p + Vec3(s * 0.50 * float (sign p.X), s * 0.42, 0.0), Vec3(s * 0.24, s * 0.16, s * 0.95), iceBlue)
+        let out = float (sign p.X)
+        let at x y z = p + Vec3(out * x * s, y * s, z * s)
+        let ring z w h = [| at -w 0.0 z; at 0.0 h z; at w 0.0 z; at 0.0 -h z |]
+        b.Loft([| ring -2.6 0.12 0.08; ring -0.9 0.62 0.36; ring 1.1 0.52 0.30; ring 2.4 0.10 0.07 |], true, true, gunmetal)
+        lightSeam b (at 0.40 0.24 -0.9) (at 0.38 0.22 1.0) (Vec3(out * 0.6, 0.8, 0.0)) (0.16 * s) cyanCore
+        lightSeam b (at 0.40 -0.24 -0.9) (at 0.38 -0.22 1.0) (Vec3(out * 0.6, -0.8, 0.0)) (0.16 * s) cyan
 
-    /// Mehrfach gerahmte Rauchglaskanzel mit Silber-/Titan-Spanten & Gummidichtung.
+    /// Kanzel aus einem Guss. Die Stützspanten (`hullSection`) werden zu einem runden,
+    /// vorn flach anlaufenden Tropfen verschliffen; ein Bügel trennt die Frontscheibe ab.
+    /// Bei Großschiffen (`frame` ab 0,1) ist die Haube gepanzert, nur ein gegliedertes
+    /// Band an der Stirn trägt Scheiben.
     let internal stealthCanopy (smooth: SmoothTracker) (b: MeshBuilder) (hood: Vec3[][]) frame =
-        smooth.Add(b, fun () -> AetherTrafficMeshes.shell b hood canopy canopy canopy seam)
-        for a, c in Array.pairwise hood do
-            for i in [| 0; 1; 7 |] do beam b a.[i] c.[i] (frame * 0.72) silverTrim
-            for i in [| 2; 6 |] do beam b a.[i] c.[i] (frame * 0.65) rubber
-        for k in 1 .. hood.Length - 2 do
-            let arch = hood.[k]
-            for i in [| 7; 0; 1 |] do beam b arch.[i] arch.[(i + 1) % 8] (frame * 0.80) titanium
+        let large = frame >= 0.1
+        let measure (r: Vec3[]) = [| r.[0].Z; (r.[0].X + r.[1].X) * 0.5; r.[2].X - (r.[0].X + r.[1].X) * 0.5; r.[4].Y; r.[0].Y |]
+        let keys = hood |> Array.map measure
+        let first, final = keys.[0], Array.last keys
+        let tall (k: float[]) = k.[4] - k.[3]
+        let nose = [| first.[0] - 1.25 * tall first; first.[1]; first.[2] * 0.42; first.[3]; first.[3] + 0.22 * tall first |]
+        let stern = [| final.[0] + 0.9 * tall final; final.[1]; final.[2] * 0.55; final.[3]; final.[3] + 0.25 * tall final |]
+        let keys = Array.concat [ [| nose |]; keys; [| stern |] ]
+        let slope i c =
+            let i0, i1 = max 0 (i - 1), min (keys.Length - 1) (i + 1)
+            (keys.[i1].[c] - keys.[i0].[c]) / (keys.[i1].[0] - keys.[i0].[0])
+        let at i t =
+            let a, k = keys.[i], keys.[i + 1]
+            let h = k.[0] - a.[0]
+            Array.init 5 (fun c ->
+                if c = 0 then a.[0] + h * t
+                else
+                    let t2, t3 = t * t, t * t * t
+                    a.[c] * (2.0 * t3 - 3.0 * t2 + 1.0) + k.[c] * (3.0 * t2 - 2.0 * t3)
+                    + h * (slope i c * (t3 - 2.0 * t2 + t) + slope (i + 1) c * (t3 - t2)))
+        let steps, points = 4, 14
+        let section swell (k: float[]) =
+            Array.init (points + 1) (fun j ->
+                let a = Math.PI * float j / float points
+                let bend q = float (sign q) * Math.Pow(abs q, 0.86)
+                Vec3(k.[1] - bend (cos a) * (k.[2] + swell), k.[3] + bend (sin a) * (k.[4] - k.[3] + swell), k.[0]))
+        let rows = [| for i in 0 .. keys.Length - 2 do
+                        for s in 0 .. steps - 1 do yield at i (float s / float steps)
+                      yield Array.last keys |]
+        smooth.Add(b, fun () ->
+            for a, k in Array.pairwise rows do
+                let ra, rk = section 0.0 a, section 0.0 k
+                let inside = Vec3(a.[1], a.[3] - 0.5 * a.[2], (a.[0] + k.[0]) * 0.5)
+                let depth = ((a.[0] + k.[0]) * 0.5 - first.[0]) / (final.[0] - first.[0])
+                for j in 0 .. points - 1 do
+                    let pane = not large || (depth > -0.10 && depth < 0.34 && j > 1 && j < points - 2)
+                    b.PolygonOutward([| ra.[j]; ra.[j + 1]; rk.[j + 1]; rk.[j] |], inside, (if pane then canopy elif depth > 0.8 then carbon else slate)))
+        // Bügel und Dichtungen liegen als flache Bänder auf dem Glas.
+        let bow i t =
+            let k = at i t
+            let shift dz = Array.mapi (fun c q -> if c = 0 then q + dz else q) k
+            let wide = 0.75 * frame
+            let front, back = section (0.30 * frame) (shift -wide), section (0.30 * frame) (shift wide)
+            let inside = Vec3(k.[1], k.[3], k.[0])
+            smooth.Add(b, fun () ->
+                for j in 0 .. points - 1 do
+                    b.PolygonOutward([| front.[j]; front.[j + 1]; back.[j + 1]; back.[j] |], inside, titanium))
+        bow 1 0.72
+        let rail j0 j1 lift color =
+            smooth.Add(b, fun () ->
+                for a, k in Array.pairwise rows.[1 .. rows.Length - 2] do
+                    let ra, rk = section lift a, section lift k
+                    b.PolygonOutward([| ra.[j0]; ra.[j1]; rk.[j1]; rk.[j0] |], Vec3(a.[1], a.[3], a.[0]), color))
+        rail 0 1 (0.35 * frame) rubber
+        rail (points - 1) points (0.35 * frame) rubber
+        if large then
+            // Holme zwischen den Scheiben und ein Lichtband unter dem Fensterband.
+            let post = rows |> Array.filter (fun k -> let d = (k.[0] - first.[0]) / (final.[0] - first.[0]) in d > -0.12 && d < 0.40)
+            for j in [ 2; 4; 6; 8; 10; 12 ] do
+                for a, k in Array.pairwise post do
+                    beam b (section (0.2 * frame) a).[j] (section (0.2 * frame) k).[j] (0.22 * frame) gunmetal
 
     let internal cockpitGlow (b: MeshBuilder) x y z scale =
         b.Box(Vec3(x, y, z + 0.28 * scale), Vec3(0.22 * scale, 0.28 * scale, 0.14 * scale), rubber)
@@ -551,10 +715,10 @@ module StealthWingMeshes =
         let cowlEnd = zRear - 0.92*radius
         smooth.Add(b, fun () ->
             b.Loft([| ring zFront (radius * 0.56); ring z1 (radius * 0.90); ring z2 (radius * 1.0)
-                      ring z3 (radius * 0.98); ring cowlEnd (radius * 0.78) |], true, true, slate)
-            b.Loft([| ring (zFront + len * 0.24) (radius * 1.05); ring (zFront + len * 0.34) (radius * 1.05) |], false, false, silverTrim)
+                      ring z3 (radius * 0.98); ring cowlEnd (radius * 0.78) |], true, true, carbon)
+            b.Loft([| ring (zFront + len * 0.24) (radius * 1.05); ring (zFront + len * 0.27) (radius * 1.05) |], false, false, armor)
             b.Loft([| ring (zFront + len * 0.42) (radius * 1.03); ring (zFront + len * 0.54) (radius * 1.03) |], false, false, cobalt)
-            b.Loft([| ring (zFront + len * 0.62) (radius * 1.04); ring (zFront + len * 0.70) (radius * 1.04) |], false, false, gunmetal))
+            b.Loft([| ring (zFront + len * 0.62) (radius * 1.04); ring (zFront + len * 0.70) (radius * 1.04) |], false, false, slate))
         let behind = Vec3(x,y,zRear)
         let intake d w = ring (zFront-radius*d) (radius*w)
         b.Loft([|intake 0. 0.56;intake 0.085 0.51|],false,true,gunmetal)
@@ -570,9 +734,9 @@ module StealthWingMeshes =
             let normal = Vec3.normalize (Vec3.cross (a.[j]-a.[i]) (c.[i]-a.[i]))
             let at t u = Vec3.lerp (Vec3.lerp a.[i] a.[j] u) (Vec3.lerp c.[i] c.[j] u) t
             ProceduralMeshes.armorPanel b [|at 0.11 0.08;at 0.22 0.92;at 0.88 0.92;at 0.98 0.08|]
-                                          normal (radius*0.082) (if i%2=0 then obsidian else cobalt) seam
-        b.Box(Vec3(x, y + radius * 0.99, zFront + len * 0.52), Vec3(radius * 0.30, radius * 0.17, len * 0.34), armor)
-        b.Box(Vec3(x, y + radius * 1.15, zFront + len * 0.50), Vec3(radius * 0.12, radius * 0.07, len * 0.24), cobaltTrim)
+                                          normal (radius*0.050) (if i%4=0 then slate elif i%2=0 then obsidian else carbon) seam
+        b.Box(Vec3(x, y + radius * 0.99, zFront + len * 0.52), Vec3(radius * 0.30, radius * 0.12, len * 0.34), slate)
+        lightSeam b (Vec3(x, y + radius * 1.12, zFront + len * 0.34)) (Vec3(x, y + radius * 1.12, zFront + len * 0.72)) Vec3.unitY (0.022 * radius) cyan
 
     /// Feine nach vorn zeigende Sensor-/ECM-Sonde.
     let internal sensorMast (smooth: SmoothTracker) (b: MeshBuilder) (a: Vec3) (c: Vec3) r0 r1 =
@@ -586,65 +750,122 @@ module StealthWingMeshes =
     let wraithDrives = pair 1.35 0.05 8.00 |> Array.map (fun p -> p, 0.72)
     let wraithLights = pair 6.72 0.18 4.45
 
-    /// Schwerer Tarnjäger »Wraith« (16 m) — breitschultriger Doppel-Triebwerks-Stealth-Jäger.
+    // Halbspant der Wraith von der Rückenmitte über Rückgrat, Triebwerksbuckel und Kante
+    // bis zur Kielmitte, je Zeile (x, y). Rumpf und Flügelwurzel gehen ohne Absatz ineinander über.
+    let private wraithRibs =
+        [| -8.00, [| 0.,-0.06; 0.02,-0.06; 0.035,-0.07; 0.045,-0.075; 0.055,-0.08; 0.065,-0.085; 0.08,-0.10; 0.05,-0.12; 0.04,-0.13; 0.025,-0.14; 0.01,-0.15; 0.,-0.15 |]
+           -6.95, [| 0.,0.17; 0.10,0.16; 0.20,0.11; 0.28,0.06; 0.36,0.01; 0.44,-0.04; 0.57,-0.10; 0.44,-0.17; 0.34,-0.24; 0.22,-0.30; 0.10,-0.34; 0.,-0.35 |]
+           -5.60, [| 0.,0.42; 0.20,0.41; 0.42,0.31; 0.58,0.22; 0.74,0.12; 0.92,0.02; 1.17,-0.09; 0.92,-0.22; 0.72,-0.38; 0.46,-0.50; 0.20,-0.56; 0.,-0.57 |]
+           -4.00, [| 0.,0.66; 0.30,0.64; 0.62,0.50; 0.84,0.38; 1.06,0.25; 1.32,0.10; 1.74,-0.07; 1.40,-0.20; 1.05,-0.44; 0.66,-0.62; 0.28,-0.70; 0.,-0.71 |]
+           -2.40, [| 0.,0.86; 0.40,0.83; 0.76,0.65; 1.04,0.57; 1.42,0.46; 1.80,0.24; 2.36,-0.04; 2.10,-0.15; 1.55,-0.36; 0.86,-0.72; 0.34,-0.82; 0.,-0.83 |]
+           -0.40, [| 0.,1.00; 0.46,0.96; 0.78,0.74; 1.08,0.80; 1.58,0.74; 2.08,0.33; 2.64,0.01; 2.34,-0.15; 1.90,-0.48; 0.90,-0.78; 0.36,-0.87; 0.,-0.88 |]
+           2.00, [| 0.,1.06; 0.46,1.02; 0.74,0.76; 1.06,0.96; 1.64,0.92; 2.16,0.42; 2.66,0.03; 2.32,-0.15; 1.95,-0.64; 0.90,-0.80; 0.36,-0.88; 0.,-0.90 |]
+           4.60, [| 0.,0.94; 0.42,0.90; 0.68,0.66; 1.00,0.93; 1.68,0.91; 2.15,0.44; 2.54,0.04; 2.25,-0.14; 1.86,-0.63; 0.86,-0.74; 0.34,-0.80; 0.,-0.81 |]
+           6.30, [| 0.,0.66; 0.32,0.62; 0.56,0.44; 0.95,0.82; 1.72,0.82; 2.12,0.36; 2.32,0.05; 2.10,-0.12; 1.80,-0.60; 0.88,-0.62; 0.36,-0.52; 0.,-0.52 |]
+           7.10, [| 0.,0.38; 0.22,0.35; 0.46,0.24; 0.98,0.72; 1.70,0.72; 2.04,0.34; 2.12,0.05; 2.00,-0.15; 1.72,-0.57; 0.95,-0.60; 0.40,-0.30; 0.,-0.28 |] |]
+
+    // Die Hinterkante zeichnet ein W: Keine Kante steht quer zur Flugrichtung.
+    let private wraithWing =
+        [| 2.10, -2.75, 5.20, -0.03, 0.30
+           2.95, -1.55, 6.05, -0.05, 0.26
+           4.00, -0.05, 4.95, -0.06, 0.21
+           5.10, 1.45, 5.75, -0.02, 0.16
+           5.95, 2.70, 4.95, 0.05, 0.12
+           6.50, 3.65, 5.45, 0.14, 0.08
+           6.86, 4.55, 5.85, 0.26, 0.04 |]
+
+    /// Schwerer Tarnjäger »Wraith« (16 m). Von der Klingennase läuft eine durchgehende Kante
+    /// in den Doppeldelta-Flügel, die Triebwerke liegen unter zwei Buckeln. Achse, Düsen,
+    /// Waffenpylone und Außenmaße hängen an ShipHardpoints und DuelFlight.
     let wraith () : MeshData =
         let b = MeshBuilder()
         let smooth = SmoothTracker()
-        stealthHull b 0.0
-            [| -8.00, 0.14, -0.22, 0.06
-               -5.80, 0.95, -0.58, 0.46
-               -2.60, 1.85, -0.82, 0.92
-               1.40, 2.55, -0.92, 1.06
-               5.20, 2.40, -0.84, 0.92
-               7.28, 2.05, -0.68, 0.72 |]
-            slate obsidian carbon seam
-        cockpitGlow b 0.0 0.72 -3.35 0.85
-        let rib = ProceduralMeshes.hullSection
-        stealthCanopy smooth b
-            [| rib 0.0 -5.60 0.56 0.24 0.78
-               rib 0.0 -3.50 0.88 0.40 1.44
-               rib 0.0 -1.20 0.96 0.48 1.56
-               rib 0.0 1.10 0.76 0.62 1.24 |] 0.055
-        stealthHull b 0.0
-            [| 0.80, 0.76, 0.82, 1.22
-               3.60, 0.82, 0.74, 1.10
-               6.60, 0.46, 0.58, 0.86 |]
-            armor cobalt obsidian seam
-        stealthVentGrille b 0.0 1.18 3.60 0.42 1.35
-        b.Box(Vec3(0.0, 0.86, 6.95), Vec3(0.14, 0.10, 0.20), amberPip)
+        let half s = wraithRibs |> Array.map (fun (z, row) -> row |> Array.map (fun (x, y) -> Vec3(s * x, y, z)))
         for s in sides do
-            stealthHull b (s * 1.62)
-                [| -2.40, 0.68, -0.44, 0.72
-                   0.80, 0.92, -0.56, 0.92
-                   4.90, 0.88, -0.52, 0.86
-                   6.95, 0.66, -0.42, 0.68 |]
-                armor slate gunmetal seam
-            b.Box(Vec3(s * 1.62, 0.14, -2.46), Vec3(0.48, 0.42, 0.08), seam)
-            for h in [-0.12;0.14;0.4] do
-                b.Box(Vec3(s*1.62,h,-2.56),Vec3(0.39,0.046,0.035),if h=0.14 then cyanDim else gunmetal)
-            for z in [0.25;0.73;1.21;1.69] do
-                beam b (Vec3(s*1.42,0.977,z)) (Vec3(s*1.98,0.79,z+0.28)) 0.072 gunmetal
-            // Einlass-Splitterblech.
-            b.Box(Vec3(s * 1.22, 0.14, -2.44), Vec3(0.06, 0.42, 0.30), silverTrim)
-            let wing =
-                [| 1.80, -2.80, 5.40, -0.05, 0.34
-                   3.80, -0.80, 4.90, -0.10, 0.24
-                   6.20, 2.20, 5.60, 0.08, 0.14
-                   6.85, 3.80, 5.85, 0.26, 0.09 |]
-            curvedWing b s wing slate obsidian armor
-            wingPlate b s wing 0 0.20 0.72 0.12 0.84 0.065 armor
-            wingPlate b s wing 0 0.46 0.64 0.14 0.86 0.075 cobalt
-            wingPlate b s wing 1 0.18 0.74 0.10 0.86 0.045 paleSlate
-            // Flügelwurzel- & Spitzen-Lichtleisten.
-            b.Box(Vec3(s * 2.55, 0.28, -0.20), Vec3(0.07, 0.05, 1.05), iceBlue)
-            b.Box(Vec3(s * 5.95, 0.24, 3.65), Vec3(0.08, 0.05, 0.85), cyan)
-            rcsQuad b (Vec3(s * 1.42, -0.12, -4.15)) s 0.95
-            stealthFin b (Vec3(s * 1.85, 0.56, 2.20)) s 0.46 2.15 3.60 2.05 1.85 0.12 true
-            b.Box(Vec3(s * 6.68, 0.20, 4.45), Vec3(0.18, 0.12, 0.58), gunmetal)
-            // Unterflügel-Waffenpylone mit Cyan-Raketen-/Plasmaspitze.
-            octBeam smooth b (Vec3(s * 3.15, -0.34, 0.20)) (Vec3(s * 3.15, -0.34, 3.40)) 0.14 0.09 gunmetal
-            b.Box(Vec3(s * 3.15, -0.34, 0.12), Vec3(0.08, 0.08, 0.12), cyanCore)
-        beam b (Vec3(0.0, -0.68, -5.0)) (Vec3(0.0, -0.78, 5.6)) 0.10 silverTrim
+            let ribs = half s
+            // Rückgrat, Tal, Buckel innen, Scheitel, Buckel außen, Kante; darunter fünf Kielstreifen.
+            let skin = [| obsidian; obsidian; carbon; slate; carbon; slate; carbon; obsidian; obsidian; carbon; carbon |]
+            smooth.Add(b, fun () ->
+                facets b ribs.[0 .. 1] (Array.create 11 obsidian)
+                facets b ribs.[1 ..] skin)
+            let rear = Array.last ribs
+            for t, u in [ 0, 11; 1, 10; 3, 9; 4, 8; 5, 7 ] |> List.pairwise |> List.map (fun ((a, c), (d, e)) -> (a, d), (c, e)) do
+                let (t0, t1), (u0, u1) = t, u
+                b.PolygonOutward([| rear.[t0]; rear.[t1]; rear.[u1]; rear.[u0] |], rear.[t0] - Vec3.unitZ, seam)
+            b.PolygonOutward([| rear.[1]; rear.[2]; rear.[3] |], rear.[2] - Vec3.unitZ, seam)
+            b.PolygonOutward([| rear.[5]; rear.[6]; rear.[7] |], rear.[6] - Vec3.unitZ, seam)
+
+            // Lichtfuge entlang der Kante, von der Nase bis an den Flügel.
+            let on i t u =
+                let a, c = ribs.[i], ribs.[i + 1]
+                Vec3.lerp (Vec3.lerp a.[5] a.[6] u) (Vec3.lerp c.[5] c.[6] u) t
+            let up i =
+                let n = Vec3.cross (on i 1.0 0.5 - on i 0.0 0.5) (on i 0.5 1.0 - on i 0.5 0.0)
+                if n.Y < 0.0 then -n else n
+            lightSeam b (on 2 0.10 0.52) (on 2 0.97 0.52) (up 2) 0.022 iceBlue
+            lightSeam b (on 3 0.10 0.52) (on 3 0.92 0.52) (up 3) 0.026 cyan
+
+            // Lufteinlass unter der Kante: schräg geschnitten, damit er nach vorn nicht spiegelt.
+            let duct z0 rake shrink =
+                let mid = Vec3(s * 1.52, -0.44, 0.0)
+                [| 2.16, -0.13, 0.0; 1.98, -0.64, 0.85; 1.02, -0.82, 1.0; 0.92, -0.42, 0.35 |]
+                |> Array.map (fun (x, y, k) ->
+                    let p = mid + (Vec3(s * x, y, 0.0) - mid) * shrink
+                    Vec3(p.X, p.Y, z0 + rake * k))
+            let mouth, trunk, sink = duct -2.45 0.95 1.0, duct -0.8 0.4 1.03, duct 3.2 0.0 0.88
+            b.Loft([| mouth; trunk; sink |], false, false, carbon)
+            let lip, throat = duct -2.45 0.95 0.88, duct -1.15 0.5 0.74
+            for i in 0 .. 3 do
+                let j = (i + 1) % 4
+                b.PolygonOutward([| mouth.[i]; mouth.[j]; lip.[j]; lip.[i] |], Vec3(s * 1.52, -0.44, 0.0), paleSlate)
+                let wall = [| lip.[i]; lip.[j]; throat.[j]; throat.[i] |]
+                let centre = (lip.[i] + lip.[j]) * 0.5
+                b.PolygonOutward(wall, centre + (centre - Vec3(s * 1.52, -0.44, centre.Z)), seam)
+            b.PolygonOutward(throat, Vec3(s * 1.52, -0.44, 2.0), seam)
+            for k in [ 0.25; 0.5; 0.75 ] do
+                let top, low = Vec3.lerp throat.[0] throat.[3] k, Vec3.lerp throat.[1] throat.[2] k
+                beam b (top - Vec3.unitZ * 0.05) (low - Vec3.unitZ * 0.05) 0.022 gunmetal
+            lightSeam b (Vec3.lerp throat.[0] throat.[3] 0.12 - Vec3.unitZ * 0.12) (Vec3.lerp throat.[0] throat.[3] 0.88 - Vec3.unitZ * 0.12) -Vec3.unitZ 0.020 cyanDim
+
+            curvedWing b s wraithWing carbon obsidian slate
+            wingPlate b s wraithWing 1 0.24 0.66 0.10 0.92 0.018 slate
+            wingPlate b s wraithWing 2 0.24 0.66 0.06 0.94 0.018 cobalt
+            wingPlate b s wraithWing 3 0.24 0.66 0.06 0.94 0.016 slate
+            wingLine b s wraithWing 1 0.13 0.10 0.94 0.024 cyan
+            wingLine b s wraithWing 2 0.13 0.04 0.96 0.024 cyan
+            wingLine b s wraithWing 3 0.13 0.04 0.96 0.022 cyan
+            wingLine b s wraithWing 4 0.15 0.06 0.92 0.018 iceBlue
+            stealthFin b (Vec3(s * 1.86, 0.62, 2.70)) s 0.44 2.09 3.15 2.45 1.20 0.13 true
+            // Wurzelverkleidung der Flosse.
+            b.Loft([| for z, w, h in [ 2.30, 0.03, 0.02; 3.10, 0.15, 0.16; 4.90, 0.16, 0.18; 6.10, 0.04, 0.03 ] ->
+                        [| Vec3(s * (1.86 - w * 1.3), 0.66, z); Vec3(s * 1.86, 0.70 + h, z); Vec3(s * (1.90 + w * 1.6), 0.52, z) |] |], true, true, carbon)
+
+            // Waffenpylon: verkleideter Doppellaser, Mündung an ShipHardpoints.wraithGun….
+            let pod = NoxWingMeshes.octBeam smooth b
+            pod (Vec3(s * 3.15, -0.34, 0.62)) (Vec3(s * 3.15, -0.34, 1.10)) 0.085 0.17 gunmetal
+            pod (Vec3(s * 3.15, -0.34, 1.10)) (Vec3(s * 3.15, -0.33, 2.90)) 0.17 0.16 carbon
+            pod (Vec3(s * 3.15, -0.33, 2.90)) (Vec3(s * 3.15, -0.30, 3.90)) 0.16 0.03 obsidian
+            pod (Vec3(s * 3.15, -0.34, 0.14)) (Vec3(s * 3.15, -0.34, 0.66)) 0.052 0.060 titanium
+            pod (Vec3(s * 3.15, -0.34, 0.10)) (Vec3(s * 3.15, -0.34, 0.145)) 0.036 0.036 cyanCore
+            b.Slab([| Vec3(s * 3.15, -0.24, 1.00); Vec3(s * 3.15, -0.02, 0.60); Vec3(s * 3.15, -0.02, 3.30); Vec3(s * 3.15, -0.24, 2.90) |],
+                   [| 0.05; 0.07; 0.07; 0.05 |], Vec3.unitX, carbon)
+            for z in [ 1.35; 1.75; 2.15 ] do
+                lightSeam b (Vec3(s * 3.315, -0.30, z)) (Vec3(s * 3.315, -0.30, z + 0.20)) (Vec3.unitX * s) 0.012 cyanDim
+            rcsQuad b (Vec3(s * 1.30, -0.06, -4.95)) s 0.55
+
+        // Rückgrat hinter der Kanzel, darauf der Lamellenrücken des Tarnfelds.
+        stealthVentGrille b 0.0 1.015 3.05 0.34 1.45
+        stealthCanopy smooth b
+            [| ProceduralMeshes.hullSection 0.0 -4.85 0.36 0.30 0.72
+               ProceduralMeshes.hullSection 0.0 -3.70 0.58 0.40 1.16
+               ProceduralMeshes.hullSection 0.0 -2.30 0.68 0.55 1.42
+               ProceduralMeshes.hullSection 0.0 -0.70 0.60 0.68 1.42
+               ProceduralMeshes.hullSection 0.0 0.90 0.38 0.80 1.22 |] 0.045
+        // Heckdorn zwischen den Düsen mit gedämpftem Anfluglicht.
+        b.Loft([| for z, w, hi, lo in [ 6.90, 0.44, 0.40, -0.30; 7.50, 0.30, 0.24, -0.16; 7.98, 0.05, 0.06, 0.0 ] ->
+                    [| Vec3(-w * 0.5, hi, z); Vec3(w * 0.5, hi, z); Vec3(w, (hi + lo) * 0.5, z); Vec3(w * 0.5, lo, z); Vec3(-w * 0.5, lo, z); Vec3(-w, (hi + lo) * 0.5, z) |] |],
+               true, true, carbon)
+        b.Box(Vec3(0.0, 0.335, 7.22), Vec3(0.022, 0.014, 0.055), amberPip)
         finish smooth b wraithDrives wraithLights 0.18
 
     let eclipseDrives = pair 0.92 0.04 6.00 |> Array.map (fun p -> p, 0.54)
@@ -661,7 +882,7 @@ module StealthWingMeshes =
                1.60, 2.10, -0.68, 0.88
                4.20, 1.86, -0.58, 0.72
                5.45, 1.50, -0.46, 0.56 |]
-            slate obsidian carbon seam
+            carbon obsidian obsidian seam
         cockpitGlow b 0.0 0.60 -2.40 0.72
         let rib = ProceduralMeshes.hullSection
         stealthCanopy smooth b
@@ -671,28 +892,30 @@ module StealthWingMeshes =
                rib 0.0 1.85 0.56 0.52 0.94 |] 0.045
         // Ventraler Schwarm-Tarnfeld-Emitter.
         stealthEmitterPod smooth b (Vec3(0.0, -0.66, 0.40)) (-Vec3.unitY) 0.42
-        stealthVentGrille b 0.0 0.86 3.05 0.36 0.95
+        stealthVentGrille b 0.0 0.845 2.85 0.32 1.10
         for s in sides do
             stealthHull b (s * 1.18)
                 [| -2.60, 0.42, 0.05, 0.64
                    0.40, 0.58, 0.02, 0.84
                    3.80, 0.48, 0.02, 0.66 |]
-                armor cobalt gunmetal seam
+                slate cobalt carbon seam
             b.Box(Vec3(s * 1.18, 0.36, -2.64), Vec3(0.28, 0.18, 0.07), seam)
             b.Box(Vec3(s * 1.18, 0.36, -2.72), Vec3(0.24, 0.045, 0.03), cyanDim)
             stealthEmitterPod smooth b (Vec3(s*1.31,0.83,0.4)) Vec3.unitY 0.235
             let wing =
-                [| 1.45, -3.10, 4.10, -0.02, 0.34
-                   3.10, -1.70, 3.60, -0.06, 0.25
-                   4.90, 0.10, 4.55, 0.02, 0.17
-                   6.15, 2.00, 4.90, 0.22, 0.10
-                   6.60, 3.20, 4.25, 0.42, 0.07 |]
-            curvedWing b s wing slate obsidian armor
-            wingPlate b s wing 0 0.22 0.74 0.14 0.86 0.055 armor
-            wingPlate b s wing 0 0.44 0.64 0.12 0.88 0.068 cobalt
-            wingPlate b s wing 1 0.18 0.72 0.10 0.88 0.045 paleSlate
-            b.Box(Vec3(s * 2.25, 0.24, -0.15), Vec3(0.08, 0.05, 1.05), cyan)
-            b.Box(Vec3(s * 5.60, 0.22, 2.40), Vec3(0.07, 0.045, 0.78), iceBlue)
+                [| 1.45, -3.10, 4.40, -0.02, 0.34
+                   2.55, -2.30, 5.05, -0.05, 0.28
+                   3.80, -1.10, 3.85, -0.03, 0.21
+                   5.10, 0.45, 4.75, 0.05, 0.15
+                   6.10, 1.95, 3.95, 0.20, 0.09
+                   6.60, 3.05, 4.65, 0.42, 0.04 |]
+            curvedWing b s wing carbon obsidian slate
+            wingPlate b s wing 1 0.24 0.66 0.10 0.90 0.018 slate
+            wingPlate b s wing 3 0.24 0.66 0.06 0.94 0.018 cobalt
+            wingLine b s wing 1 0.13 0.10 0.94 0.022 cyan
+            wingLine b s wing 2 0.13 0.05 0.96 0.022 cyan
+            wingLine b s wing 3 0.13 0.05 0.95 0.020 cyan
+            wingLine b s wing 4 0.15 0.06 0.92 0.016 iceBlue
             rcsQuad b (Vec3(s * 1.25, -0.10, -2.85)) s 0.72
         finish smooth b eclipseDrives eclipseLights 0.16
 
@@ -710,10 +933,10 @@ module StealthWingMeshes =
                2.40, 1.46, -0.58, 0.64
                5.20, 1.32, -0.50, 0.56
                6.56, 1.10, -0.42, 0.46 |]
-            slate obsidian carbon seam
+            carbon obsidian obsidian seam
         for s in sides do
             sensorMast smooth b (Vec3(s * 0.16, -0.04, -5.60)) (Vec3(s * 0.08, -0.04, -7.00)) 0.05 0.018
-            b.Box(Vec3(s * 0.09, -0.04, -6.96), Vec3(0.04, 0.04, 0.06), tealGlow)
+            b.Box(Vec3(s * 0.09, -0.04, -6.97), Vec3(0.018, 0.018, 0.03), tealGlow)
         // Kardanische ventrale Aufklärungsoptik.
         stealthEmitterPod smooth b (Vec3(0.0, -0.48, -2.50)) (-Vec3.unitZ) 0.24
         cockpitGlow b 0.0 0.48 -0.85 0.58
@@ -729,7 +952,7 @@ module StealthWingMeshes =
                 [| 0.20, 0.38, -0.34, 0.44
                    3.20, 0.54, -0.42, 0.54
                    6.10, 0.44, -0.36, 0.46 |]
-                armor cobalt gunmetal seam
+                slate cobalt carbon seam
             b.Box(Vec3(s * 0.96, 0.05, 0.14), Vec3(0.28, 0.24, 0.06), seam)
             b.Box(Vec3(s * 0.96, 0.05, 0.07), Vec3(0.22, 0.044, 0.03), iceBlue)
             // Gestaffelte Empfangsfelder beiderseits der Kanzel.
@@ -737,16 +960,18 @@ module StealthWingMeshes =
                 let z = 0.72+float i*0.41
                 beam b (Vec3(s*0.82,0.53,z)) (Vec3(s*1.28,0.45,z+0.2)) 0.06 (if i=1 then cobaltTrim else gunmetal)
             let wing =
-                [| 1.05, 0.40, 5.40, -0.02, 0.22
-                   2.65, 2.20, 4.90, -0.04, 0.14
-                   4.20, 3.85, 5.55, 0.06, 0.08 |]
-            curvedWing b s wing slate obsidian armor
-            wingPlate b s wing 0 0.20 0.76 0.14 0.86 0.038 armor
-            wingPlate b s wing 0 0.44 0.62 0.14 0.86 0.048 cobalt
-            b.Box(Vec3(s * 3.45, 0.12, 3.90), Vec3(0.06, 0.04, 0.55), iceBlue)
+                [| 1.05, 0.20, 5.05, -0.02, 0.22
+                   1.95, 1.35, 5.75, -0.04, 0.17
+                   2.95, 2.55, 4.90, -0.02, 0.12
+                   3.80, 3.45, 5.40, 0.04, 0.08
+                   4.20, 4.00, 5.70, 0.12, 0.04 |]
+            curvedWing b s wing carbon obsidian slate
+            wingPlate b s wing 1 0.24 0.66 0.10 0.90 0.016 cobalt
+            wingLine b s wing 1 0.14 0.05 0.95 0.018 cyan
+            wingLine b s wing 2 0.14 0.05 0.95 0.018 cyan
+            wingLine b s wing 3 0.15 0.05 0.92 0.014 iceBlue
             rcsQuad b (Vec3(s * 0.92, -0.06, -1.65)) s 0.62
             stealthFin b (Vec3(s * 0.78, 0.42, 2.75)) s 0.48 1.95 2.40 1.55 1.35 0.08 true
-            b.Box(Vec3(s * 4.10, 0.06, 4.10), Vec3(0.12, 0.08, 0.42), gunmetal)
         finish smooth b ghostDrives ghostLights 0.14
 
     let nexusDrives = [| Vec3(0.0, 0.0, 2.46), 0.52 |]
@@ -766,7 +991,7 @@ module StealthWingMeshes =
                       sphereRing 1.75 0.80
                       sphereRing 1.97 0.56 |], true, true, slate))
         smooth.Add(b, fun () ->
-            b.Loft([| sphereRing -1.16 0.82; sphereRing -0.92 1.08 |], true, false, silverTrim)
+            b.Loft([| sphereRing -1.16 0.82; sphereRing -0.92 1.08 |], true, false, slate)
             b.Loft([| sphereRing -0.14 1.49; sphereRing 0.14 1.49 |], false, false, gunmetal)
             b.Loft([| sphereRing 0.22 1.46; sphereRing 0.48 1.44 |], false, false, cobalt)
             b.Loft([| sphereRing 0.76 1.32; sphereRing 0.96 1.24 |], false, false, armor))
@@ -787,12 +1012,13 @@ module StealthWingMeshes =
             let j = (i+1)%14
             let n = Vec3.normalize (Vec3.cross (fore.[j]-fore.[i]) (band.[i]-fore.[i]))
             ProceduralMeshes.armorPanel b [|fore.[i];fore.[j];band.[j];band.[i]|] n 0.048
-                                          (if i%3=0 then cobaltTrim else carbon) seam
+                                          (if i%7=0 then cobalt elif i%2=0 then slate else carbon) seam
         for sx in sides do
             for sy in sides do
                 b.Box(Vec3(sx * 0.50, sy * 0.50, -1.21), Vec3(0.16, 0.08, 0.08), titanium)
         // Dorsale Klingen-Antennen & ventraler Sensorknoten.
-        b.Box(Vec3(0.0, 1.44, 0.20), Vec3(0.32, 0.16, 0.48), armor)
+        b.Loft([| for z, w, h in [ -0.70, 0.10, 1.30; -0.30, 0.30, 1.56; 0.45, 0.30, 1.56; 1.00, 0.08, 1.30 ] ->
+                    [| Vec3(-w * 0.55, h, z); Vec3(w * 0.55, h, z); Vec3(w, 1.20, z); Vec3(-w, 1.20, z) |] |], true, true, slate)
         ecmBladeCluster smooth b (Vec3(0.0, 1.54, 0.28)) 0.28
         stealthEmitterPod smooth b (Vec3(0.0, -1.36, 0.35)) (-Vec3.unitY) 0.26
         // Vier gekrümmte, hydraulisch artikulierte Tarn-Greifklauen mit Sabotage-Spitzen.
@@ -808,7 +1034,7 @@ module StealthWingMeshes =
                 octBeam smooth b wrist tip 0.14 0.055 silverTrim
                 // Hydraulik-Mikrokolben & Energiekanal entlang der Klauen.
                 octBeam smooth b (shoulder + p -0.14 -0.16 -0.10) (elbow + p -0.14 -0.16 0.05) 0.075 0.055 titanium
-                octBeam smooth b (elbow + p 0.12 0.12 -0.04) (wrist + p 0.10 0.10 0.04) 0.05 0.05 cyan
+                octBeam smooth b (elbow + p 0.12 0.12 -0.10) (wrist + p 0.10 0.10 0.10) 0.022 0.022 cyan
                 octBeam smooth b (shoulder + Vec3(0.0, 0.0, -0.10)) (shoulder + Vec3(0.0, 0.0, 0.10)) 0.30 0.30 rubber
                 octBeam smooth b (elbow + Vec3(0.0, 0.0, -0.09)) (elbow + Vec3(0.0, 0.0, 0.09)) 0.26 0.26 cobaltTrim
                 octBeam smooth b (wrist + Vec3(0.0, 0.0, -0.06)) (wrist + Vec3(0.0, 0.0, 0.06)) 0.19 0.19 titanium
@@ -823,6 +1049,6 @@ module StealthWingMeshes =
                 b.Box(tip, Vec3(0.04, 0.04, 0.055), cyanCore)
         for s in sides do
             octBeam smooth b (Vec3(s * 1.36, 0.0, -0.10)) (Vec3(s * 1.92, 0.0, -0.18)) 0.18 0.14 gunmetal
-            b.Box(Vec3(s * 1.92, 0.0, -0.18), Vec3(0.16, 0.14, 0.32), armor)
-            b.Box(Vec3(s * 1.72, 0.14, -0.14), Vec3(0.06, 0.05, 0.18), iceBlue)
+            b.Loft([| for z, w in [ -0.62, 0.05; -0.36, 0.14; 0.02, 0.14; 0.34, 0.04 ] -> [| Vec3(s * 1.92 - w, 0.0, z); Vec3(s * 1.92, w, z); Vec3(s * 1.92 + w, 0.0, z); Vec3(s * 1.92, -w, z) |] |], true, true, slate)
+            lightSeam b (Vec3(s * 1.90, 0.14, -0.36)) (Vec3(s * 1.90, 0.14, 0.00)) Vec3.unitY 0.018 iceBlue
         finish smooth b nexusDrives nexusLights 0.14

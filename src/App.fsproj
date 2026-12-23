@@ -41,8 +41,11 @@
     <Compile Include="Ships/Models/CivicMeshes.fs" />
     <Compile Include="Ships/Models/NoxWingMeshes.fs" />
     <Compile Include="Ships/Models/NoxFleetMeshes.fs" />
+    <Compile Include="Ships/Models/XenoLight.fs" />
+    <Compile Include="Ships/Models/HullLight.fs" />
     <Compile Include="Ships/Models/StealthWingMeshes.fs" />
     <Compile Include="Ships/Models/StealthFleetMeshes.fs" />
+    <Compile Include="Ships/Models/StealthSkin.fs" />
     <Compile Include="Universe/Shared/AttendanceMeshes.fs" />
     <Compile Include="Universe/Shared/Attendance.fs" />
     <Compile Include="Universe/Shared/Seizure.fs" />
@@ -96,8 +99,6 @@
     <Compile Include="Ships/Models/EnemyMeshes.fs" />
     <Compile Include="Ships/Models/MarauderMeshes.fs" />
     <Compile Include="Ships/Models/PlayerNormals.fs" />
-    <Compile Include="Ships/Models/XenoLight.fs" />
-    <Compile Include="Ships/Models/HullLight.fs" />
     <Compile Include="Ships/Equipment/PlayerKit.fs" />
     <Compile Include="Ships/Equipment/SeriesParts.fs" />
     <Compile Include="Ships/Equipment/XenoKit.fs" />
