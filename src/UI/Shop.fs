@@ -54,7 +54,7 @@ module MarketAction =
 [<RequireQualifiedAccess>]
 module Shop =
     let private cargoIcon (id: CommodityId) =
-        "<i class='cargo-icon cargo-icon-" + string (int id) + "' data-code='" + (TradeSystem.commodityDef id).ShortName + "' aria-hidden='true'></i>"
+        "<i class='cargo-icon cargo-icon-" + string (int id) + "' aria-hidden='true'></i>"
 
     let create () =
         let element id = document.getElementById id

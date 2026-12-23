@@ -404,30 +404,18 @@ kbd{font:11px Consolas,monospace;border:1px solid #476373;border-radius:4px;padd
 .cargo-icon-3 { background-position: 0% 100%; }
 .cargo-icon-4 { background-position: 50% 100%; }
 .cargo-icon-5 { background-position: 100% 100%; }
-/* Die sieben Waren der Lieferketten (WIRTSCHAFT_2601AE.md) zeigen ihr Kürzel auf einer farbigen Platte,
-   bis gemalte Bildzeichen im Warenatlas liegen. */
+/* Lieferketten, in der Reihenfolge von CommodityId ab Rationen. */
 .cargo-icon-6, .cargo-icon-7, .cargo-icon-8, .cargo-icon-9, .cargo-icon-10, .cargo-icon-11, .cargo-icon-12 {
-  display: inline-grid;
-  place-items: center;
-  container-type: size;
-  border: 1px solid #ffffff1f;
-  background: radial-gradient(circle at 30% 22%, #ffffff26, transparent 62%), var(--tone);
+  background-image: url('/assets/cargo-supplies.webp');
+  background-size: 400% 200%;
 }
-.cargo-icon-6::after, .cargo-icon-7::after, .cargo-icon-8::after, .cargo-icon-9::after,
-.cargo-icon-10::after, .cargo-icon-11::after, .cargo-icon-12::after {
-  content: attr(data-code);
-  font: 700 14px/1 Consolas, monospace;
-  font-size: 28cqw;
-  letter-spacing: .04em;
-  color: #f1ead9;
-}
-.cargo-icon-6 { --tone: #6a4818; }
-.cargo-icon-7 { --tone: #6c2620; }
-.cargo-icon-8 { --tone: #39434a; }
-.cargo-icon-9 { --tone: #5c5230; }
-.cargo-icon-10 { --tone: #3c6774; }
-.cargo-icon-11 { --tone: #0e585b; }
-.cargo-icon-12 { --tone: #4a5326; }
+.cargo-icon-6 { background-position: 0% 0%; }
+.cargo-icon-7 { background-position: 33.333% 0%; }
+.cargo-icon-8 { background-position: 66.667% 0%; }
+.cargo-icon-9 { background-position: 100% 0%; }
+.cargo-icon-10 { background-position: 0% 100%; }
+.cargo-icon-11 { background-position: 33.333% 100%; }
+.cargo-icon-12 { background-position: 66.667% 100%; }
 /* Hafenlage und Grund je Ware (SupplyChains, WIRTSCHAFT_2601AE.md Abschnitt 8). */
 #port-economy {
   margin: 0 0 14px;
