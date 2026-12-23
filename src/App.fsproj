@@ -97,7 +97,9 @@
     <Compile Include="Ships/Models/MarauderMeshes.fs" />
     <Compile Include="Ships/Models/PlayerNormals.fs" />
     <Compile Include="Ships/Models/XenoLight.fs" />
+    <Compile Include="Ships/Models/HullLight.fs" />
     <Compile Include="Ships/Equipment/PlayerKit.fs" />
+    <Compile Include="Ships/Equipment/SeriesParts.fs" />
     <Compile Include="Ships/Equipment/XenoKit.fs" />
     <Compile Include="Ships/Models/KharMesh.fs" />
     <Compile Include="Ships/Models/ZhirMesh.fs" />

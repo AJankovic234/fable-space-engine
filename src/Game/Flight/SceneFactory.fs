@@ -115,7 +115,12 @@ let internal createScene () : Scene =
             batch.Shininess <- shininess
             batch.Specular <- specular
             batch)
-    let hullBatches = PlayerMeshes.models |> Array.map (hullBatch 70.0 0.6)
+    // Kutter, Lastkahn, Sperber und Eisvogel tragen Werftblech, alle anderen Rümpfe den allgemeinen Lack.
+    let hullBatches =
+        PlayerMeshes.models |> Array.mapi (fun index geometry ->
+            let batch = hullBatch 70.0 0.6 geometry
+            if index >= PlayerMeshes.seriesCount then batch
+            else lazy (batch.Value.Material <- -4.0; batch.Value))
     let enemySurfaces =
         Array.init (int EnemyRole.Clamp + 1) (fun index ->
             match enum<EnemyRole> index with

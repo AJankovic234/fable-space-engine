@@ -136,7 +136,7 @@ for module in ("Ships/Models/PlayerMeshes.js", "Ships/ShipCatalog.js", "Engine/R
 
 # Transfer the same triangles, colours and emissions that WebGL draws.
 extract = """
-import { PlayerMeshes_models as models, PlayerMeshes_bomber as bomber, PlayerMeshes_torpedo as torpedo } from './build/Ships/Models/PlayerMeshes.js';
+import { PlayerMeshes_models as models, PlayerMeshes_seriesBare as seriesBare, PlayerMeshes_bomber as bomber, PlayerMeshes_torpedo as torpedo } from './build/Ships/Models/PlayerMeshes.js';
 import { StealthWingMeshes_wraith as wraith } from './build/Ships/Models/StealthWingMeshes.js';
 import { blade, bladeRest, bladeSlots } from './build/Ships/Models/ZhirMesh.js';
 import { eye, eyeSlots } from './build/Ships/Models/MhorMesh.js';
@@ -146,7 +146,8 @@ import { ShipCatalog_hulls as hulls, ShipCatalog_turretMounts as turretMounts } 
 import { ShipHardpoints_skirSting as sting, ShipHardpoints_neshThorns as thornSlots, ShipHardpoints_neshSilk as silk, ShipHardpoints_bomberRails as rails, ShipHardpoints_daaTurrets as mounts, ShipHardpoints_raupeTurrets as roof,
          ProceduralMeshes_autoTurret as turret, ProceduralMeshes_autoTurretBase as base } from './build/Engine/Rendering/ProceduralMeshes.js';
 const pick = JSON.parse(process.argv[1]);
-const byName = new Map(hulls.map((hull, i) => [hull.Art, models[i]]));
+// The four series ships come without their baked light: Blender casts these shadows itself.
+const byName = new Map(hulls.map((hull, i) => [hull.Art, seriesBare[i] ?? models[i]]));
 byName.set('wraith', wraith);
 const extract = mesh => [Array.from(mesh.Vertices), Array.from(mesh.Indices)];
 function attach([vertices, indices], part, socket, yaw = 0, size = 1) {

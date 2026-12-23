@@ -123,13 +123,21 @@ test("player hulls use glass canopies, bare metal nozzles and rubber fenders nex
     const v = build().Vertices;
     const counts = [0, 0, 0, 0, 0, 0];
     for (let i = 9; i < v.length; i += 10) counts[surface(v[i])]++;
+    // Narrow metal bevels have many vertices and hardly any area, so paint is weighed by area.
+    let painted = 0, skin = 0;
+    for (let i = 0; i < v.length; i += 30) {
+      const [ax, ay, az, bx, by, bz] = [10, 20].flatMap((k) => [0, 1, 2].map((c) => v[i + k + c] - v[i + c]));
+      const area = Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx) / 2;
+      skin += area;
+      if (surface(v[i + 9]) === PAINT) painted += area;
+    }
     const total = v.length / 10;
     assert.ok(counts[GLASS] >= 30, `glass ${counts[GLASS]}`);
     assert.ok(counts[METAL] >= 300, `metal ${counts[METAL]}`);
     assert.ok(counts[RUBBER] >= 36, `rubber ${counts[RUBBER]}`);
     // Paint stays the main material. The alien fighters are grown: chitin leads there, over dark tissue and iron.
     if (grown.includes(hull)) assert.ok(counts[CHITIN] === Math.max(...counts) && counts[CHITIN] > total * 0.35, `chitin ${counts}`);
-    else assert.ok(counts[PAINT] > total * 0.5, `paint ${counts[PAINT]} of ${total}`);
+    else assert.ok(painted > skin * 0.55, `paint covers ${painted.toFixed(2)} of ${skin.toFixed(2)} m²`);
     assert.equal(counts[CHITIN] > 0, grown.includes(hull));
     assert.equal(counts[PLASMA] > 0, grown.includes(hull));
   }

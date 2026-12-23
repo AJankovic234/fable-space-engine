@@ -180,7 +180,7 @@ type InstanceBatch =
       mutable Shininess: float
       /// Staerke des Glanzlichts (0 = matt).
       mutable Specular: float
-      /// -2 = Anlagenplatten, -1 = transparente Kuppel, 0 = Standard, 1 = Gestein, 2 = Eis, 3 = Meteoreisen.
+      /// -4 = Werftblech der Serienschiffe, -2 = Anlagenplatten, -1 = transparente Kuppel, 0 = Standard, 1 = Gestein, 2 = Eis, 3 = Meteoreisen.
       mutable Material: float }
 
 /// Lichtzustand der Szene; wird in beginFrame als Uniforms hochgeladen.
@@ -578,6 +578,85 @@ void main() {
             N = normalize(N - slope * (iron ? 0.035 : 0.069) * midFade);
             specScale = iron ? mix(0.6, 1.5, exposed) : mix(0.35, 1.25, exposed);
         }
+    } else if (uMaterial < -3.5) {
+        // Werftblech der vier Serienschiffe: Lack auf genieteten Tafeln unregelmäßiger Länge,
+        // an den Stößen abgeplatzt, nach achtern verschliert. Metall ist nur gebürstet,
+        // Gummi stumpf, Scheiben bleiben glatt. Jede Lage blendet aus, bevor sie flimmert.
+        if (!glass) {
+            vec3 lx = dFdx(vLocalPos), ly = dFdy(vLocalPos);
+            float texel = length(abs(lx) + abs(ly));
+            float close = 1.0 - smoothstep(0.004, 0.016, texel);
+            float mid = 1.0 - smoothstep(0.014, 0.060, texel);
+            float cloud = grain(vLocalPos * vec3(1.9, 2.3, 1.3) + 5.0);
+            float smudge = grain(vLocalPos * vec3(7.0, 8.0, 3.2) + 17.0);
+            float speck = grain(vLocalPos * 44.0);
+            float brushed = grain(vec3(vLocalPos.xy * 70.0, vLocalPos.z * 6.0));
+            if (metal || rubber) {
+                albedo *= mix(0.80, 1.14, cloud) * mix(1.0, 0.86 + 0.28 * brushed, close);
+                plateVar = 0.25 + 0.55 * smudge;
+                specScale = mix(1.0, 0.72 + 0.60 * smudge, mid) * mix(1.0, 0.85 + 0.30 * brushed, close);
+            } else {
+                // Tafelebene: längs die Flugachse, quer die Achse, die in der Fläche liegt.
+                vec3 axis = abs(cross(lx, ly));
+                bool bow = axis.z > max(axis.x, axis.y);
+                vec3 along = bow ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0);
+                vec3 across = bow || axis.x > axis.y ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+                vec2 uv = vec2(dot(vLocalPos, along), abs(dot(vLocalPos, across)));
+                // Reihen quer, darin Tafeln mit versetzten Stößen.
+                float lane = floor(uv.y / 0.23 + 0.37);
+                float shift = hash31(vec3(lane, 3.1, 7.7));
+                float run = uv.x / mix(0.38, 0.62, hash31(vec3(lane, 9.4, 1.3))) + shift;
+                float sheet = floor(run);
+                float batch = hash31(vec3(lane, sheet, 11.7));
+                float size = mix(0.38, 0.62, hash31(vec3(lane, 9.4, 1.3)));
+                vec2 cell = vec2(fract(run) * size, fract(uv.y / 0.23 + 0.37) * 0.23);
+                vec2 far = vec2(size, 0.23) - cell;
+                vec2 edge = min(cell, far);
+                float gap = min(edge.x, edge.y);
+                float seam = (1.0 - smoothstep(0.0022, 0.0045 + texel * 0.8, gap)) * mid;
+                float lip = (1.0 - smoothstep(0.004, 0.012 + texel, gap)) * (1.0 - seam) * close;
+                // Nieten entlang der Stöße, alle 4,6 cm.
+                vec2 pin = vec2(fract((edge.x < edge.y ? cell.y : cell.x) / 0.046) - 0.5, (gap - 0.014) / 0.046) * 0.046;
+                float rivet = (1.0 - smoothstep(0.0032, 0.0052 + texel * 0.5, length(pin))) * close;
+                // Abplatzer sitzen an Stößen und in Nestern; darunter Grundierung und blankes Blech.
+                float nest = smoothstep(0.60, 0.82, grain(vLocalPos * vec3(5.5, 6.0, 4.0) + 41.0));
+                float bite = 0.60 * grain(vLocalPos * 46.0 + 9.0) + 0.40 * grain(vLocalPos * 92.0);
+                float rim = bite + (0.10 + 0.24 * nest) * exp(-gap * 60.0);
+                float chip = smoothstep(0.73, 0.79, rim) * (1.0 - smoothstep(0.006, 0.024, texel));
+                float bare = smoothstep(0.79, 0.86, rim) * close;
+                // Von den Stößen der Flanken läuft Rost abwärts.
+                bool wall = !bow && axis.x > axis.y;
+                float drip = wall ? smoothstep(0.60, 0.78, grain(vec3(vLocalPos.z * 30.0, vLocalPos.y * 1.7, 3.0)))
+                    * smoothstep(0.35, 0.75, cloud) * exp(-far.y * 9.0) * mid : 0.0;
+                // Schmutzfahnen ziehen hinter jedem Stoß nach achtern.
+                float flow = grain(vec3(vLocalPos.xy * 26.0, vLocalPos.z * 1.7));
+                float trail = smoothstep(0.42, 0.86, flow) * exp(-cell.x * 4.2) * mid;
+                float fade = mix(0.98, 1.26, cloud) * mix(1.0, 0.90 + 0.20 * batch, mid);
+                vec3 paint = albedo * fade * (1.0 - 0.34 * trail) * (1.0 - 0.62 * seam) * (0.93 + 0.14 * smudge);
+                float grey = dot(albedo, vec3(0.3333));
+                // Ausgeblichene Stellen verlieren Farbe, satte bleiben.
+                paint = mix(paint, vec3(grey) * 1.08, 0.16 * smoothstep(0.45, 0.85, cloud));
+                paint = mix(paint, vec3(0.150, 0.062, 0.030), drip * 0.60);
+                paint = mix(paint, vec3(0.115, 0.095, 0.080) + 0.25 * albedo, chip * 0.85);
+                paint = mix(paint, vec3(0.20, 0.21, 0.22), bare * 0.65);
+                paint += albedo * (0.30 * lip) + rivet * (0.05 + 0.25 * albedo);
+                albedo = paint;
+                specScale = mix(1.0, 0.62 + 0.78 * smudge, 0.85) * (1.0 - 0.55 * trail) * (1.0 - 0.6 * seam) * (1.0 - 0.4 * chip) + 0.15 * bare + 0.25 * lip;
+                // Relief: Der Stoß fällt ein, Tafeln sind leicht verzogen, Nieten stehen auf.
+                vec2 toward = edge.x < edge.y ? vec2(cell.x < far.x ? 1.0 : -1.0, 0.0) : vec2(0.0, cell.y < far.y ? 1.0 : -1.0);
+                vec2 tilt = toward * (1.0 - smoothstep(0.002, 0.009 + texel, gap)) * 0.55 * mid;
+                tilt += (vec2(batch, hash31(vec3(sheet, lane, 23.0))) - 0.5) * 0.030 * mid;
+                tilt += vec2(grain(vLocalPos * 4.4 + 60.0), grain(vLocalPos * 4.4 + 80.0)) * 0.07 - 0.035;
+                tilt -= pin / 0.005 * rivet * 0.35;
+                float mirror = dot(vLocalPos, across) < 0.0 ? -1.0 : 1.0;
+                vec3 incline = along * tilt.x + across * (tilt.y * mirror);
+                vec3 dx = dFdx(vWorldPos), dy = dFdy(vWorldPos);
+                vec3 tx = cross(dy, N), ty = cross(N, dx);
+                float det = dot(dx, tx);
+                vec3 slope = (tx * dot(incline, lx) + ty * dot(incline, ly)) * vScale * sign(det) / max(1e-9, abs(det));
+                N = normalize(N - slope / max(1.0, length(slope) * 1.6));
+            }
+        }
     } else if (uMaterial < -2.5) {
         // Repräsentative AETHER-/hanseatische Architektur in Metern: ruhige
         // 12x6m-Platten mit dezenter Kantenfase und Werkstein-Variation;
@@ -721,6 +800,11 @@ void main() {
     } else if (glass) {
         f0 = vec3(0.07);
         rough = 0.07;
+        if (uMaterial < -3.5) {
+            // Bedampfte Kanzel: Der Glaston färbt die Spiegelung, dahinter bleibt es dunkel.
+            f0 = clamp(vColor.rgb * 1.5 + 0.04, 0.0, 0.7);
+            albedo *= 0.16;
+        }
     } else if (rubber) {
         f0 = vec3(0.028);
         rough = max(rough, 0.8);
@@ -773,6 +857,20 @@ void main() {
     vec3 ambient = skyIrradiance(N) * hemiAo * (1.0 - envF);
     // Glas sieht zusaetzlich Sterne und Nebeldetail, die der glatte Verlauf nicht enthaelt.
     vec3 reflection = skyRadiance(reflect(-V, N), rough) * envF * (glass ? 1.8 : mix(hemiAo, 1.0, 0.5));
+    if (glass && uMaterial < -3.5) {
+        // Der glatte Sektorhimmel zeichnet Scheiben kaum. Ein heller Saum am Horizont über
+        // dunklem Grund macht ihre Wölbung lesbar, die Sonne steht als matter Fleck darin.
+        // Schräge Lichtbahnen wandern mit dem Blick und gliedern auch ebene Scheiben.
+        vec3 seen = reflect(-V, N);
+        float horizon = smoothstep(-0.30, 0.12, seen.y) * (1.0 - 0.78 * smoothstep(0.12, 0.80, seen.y));
+        float slant = dot(vLocalPos, vec3(1.5, 2.3, 1.1)) + dot(seen, vec3(0.7, 0.4, 0.5));
+        float sweep = smoothstep(0.42, 0.52, grain(vec3(slant * 3.4, 2.0, 5.0))) * 0.7 + 0.3 * smoothstep(0.50, 0.54, grain(vec3(slant * 9.0, 7.0, 1.0)));
+        reflection *= (0.22 + 1.9 * horizon) * mix(0.38, 1.12, sweep);
+        // Ebene Scheiben würden im Gegenlicht sonst ganz weiß.
+        reflection = min(reflection, vec3(0.75));
+        spec = min(spec, vec3(0.30));
+        reflection += uSunColor * envF * (pow(max(dot(seen, uSunDir), 0.0), 28.0) * 0.16 * sunVis);
+    }
     vec3 base = albedo * kd * (diff + ambient);
     vec3 gloss = (spec + reflection) * clamp(specScale, 0.3, 1.0);
     if (coat > 0.0) {

@@ -1121,9 +1121,9 @@ def stand(pile, x, z, high, wide=1.1, yaw=0.0):
     pile.bar(p(-wide * 0.92, high * 0.2, 0), p(wide * 0.76, high * 0.9, 0), 0.05, 0.05)
 
 
-SHIPS = {"cutter": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_cutter"), "hauler": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_hauler"),
-         "bomber": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_bomber"), "sparrow": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_sparrow"),
-         "kingfisher": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_kingfisher"), "tug": ("Ships/Models/CivilTrafficMeshes.js", "tug"),
+SHIPS = {"cutter": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_cutterBare"), "hauler": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_haulerBare"),
+         "bomber": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_bomber"), "sparrow": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_sparrowBare"),
+         "kingfisher": ("Ships/Models/PlayerMeshes.js", "PlayerMeshes_kingfisherBare"), "tug": ("Ships/Models/CivilTrafficMeshes.js", "tug"),
          "mule": ("Ships/Models/MarauderMeshes.js", "mule"), "clamp": ("Ships/Models/MarauderMeshes.js", "clamp"),
          "beryllium": ("Ships/Models/FtaMeshes.js", "beryllium"), "niob": ("Ships/Models/FtaMeshes.js", "niob"),
          "rhodium": ("Ships/Models/FtaMeshes.js", "rhodium")}

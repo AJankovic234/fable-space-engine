@@ -24,7 +24,7 @@ module XenoLight =
     let private floats (n: int) = JS.Constructors.Float32Array.Create n
 
     /// Offener Himmel je Ecke, 0 (ganz verdeckt) bis 1 (frei).
-    let private openness (data: JS.Float32Array) (count: int) (reach: float) =
+    let openness (data: JS.Float32Array) (count: int) (reach: float) =
         let span = 2.04 * reach
         let texel = span / float size
         let near, far = 0.10 * reach, 0.55 * reach
@@ -91,7 +91,8 @@ module XenoLight =
 
     /// Licht der leuchtenden Teile auf einem groben, weichgezeichneten Raumgitter.
     /// Liefert eine Funktion, die an einer Stelle die drei Farbkanäle in `out` ablegt.
-    let private spill (data: JS.Float32Array) (count: int) (reach: float) =
+    /// `lamp` sagt je Dreieck (erste Ecke), ob es als Lichtquelle zählt.
+    let spill (data: JS.Float32Array) (count: int) (reach: float) (lamp: int -> bool) =
         let cell = 2.0 * reach / float cells
         let nx, ny, nz = cells + 6, cells / 2 + 6, cells + 6
         let mutable grid = floats (nx * ny * nz * 3)
@@ -103,7 +104,7 @@ module XenoLight =
         while n < count do
             let o = n * 10
             let channel = float data.[o + 9]
-            if channel > 0.5 || channel <= -5.0 then
+            if (channel > 0.5 || channel <= -5.0) && lamp n then
                 let at k c = float data.[o + 10 * k + c]
                 let ux, uy, uz = at 1 0 - at 0 0, at 1 1 - at 0 1, at 1 2 - at 0 2
                 let wx, wy, wz = at 2 0 - at 0 0, at 2 1 - at 0 1, at 2 2 - at 0 2
@@ -152,7 +153,7 @@ module XenoLight =
             reach <- max reach (x * x + y * y + z * z)
         let reach = sqrt reach
         let free = openness data count reach
-        let light = spill data count reach
+        let light = spill data count reach (fun _ -> true)
         let glow = floats 3
         let lift = 0.7 * 2.0 * reach / float cells
         for n in 0 .. count - 1 do

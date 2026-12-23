@@ -41,6 +41,8 @@ module PlayerMeshes =
     let private bare = MeshColor.metal 0.25 0.26 0.26
     let private rustRun = MeshColor.rgb 0.20 0.080 0.038
     let private soot = MeshColor.rgb 0.042 0.038 0.034
+    /// Blank gestoßene Kanten der Platten an den Serienschiffen.
+    let private chipped = MeshColor.metal 0.17 0.175 0.18
     /// Schablonenweiß der Registermarken und das Rot der Löschvermerke.
     let private stencil = PlayerKit.stencil
     let private strike = PlayerKit.strike
@@ -73,6 +75,11 @@ module PlayerMeshes =
         else
             let t = max 0.0 (min 1.0 ((z - 0.30) / 1.5))
             blend c soot (0.55 * t * t)
+
+    /// Kontaktschatten und Lampenschein der vier Serienschiffe (HullLight). Fugen, Läufer und die
+    /// Registermarke behalten ihren Ton.
+    let private lit (hull: PlayerHull) (mesh: MeshData) =
+        HullLight.bake [| seam; soot; rustRun; stencil; strike |] hull.Engines mesh
 
     let private pair x y z = [| Vec3(-x, y, z); Vec3(x, y, z) |]
 
@@ -169,7 +176,9 @@ module PlayerMeshes =
 
     /// Wie `plating`, aber mit gewölbten Schultern (PlayerNormals.roundedSection): dieselben
     /// acht Zonen und Farben, die Schulterplatten tragen Profilnormalen, Deckplatten bleiben eben.
-    let private roundPlatingWith (shape: float -> float -> float -> float -> float -> HullProfile)
+    /// `edge` färbt die Fasen. Mit `snug` werden schmale Platten mit schmalerer Fuge gesetzt statt
+    /// weggelassen, und die Läufer entfallen: Bei den Serienschiffen zeichnet sie der Shader.
+    let private roundPlatingWith (shape: float -> float -> float -> float -> float -> HullProfile) (edge: MeshColor) (snug: bool)
                                  (b: MeshBuilder) x (stations: (float * float * float * float)[]) gap lift (paint: int -> int -> MeshColor option) =
         let profiles = stations |> Array.map (fun (z, w, bottom, top) -> shape x z w bottom top)
         b.Loft(profiles |> Array.map (fun profile -> profile.Points), true, true, seam)
@@ -185,8 +194,15 @@ module PlayerMeshes =
                     let c = zone |> Array.map (fun i -> pc.Points.[i])
                     let normalsOf (profile: HullProfile) =
                         zone |> Array.mapi (fun j i -> PlayerNormals.surfaceNormal profile.Normals.[i] (c.[j] - a.[j]))
-                    PlayerNormals.panel b a (normalsOf pa) c (normalsOf pc) inside gap lift seam (sooted zMid color) (f = 0)
-                    if color.Emissive = 0.0 && (f = 1 || f = 2 || f = 6 || f = 7) then
+                    let gap =
+                        if not snug then gap
+                        else
+                            let span (row: Vec3[]) = Vec3.length (row.[row.Length - 1] - row.[0])
+                            let last = a.Length - 1
+                            min gap (0.30 * min (min (span a) (span c)) (min (Vec3.length (c.[0] - a.[0])) (Vec3.length (c.[last] - a.[last]))))
+                    if gap > 0.0025 then
+                        PlayerNormals.panel b a (normalsOf pa) c (normalsOf pc) inside gap lift edge (sooted zMid color) (f = 0)
+                    if not snug && color.Emissive = 0.0 && (f = 1 || f = 2 || f = 6 || f = 7) then
                         // Auf der Wölbung läuft der Rost vom steilsten Streifen neben der Flanke.
                         let k = a.Length - 1
                         let j0, j1 = if f = 1 then k - 1, k elif f = 7 then 0, 1 else 0, k
@@ -194,11 +210,14 @@ module PlayerMeshes =
                             (hashOf (int (x * 100.0) + 311) (s + int (zMid * 37.0)) f)
                 | None -> ()
 
-    let private roundPlating b x stations gap lift paint = roundPlatingWith PlayerNormals.roundedSection b x stations gap lift paint
+    let private roundPlating b x stations gap lift paint = roundPlatingWith PlayerNormals.roundedSection seam false b x stations gap lift paint
 
     /// Wie `roundPlating`, aber mit breiter Schulter (PlayerNormals.wideSection) für die langen
     /// Kufen: weicher Lichtverlauf von der Flanke bis an das ebene Deck.
-    let private widePlating b x stations gap lift paint = roundPlatingWith PlayerNormals.wideSection b x stations gap lift paint
+    let private widePlating b x stations gap lift paint = roundPlatingWith PlayerNormals.wideSection chipped true b x stations gap lift paint
+
+    /// Beplankung der vier Serienschiffe: blank gestoßene Plattenkanten, auch schmale Platten.
+    let private skin b x stations gap lift paint = roundPlatingWith PlayerNormals.roundedSection chipped true b x stations gap lift paint
 
     /// Punkte eines gerundeten Spants (PlayerNormals.roundedSection) für Lofts runder Teile.
     let private rounded x z w bottom top = (PlayerNormals.roundedSection x z w bottom top).Points
@@ -244,6 +263,55 @@ module PlayerMeshes =
             let arch = Array.init ((last - first + total) % total + 1) (fun k -> (first + k) % total)
             PlayerKit.canopyFrame b parts kit (arch |> Array.map (fun i -> profile.Points.[i]))
                 (arch |> Array.map (fun i -> profile.Normals.[i])) 0.0 color
+
+    /// Glaskanzel aus einem Stück über den Spanten `stations`: Bögen an den Spanten `arches`,
+    /// dazu Schweller und Schulterholme auf beiden Seiten von Spant `from` bis `until`.
+    let private dome (b: MeshBuilder) (parts: RoundParts) (kit: KitSize) shape (stations: (float * float * float * float)[])
+                     (arches: int list) (from: int) (until: int) (glazing: MeshColor) (frame: MeshColor) =
+        let profiles: HullProfile[] = stations |> Array.map (fun (z, w, bottom, top) -> shape 0.0 z w bottom top)
+        parts.Add(b, fun () -> b.Loft(profiles |> Array.map (fun p -> p.Points), true, true, glazing))
+        let zones = profiles.[0].Zones
+        let total = profiles.[0].Points.Length
+        let first, last = zones.[6].[0], zones.[2].[zones.[2].Length - 1]
+        let crown = Array.init ((last - first + total) % total + 1) (fun k -> (first + k) % total)
+        for i in arches do
+            PlayerKit.canopyFrame b parts kit (crown |> Array.map (fun k -> profiles.[i].Points.[k]))
+                (crown |> Array.map (fun k -> profiles.[i].Normals.[k])) 0.0 frame
+        let holm k =
+            PlayerKit.canopyFrame b parts kit (Array.init (until - from + 1) (fun i -> profiles.[from + i].Points.[k]))
+                (Array.init (until - from + 1) (fun i -> profiles.[from + i].Normals.[k])) 0.0 frame
+        holm first
+        holm last
+        holm zones.[1].[0]
+        holm zones.[7].[zones.[7].Length - 1]
+
+    /// Farbband auf den Flanken eines Spantenrumpfs um die Achse `x`, zwischen den Höhen
+    /// `low` und `high`, entlang der Z-Werte `cuts`.
+    let private belt (b: MeshBuilder) x side (stations: (float * float * float * float)[]) (cuts: float list) low high color =
+        for z0, z1 in List.pairwise cuts do
+            let at z y =
+                let w, _, _ = profileAt stations z
+                Vec3(x + side * (w + 0.0125), y, z)
+            b.PolygonOutward([| at z0 low; at z1 low; at z1 high; at z0 high |], Vec3(x, low, (z0 + z1) * 0.5), color)
+
+    /// Schräge Warnstreifen auf einem Viereck: p0-p1 ist die eine Längskante, p3-p2 die andere.
+    let private stripes (b: MeshBuilder) (p0: Vec3) (p1: Vec3) (p2: Vec3) (p3: Vec3) (inside: Vec3) lift count color =
+        let raw = Vec3.normalize (Vec3.cross (p1 - p0) (p3 - p0))
+        let n = if Vec3.dot raw (p0 - inside) < 0.0 then -raw else raw
+        let at u v = Vec3.lerp (Vec3.lerp p0 p1 u) (Vec3.lerp p3 p2 u) v + n * lift
+        let pitch = 1.0 / (float count + 0.5)
+        for i in 0 .. count - 1 do
+            let u = pitch * float i
+            b.PolygonOutward([| at u 0.0; at (u + pitch * 0.5) 0.0; at (u + pitch) 1.0; at (u + pitch * 0.5) 1.0 |], inside, color)
+
+    /// Kennzahl auf einer schrägen Haut: `left` und `right` nennen die Leserichtung, `above` einen
+    /// Punkt oberhalb. Die Ziffern stehen mittig auf der Strecke.
+    let private numberOn (b: MeshBuilder) (digits: int[]) (left: Vec3) (right: Vec3) (above: Vec3) height lift color =
+        let along = Vec3.normalize (right - left)
+        let up = above - left
+        let up = Vec3.normalize (up - along * Vec3.dot up along)
+        let width = height * (0.78 * float (digits.Length - 1) + 0.60)
+        SeriesParts.number b digits (Vec3.lerp left right 0.5 - along * (width * 0.5)) along up height lift color
 
     /// Runder Maschinenblock entlang Z mit abgesetzten Spannringen.
     let private engineBlock (b: MeshBuilder) (engine: Vec3) (profile: (float * float)[]) color (collars: float list) collarColor =
@@ -332,25 +400,33 @@ module PlayerMeshes =
         let torpedoPlates = Array.create cutterHull.TorpedoMounts.Length (0, 0)
         let flarePlates = Array.create cutterHull.FlareMounts.Length (0, 0)
         // Schmutziges Werftweiß, verwitterte Signalfarbe, Maschinengrau.
-        let cream = MeshColor.rgb 0.46 0.45 0.40
-        let orange = MeshColor.rgb 0.56 0.215 0.04
-        let slate = MeshColor.rgb 0.15 0.175 0.19
+        let cream = MeshColor.rgb 0.56 0.54 0.46
+        let orange = MeshColor.rgb 0.66 0.225 0.030
+        let slate = MeshColor.rgb 0.145 0.180 0.200
+        let yellow = MeshColor.rgb 0.68 0.44 0.045
+        let chalk = MeshColor.rgb 0.60 0.60 0.56
+        // Blaugrün bedampfte Scheiben.
+        let pane = MeshColor.glass 0.075 0.17 0.18 0.10
         let belly = MeshColor.rgb 0.055 0.065 0.075
         // Lack der ausgeschlachteten Maschine, von der die Steuerbordhaube stammt.
-        let donor = MeshColor.rgb 0.105 0.165 0.145
+        let donor = MeshColor.rgb 0.085 0.200 0.155
 
         // Segmente: 0 Bug, 1-2 Vorschiff, 3-4 Mittschiff, 5 Schulter, 6-8 Maschinensteg.
-        roundPlating b 0.0 (refine cutterKeel [ -1.10; 0.85 ]) kit.Seam kit.Lift (fun s f ->
+        skin b 0.0 (refine cutterKeel [ -1.10; 0.85 ]) kit.Seam kit.Lift (fun s f ->
             if f = 4 then None
             elif lower f then Some belly
-            elif s = 0 then Some orange
+            elif s = 0 || (s = 4 && f = 0) then Some orange
             elif s >= 6 then Some (worn 1 s f slate)
-            elif flank f && s = 3 then Some (worn 1 s f slate)
+            elif flank f && s = 3 then Some slate
             else Some (worn 1 s f cream))
-        // Gummifender am Stoßbug, zwei Scheinwerfer.
-        b.Box(Vec3(0.0, -0.01, -2.515), Vec3(0.20, 0.055, 0.022), rubber)
-        for x in [| -0.10; 0.10 |] do
-            b.Box(Vec3(x, -0.005, -2.54), Vec3(0.045, 0.022, 0.008), white)
+        // Gummifender am Stoßbug, zwei eingelassene Scheinwerfer, Warnstreifen auf der Nase.
+        b.Box(Vec3(0.0, -0.090, -2.505), Vec3(0.235, 0.026, 0.034), rubber)
+        for x in [| -0.125; 0.125 |] do
+            SeriesParts.spotlight b parts (Vec3(x, 0.0, -2.548)) (-Vec3.unitZ) 0.064 0.075 iron white
+        stripes b (Vec3(-0.190, 0.108, -2.445)) (Vec3(0.190, 0.108, -2.445)) (Vec3(0.310, 0.188, -2.275)) (Vec3(-0.310, 0.188, -2.275))
+            (Vec3(0.0, -0.2, -2.3)) 0.013 5 seam
+        // Frachtklasse auf dem orangen Feld hinter dem Steuerhaus.
+        SeriesParts.number b [| 1; 6 |] (Vec3(-0.175, 0.341, -0.055)) Vec3.unitX (-Vec3.unitZ) 0.25 0.003 chalk
         // Heckspiegel zwischen den Düsen: Schleppöse und Rücklicht.
         b.Box(Vec3(0.0, 0.10, 1.79), Vec3(0.20, 0.035, 0.012), rubber)
         b.Box(Vec3(0.0, 0.10, 1.803), Vec3(0.13, 0.016, 0.008), white)
@@ -360,48 +436,43 @@ module PlayerMeshes =
         // Steuerhaus: umlaufende Frontscheibe, Seitenfenster, Heckscheibe für die
         // Verfolgerkamera. Der Pilot sitzt bei Z = -1.30.
         let cabin =
-            [| -1.95, 0.36, 0.15, 0.29
-               -1.50, 0.45, 0.15, 0.64
-               -0.72, 0.45, 0.15, 0.68
-               -0.42, 0.38, 0.15, 0.40 |]
-        roundPlating b 0.0 cabin 0.020 0.008 (fun s f ->
-            if lower f || f = 4 then None
-            elif s = 1 && f = 0 then Some slate
-            elif s = 2 && f <> 0 then Some cream
-            else Some glass)
-        canopyArches b parts kit cabin [ 1; 2 ] slate
-        // A tubular guard stands clear of the windscreen. Its upper corners carry the work lights.
+            [| -1.98, 0.37, 0.15, 0.30
+               -1.52, 0.46, 0.15, 0.645
+               -1.12, 0.465, 0.15, 0.665
+               -0.72, 0.46, 0.15, 0.655
+               -0.40, 0.38, 0.15, 0.39 |]
+        dome b parts kit PlayerNormals.roundedSection cabin [ 1; 2; 3 ] 0 4 pane slate
+        // Dach mit Überstand; seine Vorderkante beschattet die Frontscheibe.
+        skin b 0.0 [| -1.60, 0.37, 0.615, 0.662
+                      -1.50, 0.44, 0.600, 0.690
+                      -0.76, 0.44, 0.600, 0.690
+                      -0.66, 0.37, 0.600, 0.655 |] 0.014 0.008 (fun s f ->
+            if f = 4 || lower f then None elif s = 1 then Some cream else Some orange)
+        // Rohrbügel um das Steuerhaus: Er steht frei vor der Scheibe.
         for side in [| -1.; 1. |] do
             let post x y z = Vec3(side*x,y,z)
-            tube b parts (post 0.43 0.26 -1.96) (post 0.47 0.72 -1.50) 0.044 steel
-            tube b parts (post 0.47 0.72 -1.50) (post 0.45 0.75 -0.81) 0.037 slate
-            tube b parts (post 0.45 0.75 -0.81) (post 0.40 0.34 -0.52) 0.037 slate
-            b.Box(post 0.43 0.72 -1.52,Vec3(0.087,0.060,0.068),iron)
-            b.Box(post 0.43 0.72 -1.59,Vec3(0.064,0.037,0.008),white)
-        // Schrottblenden am Schutzbügel: nur die Sehschlitze geben den Blick aufs Glas frei.
-        // Die unterste Lamelle wurde aus einem Stück rostgrundiertem Blech nachgeschnitten.
-        for t, coat in [ 0.18, primer; 0.44, iron; 0.70, steel ] do
-            let y, z = 0.27 + 0.46*t, -1.99 + 0.46*t
-            let w = 0.43 + 0.04*t
-            panel b [| Vec3(-w, y, z); Vec3(w, y, z); Vec3(w, y+0.058, z+0.015)
-                       Vec3(-w+0.035, y+0.058, z+0.015) |] (-Vec3.unitZ) 0.022 coat iron
-        tube b parts (Vec3(-0.45,0.75,-0.81)) (Vec3(0.45,0.75,-0.81)) 0.038 steel
+            SeriesParts.pipe b parts [| post 0.47 0.24 -1.99; post 0.515 0.70 -1.545; post 0.515 0.73 -0.80; post 0.44 0.32 -0.47 |] 0.026 yellow
+            beam b (post 0.50 0.70 -1.20) (post 0.40 0.66 -1.20) 0.018 iron
+            // Arbeitsscheinwerfer auf der Dachkante.
+            for x in [| 0.115; 0.325 |] do
+                SeriesParts.spotlight b parts (post x 0.742 -1.575) (Vec3(0.0, -0.10, -1.0)) 0.056 0.10 iron white
+        tube b parts (Vec3(-0.44, 0.735, -1.50)) (Vec3(0.44, 0.735, -1.50)) 0.018 iron
+        tube b parts (Vec3(-0.515,0.73,-0.80)) (Vec3(0.515,0.73,-0.80)) 0.024 yellow
         // Nachgerüstete Peitschenantennen für den RT-9-Pfad und ein außen verlegter Kabelstrang.
         beam b (Vec3(0.30, 0.70, -0.92)) (Vec3(0.38, 0.97, -0.70)) 0.010 iron
         beam b (Vec3(-0.34, 0.70, -1.05)) (Vec3(-0.40, 0.95, -0.86)) 0.010 iron
         beam b (Vec3(0.36, 0.58, -0.50)) (Vec3(0.44, 0.39, -0.05)) 0.020 rubber
         // Dachträger, Arbeitsscheinwerfer, Funkmast und Radarbalken.
-        for x in [| -0.31; 0.31 |] do
-            beam b (Vec3(x, 0.70, -1.44)) (Vec3(x, 0.72, -0.76)) 0.016 steel
-        b.Box(Vec3(0.0, 0.672, -1.43), Vec3(0.27, 0.026, 0.035), iron)
+        b.Box(Vec3(0.0, 0.706, -1.33), Vec3(0.27, 0.020, 0.035), iron)
         for x in [| -0.19; -0.065; 0.065; 0.19 |] do
-            b.Box(Vec3(x, 0.702, -1.43), Vec3(0.04, 0.008, 0.024), amber)
-        for x in [| -0.21; 0.21 |] do
-            b.Box(Vec3(x, 0.60, -0.655), Vec3(0.07, 0.022, 0.014), amber)
+            b.Box(Vec3(x, 0.730, -1.33), Vec3(0.04, 0.008, 0.024), amber)
         beam b (Vec3(0.24, 0.68, -0.86)) cutterHull.Beacon 0.013 steel
         b.Box(cutterHull.Beacon, Vec3(0.022, 0.022, 0.022), white)
-        beam b (Vec3(-0.20, 0.69, -0.95)) (Vec3(-0.20, 0.78, -0.95)) 0.014 steel
-        b.Box(Vec3(-0.20, 0.79, -0.95), Vec3(0.13, 0.018, 0.035), alloy)
+        beam b (Vec3(-0.20, 0.69, -0.95)) (Vec3(-0.20, 0.80, -0.95)) 0.014 steel
+        b.Box(Vec3(-0.20, 0.81, -0.95), Vec3(0.15, 0.018, 0.035), chalk)
+        // Klimagerät auf dem Dach.
+        b.Box(Vec3(0.02, 0.712, -1.03), Vec3(0.13, 0.026, 0.12), slate)
+        SeriesParts.grille b (Vec3(0.02, 0.740, -1.03)) Vec3.unitX Vec3.unitZ Vec3.unitY 0.095 0.085 5 iron steel rubber
 
         // Versenkter Lafettensattel: Der Turmflansch ruht bei Y = 0,37 in einer flachen Mulde.
         // Ein flacher Unterbau schließt den Rücken zwischen Kiel und Wartungshauben bis knapp
@@ -412,10 +483,11 @@ module PlayerMeshes =
                1.18, 0.55, 0.05, 0.34
                1.24, 0.48, 0.05, 0.34
                1.30, 0.36, 0.05, 0.27 |]
-        roundPlating b 0.0 plinth kit.Seam kit.Lift (fun s f ->
+        skin b 0.0 plinth kit.Seam kit.Lift (fun s f ->
             if f = 4 || lower f then None
             else Some (worn 19 s f slate))
         PlayerKit.saddle b parts kit (Vec3(0.0, 0.37, 0.65)) slate iron hazard
+        SeriesParts.iris b (Vec3(0.0, 0.37, 0.65)) slate orange
 
         for side, engine, gun in sides do
             let p x y z = Vec3(side * x, y, z)
@@ -426,6 +498,11 @@ module PlayerMeshes =
                 tube b parts (p 0.56 0.11 (z - 0.12)) (p 1.54 0.085 (z + 0.08)) 0.036 cream
                 tube b parts (p 0.60 -0.12 (z - 0.05)) (p 1.40 -0.13 (z + 0.10)) 0.024 iron
 
+            // Farbband und außen verlegte Leitungen an der Rumpfflanke.
+            belt b 0.0 side cutterKeel [ -2.25; -1.75; -1.10 ] -0.015 0.055 orange
+            SeriesParts.pipe b parts [| p 0.655 0.10 -1.02; p 0.690 0.10 -0.95; p 0.695 0.10 -0.12; p 0.70 0.04 0.03; p 0.88 0.03 0.12 |] 0.019 steel
+            SeriesParts.pipe b parts [| p 0.655 -0.05 -1.02; p 0.690 -0.05 -0.95; p 0.695 -0.05 -0.12; p 0.72 -0.06 0.03; p 0.88 -0.07 0.12 |] 0.014 bare
+
             // Triebwerk: gewölbte Wartungshaube, dahinter der runde Maschinenblock und die Düse.
             let cowl =
                 [| 0.02, 0.20, -0.18, 0.22
@@ -434,15 +511,17 @@ module PlayerMeshes =
                    1.22, 0.27, -0.24, 0.31 |]
             // Die Steuerbordhaube ist ein Spenderteil und wurde nie umlackiert.
             let coat = if side > 0.0 then donor else cream
-            roundPlating b engine.X (refine cowl [ 0.66 ]) kit.Seam kit.Lift (fun s f ->
+            skin b engine.X (refine cowl [ 0.66 ]) kit.Seam kit.Lift (fun s f ->
                 if f = 4 then None
                 elif lower f then Some belly
                 elif s = 0 then Some (worn 2 s f slate)
                 else Some (worn 2 s (f + int side) coat))
+            for z, half in [ 0.40, 0.085; 0.915, 0.075 ] do
+                SeriesParts.grille b (p 0.962 0.035 z) Vec3.unitZ Vec3.unitY (Vec3(side, 0.0, 0.0)) half 0.085 5 iron steel ember
             parts.Add(b, fun () ->
                 engineBlock b engine [| 1.10, 0.24; 1.20, 0.29; 1.68, 0.29; 1.72, 0.24 |] iron [ 1.30; 1.58 ] alloy)
             let _, radius = cutterHull.Engines.[mountIndex]
-            PlayerKit.nozzle b parts engine radius alloy scorch
+            SeriesParts.drive b parts engine radius steel
 
             // Verschlossene Werferplatten: Torpedo am Pylon unter dem vorderen Querträger (innen
             // neben dem Lasermodul), Täuschkörper bündig auf der verjüngten Heckflanke der Gondel.
@@ -470,12 +549,13 @@ module PlayerMeshes =
                    -0.84, 0.38, -0.30, 0.13
                    1.12, 0.40, -0.30, 0.13
                    1.46, 0.30, -0.22, 0.10 |]
-            roundPlating b podX (refine pod [ -0.20; 0.46 ]) kit.Seam kit.Lift (fun s f ->
+            skin b podX (refine pod [ -0.20; 0.46 ]) kit.Seam kit.Lift (fun s f ->
                 if f = 4 then None
                 elif lower f then Some belly
-                elif s = 0 then Some orange
+                elif s = 0 || s = 4 then Some orange
                 elif flank f || f = 0 then Some (worn 3 s f slate)
                 else Some (worn 3 s f cream))
+            stripes b (p 1.51 0.063 -1.20) (p 1.77 0.063 -1.20) (p 1.89 0.128 -0.88) (p 1.39 0.128 -0.88) (p 1.64 -0.3 -1.0) 0.013 5 seam
             tube b parts (p 2.05 -0.085 -0.80) (p 2.05 -0.085 1.08) 0.028 rubber
             for z in [| -0.52; 0.13; 0.78 |] do
                 b.Box(p 2.065 -0.085 z, Vec3(0.03, 0.04, 0.07), rubber)
@@ -497,7 +577,7 @@ module PlayerMeshes =
         for x in [| -2.00; -1.28 |] do
             for z in [| -0.86; 0.465; 1.16 |] do
                 tube b parts (Vec3(x, 0.12, z)) (Vec3(x, 0.43, z)) 0.040 steel
-            tube b parts (Vec3(x, 0.40, -0.86)) (Vec3(x, 0.40, 1.16)) 0.036 slate
+            tube b parts (Vec3(x, 0.40, -0.86)) (Vec3(x, 0.40, 1.16)) 0.036 yellow
             tube b parts (Vec3(x, 0.28, -0.86)) (Vec3(x, 0.28, 1.16)) 0.017 steel
         b.Box(Vec3(-1.64, 0.27, -0.86), Vec3(0.36, 0.10, 0.04), orange)
         // Die Stirnwand des Korbs trägt die Kennung, unter der der Kutter registriert war.
@@ -549,7 +629,7 @@ module PlayerMeshes =
         tube b parts (Vec3(1.64,0.50,0.16)) (Vec3(1.64,0.71,0.22)) 0.030 alloy
         (b.Build() |> PlayerNormals.finish parts), { Torpedo = torpedoPlates; Flare = flarePlates }
 
-    let cutter () : MeshData = fst (cutterMounted ())
+    let cutter () : MeshData = fst (cutterMounted ()) |> lit cutterHull
 
     // ---------------------------------------------------------------------------------
     //  Lastkahn: hohes Schlepperhaus, sechs Frachtkassetten zwischen schweren Kufen,
@@ -598,50 +678,63 @@ module PlayerMeshes =
         let torpedoPlates = Array.create haulerHull.TorpedoMounts.Length (0, 0)
         let flarePlates = Array.create haulerHull.FlareMounts.Length (0, 0)
         // Schichtbund-Grün unter Jahren von Schlackestaub; die Kassetten in Rostrot, Senf und Beton.
-        let green = MeshColor.rgb 0.105 0.165 0.145
-        let petrol = MeshColor.rgb 0.05 0.095 0.10
-        let ochre = MeshColor.rgb 0.58 0.35 0.05
-        let sand = MeshColor.rgb 0.42 0.37 0.27
-        let rust = MeshColor.rgb 0.33 0.105 0.055
-        let pale = MeshColor.rgb 0.29 0.31 0.32
+        let green = MeshColor.rgb 0.085 0.200 0.155
+        let petrol = MeshColor.rgb 0.045 0.110 0.115
+        let ochre = MeshColor.rgb 0.68 0.43 0.045
+        let sand = MeshColor.rgb 0.54 0.48 0.35
+        let rust = MeshColor.rgb 0.46 0.130 0.050
+        let pale = MeshColor.rgb 0.38 0.42 0.44
+        // Bronzefarben bedampfte Scheiben.
+        let pane = MeshColor.glass 0.25 0.155 0.070 0.10
         let belly = MeshColor.rgb 0.042 0.052 0.055
+        let slateDeck = MeshColor.rgb 0.090 0.105 0.110
+        let slowBurn = MeshColor.glow 0.42 0.12 0.03 0.32
 
-        roundPlating b 0.0 (refine haulerKeel [ -1.65; -0.15 ]) kit.Seam kit.Lift (fun s f ->
+        skin b 0.0 (refine haulerKeel [ -1.65; -0.15 ]) kit.Seam kit.Lift (fun s f ->
             if f = 4 then None
             elif lower f then Some belly
             elif s = 0 then Some (worn 4 s f petrol)
             elif s >= 3 && s <= 5 then Some (worn 4 s f petrol)
             else Some (worn 4 s f green))
-        // Stumpfer Bug: Gummistoßleiste, Warnbalken, zwei Scheinwerfer.
-        b.Box(Vec3(0.0, -0.10, -2.47), Vec3(0.44, 0.06, 0.03), rubber)
-        hazardBar b (Vec3(-0.36, 0.05, -2.465)) (Vec3(0.36, 0.05, -2.465)) (Vec3(0.045, 0.035, 0.012)) 8
-        for x in [| -0.30; 0.30 |] do
-            b.Box(Vec3(x, -0.10, -2.505), Vec3(0.06, 0.03, 0.008), white)
+        // Stumpfer Bug wie bei einer Zugmaschine: Kühlergrill, Rammbügel, zwei runde Scheinwerfer.
+        SeriesParts.grille b (Vec3(0.0, 0.0, -2.462)) Vec3.unitX Vec3.unitY (-Vec3.unitZ) 0.205 0.105 6 steel iron rubber
+        b.Box(Vec3(0.0, -0.195, -2.475), Vec3(0.44, 0.045, 0.040), rubber)
+        hazardBar b (Vec3(-0.40, -0.195, -2.520)) (Vec3(0.40, -0.195, -2.520)) (Vec3(0.050, 0.030, 0.006)) 8
+        for x in [| -0.315; 0.315 |] do
+            SeriesParts.spotlight b parts (Vec3(x, 0.0, -2.548)) (-Vec3.unitZ) 0.072 0.10 iron white
+        for x in [| -0.12; 0.12 |] do
+            SeriesParts.pipe b parts [| Vec3(x, -0.19, -2.505); Vec3(x, 0.10, -2.530); Vec3(x, 0.175, -2.46); Vec3(x, 0.20, -2.34) |] 0.020 steel
+        tube b parts (Vec3(-0.20, 0.045, -2.527)) (Vec3(0.20, 0.045, -2.527)) 0.018 steel
 
         // Schlepperhaus: schräge Frontscheibe, Fensterband, Heckscheibe zur Ladung.
         let cab =
-            [| -2.22, 0.40, 0.20, 0.42
-               -1.95, 0.46, 0.20, 0.70
-               -1.25, 0.46, 0.20, 0.70
-               -1.08, 0.42, 0.20, 0.52 |]
-        roundPlating b 0.0 cab 0.020 0.008 (fun s f ->
-            if lower f || f = 4 then None
-            elif s = 0 then Some glass
-            elif s = 1 && f = 0 then Some sand
-            elif s = 1 && flank f then Some glass
-            elif s = 2 && f = 0 then Some glass
-            else Some (worn 5 s f green))
-        canopyArches b parts kit cab [ 1; 2 ] petrol
-        b.Box(Vec3(0.0, 0.705, -1.99), Vec3(0.36, 0.014, 0.06), petrol)
-        b.Box(Vec3(0.0, 0.725, -1.80), Vec3(0.28, 0.022, 0.035), iron)
-        for x in [| -0.20; -0.07; 0.07; 0.20 |] do
-            b.Box(Vec3(x, 0.752, -1.80), Vec3(0.04, 0.008, 0.024), amber)
+            [| -2.23, 0.41, 0.20, 0.42
+               -1.96, 0.47, 0.20, 0.68
+               -1.60, 0.475, 0.20, 0.69
+               -1.25, 0.47, 0.20, 0.68
+               -1.07, 0.42, 0.20, 0.50 |]
+        dome b parts kit PlayerNormals.roundedSection cab [ 1; 2; 3 ] 0 4 pane petrol
+        // Dach mit Sonnenblende, Lichtleiste und der Frachtklasse.
+        skin b 0.0 [| -2.06, 0.39, 0.650, 0.690
+                      -1.95, 0.45, 0.620, 0.722
+                      -1.24, 0.45, 0.620, 0.722
+                      -1.15, 0.39, 0.620, 0.680 |] 0.014 0.008 (fun s f ->
+            if f = 4 || lower f then None elif s = 1 && f = 0 then Some sand elif s = 0 then Some ochre else Some green)
+        SeriesParts.number b [| 3; 2 |] (Vec3(-0.125, 0.731, -1.30)) Vec3.unitX (-Vec3.unitZ) 0.27 0.003 seam
+        b.Box(Vec3(0.0, 0.744, -1.84), Vec3(0.30, 0.020, 0.035), iron)
+        for x in [| -0.21; -0.07; 0.07; 0.21 |] do
+            b.Box(Vec3(x, 0.768, -1.84), Vec3(0.045, 0.008, 0.024), amber)
+        // Trittstufen, Haltestangen und zwei Auspuffrohre hinter dem Haus.
+        for side in [ -1.0; 1.0 ] do
+            let p x y z = Vec3(side * x, y, z)
+            tube b parts (p 0.40 0.20 -1.115) (p 0.40 0.66 -1.115) 0.036 alloy
+            tube b parts (p 0.40 0.64 -1.115) (p 0.40 0.79 -1.10) 0.026 scorch
+            tube b parts (p 0.515 0.24 -1.92) (p 0.515 0.58 -1.88) 0.012 alloy
         beam b (Vec3(-0.26, 0.70, -1.38)) haulerHull.Beacon 0.013 steel
         b.Box(haulerHull.Beacon, Vec3(0.022, 0.022, 0.022), white)
-        for x in [| 0.16; 0.27 |] do
-            tube b parts (Vec3(x, 0.74, -1.62)) (Vec3(x, 0.74, -1.30)) 0.024 alloy
         // Versenkter Lafettensattel: Der Turmflansch ruht bei Y = 0,37 in einer flachen Mulde.
         PlayerKit.saddle b parts kit (Vec3(0.0, 0.37, 0.65)) petrol iron hazard
+        SeriesParts.iris b (Vec3(0.0, 0.37, 0.65)) petrol ochre
 
         // Laderost: Querträger unter den Kassetten, Rahmenspanten zwischen den Buchten.
         for z in [| -1.84; -1.005; -0.175; 0.655 |] do
@@ -670,7 +763,7 @@ module PlayerMeshes =
         b.Box(Vec3(0.0, 0.03, 0.71), Vec3(1.50, 0.335, 0.05), petrol)
 
         // Eine der Kassetten trägt noch das Karmin der AETHER-Flotte: beschlagnahmt oder gestohlen.
-        let seized = MeshColor.rgb 0.30 0.02 0.03
+        let seized = MeshColor.rgb 0.46 0.022 0.045
         let paints = [| rust; ochre; pale; seized; sand; rust |]
         // Registermarke auf dem Rückgrat zwischen den Kassettenreihen.
         sinMark b (Vec3(-0.21, 0.276, -0.84)) (Vec3(-0.21, 0.276, -0.06)) (Vec3(0.21, 0.276, -0.06)) (Vec3(0.21, 0.276, -0.84))
@@ -690,6 +783,7 @@ module PlayerMeshes =
                 elif lower f then Some belly
                 elif s = 0 then Some ochre
                 else Some (worn 6 s f green))
+            belt b (side * 1.72) side rail [ -2.10; -0.98; 1.10 ] 0.035 0.065 ochre
             tube b parts (p 1.95 -0.07 -2.0) (p 1.95 -0.07 0.9) 0.028 rubber
             for z in [| -1.55; -0.55; 0.45 |] do
                 b.Box(p 1.965 -0.07 z, Vec3(0.03, 0.045, 0.08), rubber)
@@ -716,6 +810,10 @@ module PlayerMeshes =
                 for dz in [| -0.20; -0.10; 0.0; 0.10; 0.20 |] do
                     b.Box(p 1.396 0.255 (z + dz), Vec3(0.012, 0.085, 0.022), paint)
                 b.Box(p 1.404 0.30 (z + 0.15), Vec3(0.008, 0.04, 0.07), sand)
+                // Eckbeschläge wie an einem Seecontainer.
+                for dx in [| -0.355; 0.355 |] do
+                    for dz in [| -0.335; 0.335 |] do
+                        b.Box(Vec3(x + dx, 0.452, z + dz), Vec3(0.050, 0.030, 0.046), steel)
                 // Der Flottenverschluss greift über die karminrote Kassette. Auch beladen
                 // bleiben die gekreuzten Riegel und die rote Plombe an der Flanke sichtbar.
                 if bay = 1 && side > 0.0 then
@@ -738,11 +836,13 @@ module PlayerMeshes =
                    0.86, 0.40, -0.32, 0.44
                    1.46, 0.40, -0.32, 0.44
                    1.66, 0.32, -0.24, 0.30 |]
-            roundPlating b (side * 1.28) shoulder kit.Seam kit.Lift (fun s f ->
+            skin b (side * 1.28) shoulder kit.Seam kit.Lift (fun s f ->
                 if f = 4 then None
                 elif lower f then Some belly
-                elif s = 1 && f = 0 then Some steel
+                elif s = 1 && f = 0 then Some slateDeck
                 else Some (worn 7 s (f + int side) green))
+            // Kühler im Dach des Maschinenhauses: Zwischen den Lamellen glimmt es.
+            SeriesParts.grille b (p 1.28 0.449 1.16) Vec3.unitX Vec3.unitZ Vec3.unitY 0.215 0.235 9 ochre steel slowBurn
             for i in 0 .. 4 do
                 b.Box(p 1.692 0.06 (0.92 + 0.12 * float i), Vec3(0.012, 0.15, 0.03), iron)
             b.Box(p 1.686 0.06 1.16, Vec3(0.006, 0.11, 0.27), ember)
@@ -763,7 +863,7 @@ module PlayerMeshes =
             parts.Add(b, fun () ->
                 engineBlock b engine [| 0.74, 0.30; 0.92, 0.37; 1.64, 0.37; 1.72, 0.29 |] iron [ 1.02; 1.50 ] alloy)
             let _, radius = haulerHull.Engines.[mountIndex]
-            PlayerKit.nozzle b parts engine radius alloy scorch
+            SeriesParts.drive b parts engine radius steel
 
             // Verschlossene Werferplatten: Torpedo bündig unter der Kufe, Täuschkörper auf dem
             // Wärmetauscher. Der Sockel reicht an allen Kanten unter die Zylinderwölbung (bis
@@ -773,7 +873,7 @@ module PlayerMeshes =
             flarePlates.[mountIndex] <- PlayerKit.flareCassette b kit haulerHull.FlareMounts.[mountIndex] 0.075
         (b.Build() |> PlayerNormals.finish parts), { Torpedo = torpedoPlates; Flare = flarePlates }
 
-    let hauler () : MeshData = fst (haulerMounted ())
+    let hauler () : MeshData = fst (haulerMounted ()) |> lit haulerHull
 
     // ---------------------------------------------------------------------------------
     //  Sperber: Nadelbug, lange Kanzel, geknickte Pfeilflügel mit Randschienen und zwei
@@ -823,53 +923,54 @@ module PlayerMeshes =
         let kit = PlayerKit.classI
         let torpedoPlates = Array.create sparrowHull.TorpedoMounts.Length (0, 0)
         let flarePlates = Array.create sparrowHull.FlareMounts.Length (0, 0)
-        // Geschwärzter Jäger: Geschützgrau, fast schwarzes Deck, Vorderkanten in getrocknetem Rot.
-        let silver = MeshColor.rgb 0.15 0.16 0.172
-        let slate = MeshColor.rgb 0.04 0.048 0.06
-        let red = MeshColor.rgb 0.46 0.036 0.026
-        let crimson = MeshColor.rgb 0.25 0.024 0.028
-        let belly = MeshColor.rgb 0.045 0.052 0.062
-        // Das Rauchglas bleibt geschwärzt; dahinter schimmert etwas Kabinenlicht.
-        let smoked = MeshColor.glass 0.045 0.042 0.040 0.16
+        // Geschützgrau über fast schwarzem Deck, Schwinge und Flossenköpfe in Signalrot.
+        let silver = MeshColor.rgb 0.225 0.240 0.258
+        let slate = MeshColor.rgb 0.052 0.062 0.078
+        let red = MeshColor.rgb 0.60 0.050 0.030
+        let crimson = MeshColor.rgb 0.40 0.034 0.030
+        let belly = MeshColor.rgb 0.060 0.068 0.080
+        let chalk = MeshColor.rgb 0.56 0.56 0.53
+        // Goldbedampfte Kanzel; dahinter schimmert etwas Kabinenlicht.
+        let visor = MeshColor.glass 0.40 0.21 0.05 0.10
         let rounded x z w bottom top = (PlayerNormals.roundedSection x z w bottom top).Points
 
-        roundPlating b 0.0 (refine sparrowKeel [ -1.10; 0.62 ]) kit.Seam kit.Lift (fun s f ->
+        skin b 0.0 (refine sparrowKeel [ -1.10; 0.62 ]) kit.Seam kit.Lift (fun s f ->
             if f = 4 then None
             elif lower f then Some belly
             elif f = 0 && s >= 2 then Some (worn 8 s f slate)
             else Some (worn 8 s f silver))
-        // Roter Nadelbug, rund ausgeformt.
+        // Roter Nadelbug, rund ausgeformt, mit Staurohr.
         parts.Add(b, fun () ->
-            b.Loft([| rounded 0.0 -2.51 0.03 -0.045 0.02; rounded 0.0 -2.40 0.078 -0.072 0.05
-                      rounded 0.0 -2.24 0.115 -0.092 0.074 |], true, true, red))
-        // Lange Kanzel mit zwei Spanten; der Pilot sitzt bei Z = -1.30.
+            b.Loft([| rounded 0.0 -2.50 0.026 -0.043 0.014; rounded 0.0 -2.40 0.070 -0.070 0.044
+                      rounded 0.0 -2.24 0.118 -0.094 0.076; rounded 0.0 -2.14 0.141 -0.107 0.092 |], true, true, red))
+        tube b parts (Vec3(0.0, -0.016, -2.42)) (Vec3(0.0, -0.016, -2.555)) 0.009 steel
+        // Tropfenkanzel aus einem Stück; der Pilot sitzt bei Z = -1.30.
         let canopy =
-            [| -1.72, 0.13, 0.10, 0.19
-               -1.25, 0.23, 0.14, 0.47
-               -0.80, 0.25, 0.18, 0.52
-               -0.30, 0.22, 0.20, 0.33 |]
-        roundPlating b 0.0 canopy 0.020 0.008 (fun s f ->
-            if lower f || f = 4 then None
-            elif s = 2 && f = 0 then Some slate
-            else Some smoked)
-        // Kanzelrahmen: je ein Bogen über die beiden Spanten, dazu das Rückgrat über das Dach.
-        for station in [ 1; 2 ] do
-            let z, w, bottom, top = canopy.[station]
-            let profile = PlayerNormals.roundedSection 0.0 z w bottom top
-            let total = profile.Points.Length
-            let first = profile.Zones.[6].[0]
-            let last = profile.Zones.[2].[profile.Zones.[2].Length - 1]
-            let arch = Array.init ((last - first + total) % total + 1) (fun k -> (first + k) % total)
-            PlayerKit.canopyFrame b parts kit (arch |> Array.map (fun i -> profile.Points.[i]))
-                (arch |> Array.map (fun i -> profile.Normals.[i])) 0.0 slate
-        let spine = canopy |> Array.map (fun (z, _, _, top) -> Vec3(0.0, top, z))
-        let spineNormals =
-            spine |> Array.mapi (fun i _ ->
-                PlayerNormals.surfaceNormal Vec3.unitY (spine.[min (spine.Length - 1) (i + 1)] - spine.[max 0 (i - 1)]))
-        PlayerKit.canopyFrame b parts kit spine spineNormals 0.004 slate
-        b.Box(sparrowHull.Beacon - Vec3(0.0, 0.03, 0.0), Vec3(0.02, 0.02, 0.02), white)
+            [| -1.84, 0.075, 0.09, 0.128
+               -1.62, 0.158, 0.11, 0.285
+               -1.32, 0.222, 0.14, 0.425
+               -0.96, 0.250, 0.16, 0.500
+               -0.60, 0.236, 0.19, 0.462
+               -0.28, 0.190, 0.21, 0.360 |]
+        dome b parts kit PlayerNormals.wideSection canopy [ 2; 4 ] 0 4 visor slate
+        // Rückenwulst hinter der Kanzel läuft bis an den Lafettensattel aus.
+        let spine z w bottom top = (PlayerNormals.wideSection 0.0 z w bottom top).Points
+        parts.Add(b, fun () ->
+            b.Loft([| spine -0.60 0.243 0.19 0.470; spine -0.44 0.232 0.20 0.445; spine -0.22 0.205 0.20 0.392
+                      spine 0.04 0.175 0.20 0.328 |], true, true, silver))
+        for z, w, y in [ -0.40, 0.10, 0.4365; -0.31, 0.095, 0.4145; -0.22, 0.090, 0.3925 ] do
+            b.Box(Vec3(0.0, y, z), Vec3(w, 0.008, 0.024), rubber)
+        b.Box(sparrowHull.Beacon + Vec3(0.0, 0.035, 0.06), Vec3(0.018, 0.018, 0.030), white)
         // Versenkter Lafettensattel: Der Turmflansch ruht bei Y = 0,37 in einer flachen Mulde.
         PlayerKit.saddle b parts kit (Vec3(0.0, 0.37, 0.65)) silver slate hazard
+        SeriesParts.iris b (Vec3(0.0, 0.37, 0.65)) silver red
+        // Flaches Heck zwischen den Düsen mit rotem Schlusslicht, davor die Frachtklasse.
+        parts.Add(b, fun () ->
+            b.Loft([| rounded 0.0 1.70 0.272 -0.115 0.268; rounded 0.0 1.84 0.235 -0.060 0.205
+                      rounded 0.0 1.97 0.185 0.010 0.130 |], true, true, slate))
+        b.Box(Vec3(0.0, 0.070, 1.972), Vec3(0.140, 0.030, 0.008), rubber)
+        b.Box(Vec3(0.0, 0.070, 1.981), Vec3(0.120, 0.012, 0.006), portRed)
+        SeriesParts.number b [| 0; 8 |] (Vec3(-0.110, 0.30, 1.655)) Vec3.unitX (-Vec3.unitZ) 0.16 0.003 chalk
 
         for side, engine, gun in sides do
             let p x y z = Vec3(side * x, y, z)
@@ -894,12 +995,15 @@ module PlayerMeshes =
                     let next = (face + 1) % inner.Length
                     let quad = [| inner.[face]; inner.[next]; outer.[next]; outer.[face] |]
                     match face with
-                    | 0 -> b.PolygonOutward(quad, inside, slate)
+                    | 0 ->
+                        // Vorderkante: blankes Blech innen, rote Nase außen.
+                        b.PolygonOutward(quad, inside, seam)
+                        quadPanel b quad inside 0.014 0.006 chipped (if span >= 2 then red else slate)
                     | 1 | 2 ->
                         // Graues Feld mit eingesetzter roter Schwinge und dunklen Rudern.
                         b.PolygonOutward(quad, inside, seam)
                         let paint = if face = 1 then worn 9 span (face + int side) silver elif span >= 2 then crimson else slate
-                        quadPanel b quad inside 0.022 0.008 seam paint
+                        quadPanel b quad inside 0.018 0.008 chipped paint
                         if face = 1 then
                             let stripes = [| 0.30,0.74; 0.23,0.62; 0.14,0.45; 0.11,0.32; 0.09,0.15 |]
                             let a,c = stripes.[span]
@@ -907,6 +1011,9 @@ module PlayerMeshes =
                             let feather (r: Vec3[]) t = Vec3.lerp r.[1] r.[2] t + Vec3.unitY*0.014
                             b.PolygonOutward([| feather inner a; feather outer d; feather outer e; feather inner c |],
                                              inside,red)
+                            // Weiße Begleitlinie hinter der Schwinge.
+                            b.PolygonOutward([| feather inner (c+0.025); feather outer (e+0.025)
+                                                feather outer (e+0.055); feather inner (c+0.055) |], inside, chalk)
                             if span = 1 then
                                 // Registermarke hinter der roten Schwinge.
                                 let at ts tc = Vec3.lerp (Vec3.lerp inner.[1] inner.[2] tc) (Vec3.lerp outer.[1] outer.[2] tc) ts
@@ -920,16 +1027,17 @@ module PlayerMeshes =
             b.Loft([| oval 6 (side * 2.04) 0.05 0.80 0.012 0.012; oval 6 (side * 2.04) 0.05 0.87 0.05 0.05 |], true, true,
                    (if side < 0.0 then portRed else starGreen))
             b.Box(p 2.04 0.05 1.57, Vec3(0.022, 0.022, 0.012), white)
-            // Rote Wangen vom Bug bis zur Tragflächenwurzel.
+            // Rote Wangen vom Bug bis zur Tragflächenwurzel, darüber ein Schlitz für die Grenzschicht.
             panel b
-                [| p 0.105 0.04 -2.10; p 0.28 0.085 -1.63; p 0.60 0.095 -0.83
-                   p 0.50 0.16 -0.79; p 0.245 0.18 -1.40 |] Vec3.unitY 0.014 crimson seam
+                [| p 0.105 0.04 -2.10; p 0.28 0.085 -1.63; p 0.60 0.095 -0.88
+                   p 0.40 0.165 -0.92; p 0.245 0.18 -1.40 |] Vec3.unitY 0.014 crimson chipped
             // Abgesetzter Vorflügel am Kanzelfuß. Zwischen seiner Spitze und dem Hauptflügel bleibt Luft.
             let canard = [| p 0.18 0.055 -1.94; p 0.91 0.010 -1.41
                             p 0.96 0.006 -1.12; p 0.27 0.067 -1.29 |]
             b.Slab(canard,[| 0.055; 0.019; 0.017; 0.057 |],Vec3.unitY,slate)
             panel b [| p 0.23 0.112 -1.86; p 0.90 0.033 -1.39; p 0.93 0.030 -1.18; p 0.32 0.120 -1.32 |]
-                Vec3.unitY 0.010 silver slate
+                Vec3.unitY 0.010 silver chipped
+            tube b parts (p 0.19 0.057 -1.95) (p 0.915 0.011 -1.415) 0.011 steel
             // Runde Laserlafette unter dem Flügel, Mündung vor der Nasenkante; eine schmale
             // Wiege trägt den Mantel bis in die Flügelunterseite.
             PlayerKit.gun b parts kit gun slate steel crimson
@@ -940,27 +1048,30 @@ module PlayerMeshes =
             // Triebwerksgondel mit gewölbten Schultern: gepanzerter Einlauf, Wartungsklappe,
             // stählerne Heckplatten vor der runden Düse.
             let duct =
-                [| -0.74, 0.18, -0.15, 0.12
-                   -0.46, 0.27, -0.22, 0.24
+                [| -0.46, 0.27, -0.22, 0.24
                    0.30, 0.31, -0.27, 0.25
                    1.50, 0.31, -0.27, 0.25
                    1.72, 0.28, -0.23, 0.22 |]
-            roundPlating b engine.X (refine duct [ 0.95 ]) kit.Seam kit.Lift (fun s f ->
+            skin b engine.X (refine duct [ -0.08; 0.95 ]) kit.Seam kit.Lift (fun s f ->
                 if f = 4 then None
                 elif lower f then Some belly
-                elif s = 0 then Some crimson
-                elif s >= 4 then Some steel
-                elif f = 0 && s = 2 then Some slate
+                elif s >= 4 then Some red
+                elif f = 0 && s <= 2 then Some slate
+                elif flank f && s = 0 then Some crimson
                 else Some (worn 10 s (f + int side) silver))
-            // Gummiwulst um den Einlauf.
-            let lip z w bottom top = rounded engine.X z w bottom top
+            // Offener Einlauf mit gepfeilter Lippe; oben ragt sie weiter vor als unten.
+            let lip =
+                rounded engine.X -0.80 0.232 -0.180 0.205
+                |> Array.map (fun q -> Vec3(q.X, q.Y, q.Z - 0.42 * (q.Y - 0.01)))
             parts.Add(b, fun () ->
-                b.Loft([| lip -0.765 0.150 -0.125 0.095; lip -0.750 0.195 -0.165 0.135; lip -0.715 0.195 -0.165 0.135 |],
-                       true, false, rubber))
+                b.Loft([| lip; rounded engine.X -0.60 0.258 -0.208 0.230; rounded engine.X -0.45 0.277 -0.227 0.247 |], false, true, crimson))
+            SeriesParts.intake b parts lip 0.26 steel
+            for k in [ 0.0; 0.045; 0.090 ] do
+                b.Box(p 0.62 0.2625 (-0.36 + k), Vec3(0.13, 0.004, 0.012), rubber)
             PlayerKit.hatch b parts kit (p 0.76 0.26 0.68) Vec3.unitY Vec3.unitZ 0.065 0.20 (worn 10 7 (int side) silver) slate
             PlayerKit.retro b parts kit (p 1.05 0.03 -0.60) steel
             let _, radius = sparrowHull.Engines.[mountIndex]
-            PlayerKit.nozzle b parts engine radius alloy scorch
+            SeriesParts.drive b parts engine radius steel
 
             // Verschlossene Werferplatten: Torpedo unter dem Flügelknick an einem schlanken
             // Pylon, Täuschkörper auf dem hinteren Außenflügel; der Sockel reicht in den Flügel.
@@ -980,28 +1091,28 @@ module PlayerMeshes =
                           at high finRootRear finTopRear; at high finRootFront finTopFront |],
                        [| 0.034 - 0.017 * low; 0.034 - 0.017 * low
                           0.034 - 0.017 * high; 0.034 - 0.017 * high |], Vec3.unitX, color)
-            finBand 0.0 0.30 slate
-            finBand 0.30 0.34 seam
-            // Steuerbord trägt noch das überstrichene Rangfeld, backbord eine genietete Ersatzhaut.
-            finBand 0.34 0.66 (if side > 0.0 then silver else bare)
-            finBand 0.66 1.0 red
-            let skin along height =
+            finBand 0.0 0.20 slate
+            finBand 0.20 0.60 silver
+            finBand 0.60 0.635 chalk
+            finBand 0.635 1.0 red
+            tube b parts (Vec3.lerp finRootFront finTopFront 0.02) (Vec3.lerp finRootFront finTopFront 0.985) 0.019 steel
+            let skinAt along height =
                 let front = Vec3.lerp finRootFront finTopFront height
                 let rear = Vec3.lerp finRootRear finTopRear height
-                Vec3.lerp front rear along + p (0.039 - 0.017*height) 0.0 0.0
-            if side > 0.0 then
-                panel b [| skin 0.15 0.37; skin 0.83 0.37; skin 0.83 0.63; skin 0.15 0.63 |]
-                    Vec3.unitX 0.006 stencil seam
-                panel b [| skin 0.09 0.33; skin 0.80 0.44; skin 0.93 0.62; skin 0.19 0.51 |]
-                    Vec3.unitX 0.015 soot soot
-            else
-                for height in [ 0.38; 0.61 ] do
-                    for along in [ 0.14; 0.49; 0.84 ] do
-                        b.Box(skin along height, Vec3(0.012,0.019,0.022), iron)
+                Vec3.lerp front rear along + p (0.0365 - 0.017 * height) 0.0 0.0
+            // Ruderspalt und Kennzahl auf der Außenseite; innen nur der Spalt.
+            for face in [ 0.0; 1.0 ] do
+                let shift = p (face * -(0.075 - 0.034 * 0.3)) 0.0 0.0
+                let q along height = skinAt along height + shift
+                b.PolygonOutward([| q 0.745 0.05; q 0.765 0.05; q 0.765 0.97; q 0.745 0.97 |],
+                                 Vec3.lerp finRootFront finTopRear 0.5, rubber)
+            let fore, aft = skinAt 0.10 0.27, skinAt 0.72 0.27
+            if side > 0.0 then numberOn b [| 0; 8 |] aft fore (skinAt 0.4 0.6) 0.165 0.003 chalk
+            else numberOn b [| 0; 8 |] fore aft (skinAt 0.4 0.6) 0.165 0.003 chalk
             b.Box(p 1.49 0.845 1.748, Vec3(0.014, 0.022, 0.012), white)
         (b.Build() |> PlayerNormals.finish parts), { Torpedo = torpedoPlates; Flare = flarePlates }
 
-    let sparrow () : MeshData = fst (sparrowMounted ())
+    let sparrow () : MeshData = fst (sparrowMounted ()) |> lit sparrowHull
 
     // ---------------------------------------------------------------------------------
     //  Kepler-Bomber: dicker Buckelrumpf, breite Tragfläche mit zwei offenen Torpedowiegen,
@@ -1292,16 +1403,18 @@ module PlayerMeshes =
         let torpedoPlates = Array.create kingfisherHull.TorpedoMounts.Length (0, 0)
         let flarePlates = Array.create kingfisherHull.FlareMounts.Length (0, 0)
         // Nachtblau statt Azur, das Kupfer angelaufen, der helle Schnabel grau vom Staub.
-        let azure = MeshColor.rgb 0.04 0.125 0.25
-        let teal = MeshColor.rgb 0.04 0.17 0.21
-        let ice = MeshColor.rgb 0.44 0.48 0.50
-        let copper = MeshColor.rgb 0.50 0.205 0.065
-        let deck = MeshColor.rgb 0.075 0.095 0.115
+        let azure = MeshColor.rgb 0.028 0.110 0.280
+        let teal = MeshColor.rgb 0.025 0.230 0.280
+        let ice = MeshColor.rgb 0.58 0.62 0.63
+        let copper = MeshColor.rgb 0.64 0.235 0.045
+        let deck = MeshColor.rgb 0.080 0.105 0.130
+        // Eisblau bedampfte Kanzel.
+        let pane = MeshColor.glass 0.070 0.18 0.24 0.10
         let belly = MeshColor.rgb 0.04 0.055 0.075
 
         let pod = refine kingfisherPod [ -0.40 ]
         let podZ s = let z, _, _, _ = pod.[s] in z
-        roundPlating b 0.0 pod kit.Seam kit.Lift (fun s f ->
+        skin b 0.0 pod kit.Seam kit.Lift (fun s f ->
             if f = 4 then None
             elif lower f then Some (if podZ s < 0.46 then copper else belly)
             elif podZ s < -0.94 then Some ice
@@ -1313,36 +1426,17 @@ module PlayerMeshes =
 
         // Kurze Kanzel: die Schnäbel bleiben aus dem Cockpit links und rechts sichtbar.
         let cabin =
-            [| -1.20, 0.13, 0.16, 0.25
-               -0.82, 0.30, 0.20, 0.54
-               -0.20, 0.33, 0.24, 0.56
-               0.10, 0.28, 0.24, 0.36 |]
-        roundPlating b 0.0 cabin 0.020 0.008 (fun s f ->
-            if lower f || f = 4 then None
-            elif s = 1 && f = 0 then Some ice
-            elif s = 2 && f <> 0 then Some (worn 15 s f azure)
-            else Some glass)
-        canopyArches b parts kit cabin [ 1; 2 ] teal
-        // The courier has a low glass spine set into its pale canopy roof; two round
-        // frames of the kit span its upper shoulders.
-        let skylight =
-            [| -0.86, 0.115, 0.49, 0.54; -0.69, 0.20, 0.51, 0.66
-               -0.32, 0.20, 0.535, 0.70; -0.17, 0.14, 0.54, 0.60 |]
-            |> Array.map (fun (z, w, bottom, top) -> PlayerNormals.roundedSection 0.0 z w bottom top)
-        parts.Add(b, fun () -> b.Loft(skylight |> Array.map (fun profile -> profile.Points), true, true, glass))
-        for profile in [| skylight.[1]; skylight.[2] |] do
-            let total = profile.Points.Length
-            let first = profile.Zones.[7].[0]
-            let last = profile.Zones.[1].[profile.Zones.[1].Length - 1]
-            let arch = Array.init ((last - first + total) % total + 1) (fun k -> (first + k) % total)
-            PlayerKit.canopyFrame b parts kit (arch |> Array.map (fun i -> profile.Points.[i]))
-                (arch |> Array.map (fun i -> profile.Normals.[i])) 0.0 ice
-        for x in [| -0.17; 0.17 |] do
-            b.Box(Vec3(x, 0.455, 0.112), Vec3(0.06, 0.02, 0.012), amber)
+            [| -1.25, 0.10, 0.16, 0.225
+               -1.02, 0.225, 0.17, 0.415
+               -0.70, 0.305, 0.19, 0.590
+               -0.34, 0.330, 0.21, 0.655
+               -0.06, 0.300, 0.22, 0.570
+               0.11, 0.235, 0.22, 0.380 |]
+        dome b parts kit PlayerNormals.wideSection cabin [ 2; 4 ] 0 5 pane ice
         beam b (Vec3(0.18, 0.55, -0.42)) kingfisherHull.Beacon 0.013 steel
         b.Box(kingfisherHull.Beacon, Vec3(0.022, 0.022, 0.022), white)
         beam b (Vec3(-0.18, 0.55, -0.50)) (Vec3(-0.18, 0.66, -0.50)) 0.014 steel
-        b.Box(Vec3(-0.18, 0.67, -0.50), Vec3(0.035, 0.016, 0.12), alloy)
+        b.Box(Vec3(-0.18, 0.67, -0.50), Vec3(0.035, 0.016, 0.12), copper)
         // Versenkter Lafettensattel: Der Turmflansch ruht bei Y = 0,37 in einer flachen Mulde.
         // Die Mittelgondel ist dort nur 0,6 m breit; ein flacher Unterbau mit gerundeten Ecken
         // trägt den Wulst vorn, seitlich und achtern, seine Schürze endet in der Schulter.
@@ -1354,10 +1448,11 @@ module PlayerMeshes =
                1.10, 0.62, 0.12, 0.35
                1.24, 0.45, 0.12, 0.35
                1.31, 0.25, 0.12, 0.30 |]
-        roundPlating b 0.0 plinth kit.Seam kit.Lift (fun s f ->
+        skin b 0.0 plinth kit.Seam kit.Lift (fun s f ->
             if f = 4 || lower f then None
             else Some (worn 18 s f teal))
         PlayerKit.saddle b parts kit (Vec3(0.0, 0.37, 0.65)) teal deck hazard
+        SeriesParts.iris b (Vec3(0.0, 0.37, 0.65)) teal copper
 
         let skid = refine kingfisherSkid [ -1.35; -0.63; 0.09 ]
         let skidZ s = let z, _, _, _ = skid.[s] in z
@@ -1370,10 +1465,15 @@ module PlayerMeshes =
                 if f = 4 then None
                 elif lower f then Some (if z < -0.95 then belly else worn 16 s f copper)
                 elif z < -2.10 then Some copper
-                elif z < -1.35 || z >= 0.88 then Some (worn 16 s f ice)
+                elif z >= 1.76 then Some ice
+                elif z < -1.35 || z >= 0.88 then Some (worn 16 s f (if flank f then ice else azure))
                 elif f = 0 then Some deck
                 else Some (worn 16 s (f + int side) azure))
             b.Box(p 1.36 0.105 -2.492, Vec3(0.04, 0.02, 0.008), white)
+            // Weiße Linie zwischen blauem Rücken und kupfernem Bauch, Frachtklasse auf dem Heck.
+            belt b (side * 1.36) side kingfisherSkid [ -0.78; 0.88 ] 0.205 0.228 ice
+            SeriesParts.number b [| 2; 4 |] (p 1.36 0.428 1.335 - Vec3(0.165, 0.0, 0.0)) Vec3.unitX
+                (Vec3.normalize (Vec3(0.0, -0.04, -1.0))) 0.24 0.009 ice
             // Zwei verplombte Kurierfächer in den Schnäbeln. Die Stahlbänder umgreifen
             // die Kufe vor dem Frachtdeck; der Sicherungsdraht liegt außen am Verschluss.
             let strap z =
@@ -1446,7 +1546,7 @@ module PlayerMeshes =
                    1.02, 0.29, -0.27, 0.31
                    1.50, 0.29, -0.27, 0.31
                    1.66, 0.25, -0.22, 0.27 |]
-            roundPlating b engine.X (refine cowl [ 1.26 ]) kit.Seam kit.Lift (fun s f ->
+            skin b engine.X (refine cowl [ 1.26 ]) kit.Seam kit.Lift (fun s f ->
                 if f = 4 then None
                 elif lower f then Some belly
                 elif s = 0 then Some copper
@@ -1455,7 +1555,7 @@ module PlayerMeshes =
             parts.Add(b, fun () ->
                 engineBlock b engine [| 1.50, 0.24; 1.60, 0.285; 1.68, 0.285; 1.72, 0.24 |] iron [ 1.60 ] alloy)
             let _, radius = kingfisherHull.Engines.[mountIndex]
-            PlayerKit.nozzle b parts engine radius alloy scorch
+            SeriesParts.drive b parts engine radius steel
 
             // Verschlossene Werferplatten: Torpedo bündig unter der Kufe, Täuschkörper auf der
             // oberen Heckflanke; der Sockel reicht in die Kufe.
@@ -1463,7 +1563,7 @@ module PlayerMeshes =
             flarePlates.[mountIndex] <- PlayerKit.flareCassette b kit kingfisherHull.FlareMounts.[mountIndex] 0.052
         (b.Build() |> PlayerNormals.finish parts), { Torpedo = torpedoPlates; Flare = flarePlates }
 
-    let kingfisher () : MeshData = fst (kingfisherMounted ())
+    let kingfisher () : MeshData = fst (kingfisherMounted ()) |> lit kingfisherHull
 
     // Der lange Doppelkiel und die beiden Ringantriebe bestimmen die Silhouette.
     // Die drei kleineren Düsen im Heck teilen sich den Schub mit den Außengondeln.
@@ -2218,6 +2318,16 @@ module PlayerMeshes =
 
 
     /// Rümpfe in der Reihenfolge von ShipCatalog.hulls.
+    /// Die Serienschiffe ohne eingebackenes Licht, für die Blender-Werkzeuge: Dort fallen Schatten und
+    /// Lampenschein beim Rendern, und jede Farbe wird zu einem eigenen Material.
+    let cutterBare () : MeshData = fst (cutterMounted ())
+    let haulerBare () : MeshData = fst (haulerMounted ())
+    let sparrowBare () : MeshData = fst (sparrowMounted ())
+    let kingfisherBare () : MeshData = fst (kingfisherMounted ())
+    let seriesBare = [| cutterBare; haulerBare; sparrowBare; kingfisherBare |]
+
+    /// So viele Rümpfe am Anfang von `models` sind die Serienschiffe mit eigenem Blech im Shader.
+    let seriesCount = 4
     let models = [| cutter; hauler; sparrow; kingfisher; stormFalcon; sozialraupe; KharMesh.model; ZhirMesh.model; MhorMesh.model; SkirMesh.model; NeshMesh.model |]
     let hulls = [| cutterHull; haulerHull; sparrowHull; kingfisherHull; stormHull; raupeHull; KharMesh.hull; ZhirMesh.hull; MhorMesh.hull; SkirMesh.hull; NeshMesh.hull |]
 

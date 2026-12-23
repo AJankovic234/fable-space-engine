@@ -25,6 +25,10 @@ import {
   ShipHardpoints_daaGunLeft as daaGunLeft, ShipHardpoints_daaGunRight as daaGunRight,
   ShipHardpoints_raupeGunLeft as raupeGunLeft, ShipHardpoints_raupeGunRight as raupeGunRight,
 } from "../../build/Engine/Rendering/ProceduralMeshes.js";
+import { surface } from "../../build/Engine/Rendering/Materials.js";
+
+/** Surface class of bare steel (Materials.Metal). */
+const metal = 1;
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -214,7 +218,8 @@ const triangleList = (mesh) => {
   }
   return list;
 };
-const isUnpainted = ({ colour }) => colour[3] === 0 &&
+// The four series ships have bare metal bevels around their plates; those keep their facet normal.
+const isUnpainted = ({ colour }) => surface(colour[3]) === metal || colour[3] === 0 &&
   unpainted.some((rgb) => rgb.every((x, k) => Math.abs(colour[k] - x) < 1e-6));
 /** Side of the hull a triangle lies on (-1 port, 1 starboard). */
 const sideOf = (c) => (c[0] < 0 ? -1 : 1);
