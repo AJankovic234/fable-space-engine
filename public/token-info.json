@@ -1,27 +1,27 @@
 {
- "stand": "2026-12-22T21:15:11.031Z",
+ "stand": "2026-12-23T17:54:01.910Z",
  "usdProEur": 1.1014,
  "summe": {
-  "anfragen": 23825,
-  "eingabe": 77659716,
-  "cacheLesen": 4135240845,
-  "cacheSchreiben": 46046863,
-  "ausgabe": 21703421,
-  "token": 4280650845,
-  "usd": 1445.87,
-  "arbeitMs": 510207311
+  "anfragen": 25182,
+  "eingabe": 78441381,
+  "cacheLesen": 4330986107,
+  "cacheSchreiben": 52409243,
+  "ausgabe": 23455475,
+  "token": 4485292206,
+  "usd": 1583.75,
+  "arbeitMs": 552978841
  },
  "anbieter": [
   {
    "name": "Anthropic",
-   "anfragen": 9006,
-   "eingabe": 18370,
-   "cacheLesen": 1992872287,
-   "cacheSchreiben": 46046863,
-   "ausgabe": 12787231,
-   "token": 2051724751,
-   "usd": 1038.91,
-   "arbeitMs": 221753083
+   "anfragen": 9810,
+   "eingabe": 20072,
+   "cacheLesen": 2128558492,
+   "cacheSchreiben": 52409243,
+   "ausgabe": 14337093,
+   "token": 2195324900,
+   "usd": 1176.79,
+   "arbeitMs": 255579399
   },
   {
    "name": "OpenAI",
@@ -47,14 +47,14 @@
   },
   {
    "name": "?",
-   "anfragen": 9635,
-   "eingabe": 43407267,
-   "cacheLesen": 1303027580,
+   "anfragen": 10188,
+   "eingabe": 44187230,
+   "cacheLesen": 1363086637,
    "cacheSchreiben": 0,
-   "ausgabe": 5040221,
-   "token": 1351475068,
+   "ausgabe": 5242413,
+   "token": 1412516280,
    "usd": 0,
-   "arbeitMs": 166154088
+   "arbeitMs": 175099302
   }
  ],
  "modelle": [
@@ -95,6 +95,24 @@
    }
   },
   {
+   "name": "Claude Opus 5",
+   "anbieter": "Anthropic",
+   "werkzeug": "Claude Code",
+   "anfragen": 1488,
+   "eingabe": 3122,
+   "cacheLesen": 317677644,
+   "cacheSchreiben": 11638995,
+   "ausgabe": 2714060,
+   "token": 332033821,
+   "usd": 343.1,
+   "arbeitMs": 59504784,
+   "liste": {
+    "eingabe": 5,
+    "ausgabe": 25,
+    "cacheLesen": 0.5
+   }
+  },
+  {
    "name": "GPT-6.2 Astra",
    "anbieter": "OpenAI",
    "werkzeug": "Codex",
@@ -110,24 +128,6 @@
     "eingabe": 8,
     "ausgabe": 40,
     "cacheLesen": 0.4
-   }
-  },
-  {
-   "name": "Claude Opus 5",
-   "anbieter": "Anthropic",
-   "werkzeug": "Claude Code",
-   "anfragen": 880,
-   "eingabe": 1812,
-   "cacheLesen": 187448947,
-   "cacheSchreiben": 7335902,
-   "ausgabe": 1581095,
-   "token": 196367756,
-   "usd": 206.62,
-   "arbeitMs": 27968316,
-   "liste": {
-    "eingabe": 5,
-    "ausgabe": 25,
-    "cacheLesen": 0.5
    }
   },
   {
@@ -242,14 +242,14 @@
    "name": "Claude Haiku 5.5",
    "anbieter": "Anthropic",
    "werkzeug": "Claude Code",
-   "anfragen": 1169,
-   "eingabe": 2338,
-   "cacheLesen": 38103609,
-   "cacheSchreiben": 12728595,
-   "ausgabe": 2222101,
-   "token": 53056643,
-   "usd": 8.86,
-   "arbeitMs": 11436047,
+   "anfragen": 1365,
+   "eingabe": 2730,
+   "cacheLesen": 43561117,
+   "cacheSchreiben": 14787882,
+   "ausgabe": 2638998,
+   "token": 60990727,
+   "usd": 10.26,
+   "arbeitMs": 13725895,
    "liste": {
     "eingabe": 0.1,
     "ausgabe": 0.5,
@@ -296,14 +296,14 @@
    "name": "gpt-6.3-astra",
    "anbieter": "?",
    "werkzeug": "Codex",
-   "anfragen": 8425,
-   "eingabe": 11946756,
-   "cacheLesen": 1005881033,
+   "anfragen": 8978,
+   "eingabe": 12726719,
+   "cacheLesen": 1065940090,
    "cacheSchreiben": 0,
-   "ausgabe": 3488263,
-   "token": 1021316052,
+   "ausgabe": 3690455,
+   "token": 1082357264,
    "usd": 0,
-   "arbeitMs": 157095276,
+   "arbeitMs": 166040490,
    "liste": null
   },
   {
