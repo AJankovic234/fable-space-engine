@@ -219,6 +219,9 @@ module EngineTrails =
     /// Kaltweiße Flamme der Nesh-Arakath.
     let neshFlame = Vec3(0.70, 0.90, 1.16)
 
+    /// Gallegelbe Flamme der Vrak-Ghulath.
+    let vrakFlame = Vec3(0.98, 1.10, 0.12)
+
     /// Spieler: zwei feine Spuren, Bremsduesen beim Bremsen oder Schub zurueck,
     /// Steuerduesen in harten Kurven. Nur in der Verfolgerkamera (sonst unsichtbar).
     let player (t: Emitters) (system: GpuParticleSystem) (ship: Ship) (hull: PlayerHull) (position: Vec3) (rotation: Quat) (courier: bool) =
@@ -238,6 +241,7 @@ module EngineTrails =
             elif ship.Mhor.IsSome then mhorFlame
             elif ship.Skir.IsSome then skirFlame
             elif ship.Nesh.IsSome then neshFlame
+            elif ship.Vrak.IsSome then vrakFlame
             elif courier then Vec3(1.0, 0.48, 0.14) else Vec3(0.30, 0.62, 1.0)
         let r, g, b = flame.X * bright, flame.Y * bright, flame.Z * bright
         let left, radius = hull.Engines.[0]
@@ -301,7 +305,7 @@ module EngineTrails =
             stream t system (4 + i) rate ParticleRecipes.retro v.X v.Y v.Z 13.0 2.0 0.7 0.6 0.75 0.75 0.75
 
     /// Gegner: eine Spur je Duese in der warmen Triebwerksfarbe der Flotte.
-    let enemy (t: Emitters) (system: GpuParticleSystem) (slot: int) (ship: Ship) (hull: EnemyHull) (position: Vec3) (rotation: Quat) (scale: float) (eye: Vec3) =
+    let private foe (t: Emitters) (system: GpuParticleSystem) (slot: int) (ship: Ship) (engines: (Vec3 * float)[]) (flame: Vec3) (position: Vec3) (rotation: Quat) (scale: float) (eye: Vec3) =
         let first = (1 + slot) * Nozzles
 
         if slot < t.Enemies then
@@ -318,10 +322,18 @@ module EngineTrails =
                 let bright = 0.35 + 0.6 * thrust + 1.2 * boost
                 let life = 2.0 + 0.8 * boost
 
-                for i in 0 .. min (Nozzles - 1) (hull.Engines.Length - 1) do
-                    let nozzle, radius = hull.Engines.[i]
+                for i in 0 .. min (Nozzles - 1) (engines.Length - 1) do
+                    let nozzle, radius = engines.[i]
                     let rs = radius * scale
-                    engine t system (first + i) position rotation (nozzle.X * scale) (nozzle.Y * scale) (nozzle.Z * scale + rs * 0.6) (0.25 + rs * 0.4) drive life (rs * 1.7) (1.0 * bright) (0.42 * bright) (0.12 * bright)
+                    engine t system (first + i) position rotation (nozzle.X * scale) (nozzle.Y * scale) (nozzle.Z * scale + rs * 0.6) (0.25 + rs * 0.4) drive life (rs * 1.7) (flame.X * bright) (flame.Y * bright) (flame.Z * bright)
+
+    let private foeFlame = Vec3(1.0, 0.42, 0.12)
+    let enemy t system slot ship (hull: EnemyHull) position rotation scale eye =
+        foe t system slot ship hull.Engines foeFlame position rotation scale eye
+
+    /// Eine feindliche Vrak-Ghulath im Jägertraining. Sie trägt den Rumpf aus der Werft.
+    let hunter t system slot ship (hull: PlayerHull) position rotation eye =
+        foe t system slot ship hull.Engines vrakFlame position rotation 1.0 eye
 
     /// Use the same transformed hull poses and engine sockets as the solid models.
     let traffic (t: Emitters) (system: GpuParticleSystem) (fleet: Traffic.Fleet) sector eye =

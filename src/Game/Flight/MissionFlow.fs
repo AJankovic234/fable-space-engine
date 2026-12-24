@@ -83,6 +83,8 @@ let private spawnEnemyAt (scene: Scene) index position =
     let role = (encounterRoles scene).[index]
     let level = if scene.Trading then (currentSector scene).DangerLevel - 1 else scene.Wave - 1
     EnemyProfiles.configureEncounter enemy role level (not scene.Trading || scene.Sortie.Role <> 0) scene.Interception.IsSome
+    // Piraten sitzen selbst in ihren Kleinstjägern, das Kartell lässt sie leer fliegen.
+    if pirateEncounter scene then enemy.Juice.Crewed <- true
     brain.Role <- role
     Ship.reset enemy position (Quat.lookRotation (world.Player.Position - position) Vec3.unitY)
     AI.reset brain enemy world.Player.Position

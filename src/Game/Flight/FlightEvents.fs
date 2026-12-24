@@ -17,6 +17,16 @@ let internal processEvents (scene: Scene) =
         | Playing -> true
         | _ -> false
 
+    /// Holt die Raubwanze die Kapsel heraus, treibt das Schiff leer weiter, statt zu explodieren.
+    let hollow victim slot =
+        match victim with
+        | Team.Enemy -> slot >= 0 && slot < scene.World.Enemies.Length && scene.World.Enemies.[slot].Juice.Hollow
+        | Team.Wingman -> scene.World.Wingman |> Option.exists (fun ship -> ship.Juice.Hollow)
+        | _ -> player.Juice.Hollow
+    let tell message seconds =
+        scene.Hud.RewardText <- message
+        scene.Hud.RewardTime <- seconds
+
     for i in 0 .. events.Count - 1 do
         CombatLights.observe scene.CombatLights scene.World events.[i]
         match events.[i] with
@@ -46,13 +56,13 @@ let internal processEvents (scene: Scene) =
             scene.Hud.RewardText <- if bounty > 0 then "ZIEL BESTÄTIGT · +100 CR ÜBUNGSPRÄMIE" else "ZIEL BESTÄTIGT"
             scene.Hud.RewardTime <- 2.0
             Hud.confirmKill scene.Hud
-            Sound.explosionAt scene.Sound 1.2 position
+            if not (hollow Team.Enemy 0) then Sound.explosionAt scene.Sound 1.2 position
             if scene.School.Step = FlightSchool.MovingTarget then launchTrainingDrone scene
             else clearScreen scene
             Hud.showSchool scene.School.Step
             scene.SaveDirty <- true
-        | ShipDestroyed(victim, position, _) when scene.Training.IsSome ->
-            Sound.explosionAt scene.Sound 1.5 position
+        | ShipDestroyed(victim, position, slot) when scene.Training.IsSome ->
+            if not (hollow victim slot) then Sound.explosionAt scene.Sound 1.5 position
             if victim = Team.Enemy then Hud.confirmKill scene.Hud
         | ShipDestroyed(victim, position, slot) ->
             // Ein nachrückendes Schiff kann denselben Platz wiederverwenden.
@@ -60,8 +70,9 @@ let internal processEvents (scene: Scene) =
             | Some (current, _) when victim = Team.Enemy && current = slot -> player.Systems.Focus <- None
             | _ -> ()
             let distance = Vec3.distance position player.Position
+            let hollow = hollow victim slot
 
-            if playing then
+            if playing && not hollow then
                 if victim = Team.Enemy && slot >= 0 && scene.Brains.[slot].Role = EnemyRole.Commander then
                     scene.SovereignWarningArmed <- false
                     Sound.clearRadio scene.Sound
@@ -93,7 +104,7 @@ let internal processEvents (scene: Scene) =
                             | _ -> ()
                         if Research.has scene.Research Research.TractorField then
                             Salvage.spawn scene.Pickups position Salvage.TitaniumScrapKind 1
-                    scene.Hud.RewardText <- "+100 CR" + (if salvageHint <> "" then salvageHint else " · ABSCHUSS")
+                    scene.Hud.RewardText <- "+100 CR" + (if hollow then " · KAPSEL GEHOLT" else "") + (if salvageHint <> "" then salvageHint elif hollow then "" else " · ABSCHUSS")
                     scene.Hud.RewardTime <- 2.5
 
                     if scene.Hud.ComboTimer > 0.0 then
@@ -116,7 +127,7 @@ let internal processEvents (scene: Scene) =
 
                 // Nahe Explosionen ruetteln an der Kamera, grosse Schiffe staerker und weiter
                 let radius = if slot >= 0 && slot < scene.World.Enemies.Length then scene.World.Enemies.[slot].Radius else 4.0
-                scene.Shake <- scene.Shake + CombatVfx.shake radius distance
+                if not hollow then scene.Shake <- scene.Shake + CombatVfx.shake radius distance
             elif victim = Team.Wingman && playing then
                 Hud.notify scene.Hud "FALKE 2 AUSGEFALLEN" "Bis zum nächsten Abschnitt fliegst du allein." 3.0
             elif playing then
@@ -156,8 +167,9 @@ let internal processEvents (scene: Scene) =
                 if team = Team.Wingman then Sound.wingLaserAt scene.Sound position
                 elif slot >= 0 && scene.Brains.[slot].Role = EnemyRole.Commander then Sound.macroCannonAt scene.Sound position
                 else
-                    let role = if slot >= 0 then int scene.Brains.[slot].Role else -1
-                    let kit = if scene.Sortie.Role = CapitalFlight.Bomber then 0 else ShipCatalog.shotSound scene.Fleet.Active scene.Fleet.Kit
+                    let drooling = slot >= 0 && Ship.drools scene.World.Enemies.[slot]
+                    let role = if slot < 0 then -1 elif drooling then 0 else int scene.Brains.[slot].Role
+                    let kit = if drooling then ShipCatalog.shotSound ShipCatalog.Vrak 0 elif scene.Sortie.Role = CapitalFlight.Bomber then 0 else ShipCatalog.shotSound scene.Fleet.Active scene.Fleet.Kit
                     Sound.laserAt scene.Sound (team = Team.Player) position (player.Overdrive > 0.0) scene.Upgrades.[0] kit role
                     // Schwere Waffen stoßen die Kamera beim eigenen Schuss leicht an.
                     if team = Team.Player then
@@ -216,6 +228,68 @@ let internal processEvents (scene: Scene) =
             if playing then
                 Sound.venomBurst scene.Sound position
                 if team = Team.Player then scene.Shake <- max scene.Shake 0.16
+        | Pounced(team, position) ->
+            if playing then
+                Sound.pounce scene.Sound position
+                if team = Team.Player then scene.Shake <- max scene.Shake 0.26
+        | Pierced(team, position, soft) ->
+            if playing then
+                Sound.pierced scene.Sound position soft
+                if team = Team.Player then
+                    scene.Shake <- max scene.Shake (if soft then 0.30 else 0.45)
+                    if not soft then
+                        scene.Hud.RewardText <- "NOCH NICHT MÜRBE · WEITER EINSPEICHELN"
+                        scene.Hud.RewardTime <- 1.8
+                elif team = Team.Enemy && player.Alive && player.Juice.Stalked > 0.0 then
+                    scene.Shake <- max scene.Shake (if soft then 0.55 else 0.40)
+        | PodTaken(team, position) ->
+            if playing then
+                Sound.podTaken scene.Sound position
+                if team = Team.Player then
+                    scene.Shake <- max scene.Shake 0.18
+                    if scene.Training.IsSome then
+                        scene.Hud.RewardText <- "KAPSEL GEHOLT"
+                        scene.Hud.RewardTime <- 1.8
+                elif team = Team.Enemy then
+                    // Zuerst der Pilot, dessen Schiff gerade eben leer wurde.
+                    let mine = player.Juice.Hollow && Vec3.distanceSq position player.Position < 16.0
+                    if mine then scene.Shake <- max scene.Shake 0.6
+                    tell (if mine then "DEINE KAPSEL IST DRAUSSEN" else "FALKE 2 · KAPSEL GEHOLT · SCHIESS SIE AB") 2.8
+        | ShakenOff(team, position) ->
+            if playing then
+                Sound.shakenOff scene.Sound position
+                if team = Team.Player then tell "ABGESCHÜTTELT" 1.6
+        | PodSeated(team, position) ->
+            if playing then
+                Sound.podSeated scene.Sound position
+                if team = Team.Player then
+                    scene.SaveDirty <- true
+                    player.Vrak |> Option.iter (fun hunter ->
+                        scene.Hud.RewardText <- sprintf "KAPSEL %d/%d · BREMSE + J SCHLEUDERT DAS SCHIFF" (VrakSystems.worn hunter) VrakSystems.Seats
+                        scene.Hud.RewardTime <- 2.4)
+        | PodFreed(team, position) ->
+            if playing then
+                Sound.podFreed scene.Sound position
+                if team = Team.Player then
+                    scene.SaveDirty <- true
+                    scene.Hud.RewardText <- "HARZ GEBROCHEN · KAPSEL VERLOREN"
+                    scene.Hud.RewardTime <- 1.8
+                elif team = Team.Enemy then tell "KAPSEL TREIBT FREI · FLIEG HERAN" 2.4
+        | PodRescued(team, position) ->
+            if playing then
+                Sound.podRescued scene.Sound position
+                if team <> Team.Enemy then
+                    if scene.Training.IsNone then
+                        Economy.earn scene.Wallet 150 false
+                        scene.SaveDirty <- true
+                    scene.Hud.RewardText <- if scene.Training.IsNone then "KAPSEL GERETTET · +150 CR" else "KAPSEL GERETTET"
+                    scene.Hud.RewardTime <- 2.4
+        | HuskFlung(team, position) ->
+            if playing then
+                Sound.huskFlung scene.Sound position
+                if team = Team.Player then scene.Shake <- max scene.Shake 0.16
+        | HuskBroken(_, position) ->
+            if playing then Sound.huskBroken scene.Sound position
         | Sheathed team ->
             if playing && team = Team.Player then Sound.sheath scene.Sound
         | TurretFired position ->

@@ -3,7 +3,7 @@ blender --background artifacts/werft/eisvogel.blend --python tools/render-ship-c
         [--ansicht karte|verfolger|beide] [--bilder <folder>] [--save-scene] [--vorschau]
 
 Ships are the catalogue art names, wraith or kepler-bomber (with both mounted torpedoes).
-'alle' selects all twelve, no name selects eisvogel. Renders a card from the hull mesh the game draws,
+'alle' selects every one of them, no name selects eisvogel. Renders a card from the hull mesh the game draws,
 including its vertex normals. The camera direction and the positions of the lights come from the
 opened scene; their strength, the surround and the exposure are set below (YARD_LIGHT). Large
 hulls are scaled by their span into that light rig.
@@ -32,7 +32,7 @@ from mathutils import Matrix, Vector
 root = Path(__file__).resolve().parents[1]
 cards = root / "public" / "assets" / "ships"
 archive = root / "artifacts" / "werft" / "vorher"
-SHIPS = ("kutter", "lastkahn", "sperber", "eisvogel", "sturmfalke", "sozialraupe", "khar-vulkath", "zhir-ikath", "mhor-ghalath", "skir-uzath", "nesh-arakath", "kepler-bomber", "wraith")
+SHIPS = ("kutter", "lastkahn", "sperber", "eisvogel", "sturmfalke", "sozialraupe", "khar-vulkath", "zhir-ikath", "mhor-ghalath", "skir-uzath", "nesh-arakath", "vrak-ghulath", "kepler-bomber", "wraith")
 VIEWS = ("karte", "verfolger", "beide")
 # The scene's AgX view transform washes out paint. Lit surfaces get this much extra saturation
 # so the weathered hull colours read as they do in the game, without turning back into candy.
@@ -40,7 +40,7 @@ PAINT_SATURATION = 1.15
 WIDTH, HEIGHT = 720, 400
 # Surface classes of Materials.fs and the mesh layer that carries the vertex colours.
 METAL, GLASS, RUBBER, CHITIN, PLASMA, TONE = 1, 2, 3, 4, 5, "tone"
-XENO = ("khar", "zhir", "mhor", "skir", "nesh")
+XENO = ("khar", "zhir", "mhor", "skir", "nesh", "vrak")
 # Emission per unit of glow in the mesh. The lights of the two alien fighters cover large areas
 # and would bleach to white under AgX at the strength of the small lamps on the other hulls.
 LAMP_GAIN, XENO_GAIN, PLASMA_GAIN = 4.0, 1.3, 1.25
@@ -57,6 +57,7 @@ ZHIR_CHASE = (0.0, 4.0, 13.2)
 MHOR_CHASE = (0.0, 11.0, 40.0)
 SKIR_CHASE = (0.0, 4.9, 14.6)
 NESH_CHASE = (0.0, 5.3, 16.8)
+VRAK_CHASE = (0.0, 6.0, 17.4)
 FRIGATE_CHASE = (0.0, 10.05, 35.5)
 TRANSPORTER_CHASE = (0.0, 11.4, 42.5)
 
@@ -129,7 +130,7 @@ def options(args):
 names, view, images, save_scene, preview, panels = options(
     sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
 
-for module in ("Ships/Models/PlayerMeshes.js", "Ships/ShipCatalog.js", "Engine/Rendering/ProceduralMeshes.js", "Ships/Models/StealthWingMeshes.js", "Ships/Models/ZhirMesh.js", "Ships/Models/MhorMesh.js", "Ships/Models/SkirMesh.js", "Ships/Models/NeshMesh.js"):
+for module in ("Ships/Models/PlayerMeshes.js", "Ships/ShipCatalog.js", "Engine/Rendering/ProceduralMeshes.js", "Ships/Models/StealthWingMeshes.js", "Ships/Models/ZhirMesh.js", "Ships/Models/MhorMesh.js", "Ships/Models/SkirMesh.js", "Ships/Models/NeshMesh.js", "Ships/Models/VrakMesh.js"):
     if not (root / "build" / module).is_file():
         fail(f"build/{module} fehlt, der Spielcode ist noch nicht übersetzt.",
              "Zuerst den Prüfbefehl 'Fable und Tests' (npm test) laufen lassen.")
@@ -142,8 +143,9 @@ import { blade, bladeRest, bladeSlots } from './build/Ships/Models/ZhirMesh.js';
 import { eye, eyeSlots } from './build/Ships/Models/MhorMesh.js';
 import { barb, barbRest } from './build/Ships/Models/SkirMesh.js';
 import { thorn, thornRest, net, netRest } from './build/Ships/Models/NeshMesh.js';
+import { rostrum } from './build/Ships/Models/VrakMesh.js';
 import { ShipCatalog_hulls as hulls, ShipCatalog_turretMounts as turretMounts } from './build/Ships/ShipCatalog.js';
-import { ShipHardpoints_skirSting as sting, ShipHardpoints_neshThorns as thornSlots, ShipHardpoints_neshSilk as silk, ShipHardpoints_bomberRails as rails, ShipHardpoints_daaTurrets as mounts, ShipHardpoints_raupeTurrets as roof,
+import { ShipHardpoints_skirSting as sting, ShipHardpoints_neshThorns as thornSlots, ShipHardpoints_neshSilk as silk, ShipHardpoints_vrakJaw as jaw, ShipHardpoints_vrakDroop as droop, ShipHardpoints_vrakBeak as beak, ShipHardpoints_bomberRails as rails, ShipHardpoints_daaTurrets as mounts, ShipHardpoints_raupeTurrets as roof,
          ProceduralMeshes_autoTurret as turret, ProceduralMeshes_autoTurretBase as base } from './build/Engine/Rendering/ProceduralMeshes.js';
 const pick = JSON.parse(process.argv[1]);
 // The four series ships come without their baked light: Blender casts these shadows itself.
@@ -202,6 +204,21 @@ function card(name) {
         for (const slot of thornSlots) attach(result, spine, { X: slot.X, Y: slot.Y, Z: slot.Z + 0.30 }, 0, thornRest);
         attach(result, net(), silk, 0, [netRest, netRest * 0.62, netRest]);
     }
+    if (name === 'vrak-ghulath') {
+        // The rostrum folds down from the head. The husks on the back only come with prey.
+        // Stretch it along its own axis first (WeaponVisuals.sucker), then tilt it to rest.
+        const beakMesh = rostrum(), tilted = beakMesh.Vertices.slice();
+        const c = Math.cos(droop), s = Math.sin(droop), thick = 1.62;
+        for (let i = 0; i < tilted.length; i += 10) {
+            tilted[i] *= thick;
+            for (const [k, sy, sz] of [[i, thick, beak], [i + 3, 1, 1]]) {
+                const y = tilted[k + 1] * sy, z = tilted[k + 2] * sz;
+                tilted[k + 1] = c*y - s*z;
+                tilted[k + 2] = s*y + c*z;
+            }
+        }
+        attach(result, { Vertices: tilted, Indices: beakMesh.Indices }, jaw);
+    }
     return result;
 }
 function shipClass(name) {
@@ -211,6 +228,7 @@ function shipClass(name) {
     if (name === 'mhor-ghalath') return 'mhor';
     if (name === 'skir-uzath') return 'skir';
     if (name === 'nesh-arakath') return 'nesh';
+    if (name === 'vrak-ghulath') return 'vrak';
     const own = turretMounts(hulls.findIndex(hull => hull.Art === name));
     return own === roof ? 'transporter' : own === mounts ? 'frigate' : 'standard';
 }
@@ -410,7 +428,8 @@ def render(camera_matrix, points, filepath):
 def chase_camera(ship_class):
     """The yard camera moved behind and above the ship, at the chase angle of the game."""
     chase = {"frigate": FRIGATE_CHASE, "transporter": TRANSPORTER_CHASE,
-             "khar": KHAR_CHASE, "zhir": ZHIR_CHASE, "mhor": MHOR_CHASE, "skir": SKIR_CHASE, "nesh": NESH_CHASE}.get(ship_class, STANDARD_CHASE)
+             "khar": KHAR_CHASE, "zhir": ZHIR_CHASE, "mhor": MHOR_CHASE, "skir": SKIR_CHASE, "nesh": NESH_CHASE,
+             "vrak": VRAK_CHASE}.get(ship_class, STANDARD_CHASE)
     offset = Vector(blender_axes(*chase))
     location = offset.normalized() * yard_camera.translation.length
     return Matrix.LocRotScale(location, (-location).to_track_quat("-Z", "Y"), None)

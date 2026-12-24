@@ -44,6 +44,8 @@ module Hud =
     let onScreen hud = HudMarkers.onScreen hud
     let flushRanges hud = HudMarkers.flushRanges hud
     let drawFriend hud viewProj viewer p name hull priority key quiet = HudMarkers.drawFriend hud viewProj viewer p name hull priority key quiet
+    let drawCapsule hud viewProj viewer p left nearest = HudMarkers.drawCapsule hud viewProj viewer p left nearest
+    let radarCapsule hud p = HudRadar.radarCapsule hud p
     let drawRadarBase hud radarRange scanElapsed scanRange = HudRadar.drawRadarBase hud radarRange scanElapsed scanRange
     let radarContact hud radarRange playerPosition toLocal p tint glyph size core = HudRadar.radarContact hud radarRange playerPosition toLocal p tint glyph size core
     let drawRadarCenter hud radarRange = HudRadar.drawRadarCenter hud radarRange
@@ -233,6 +235,14 @@ module Hud =
           NetsReady = 0
           NetsMax = 0
           NetGrowth = 0.0
+          SuckerReady = -1.0
+          SuckerStage = 0
+          SuckerPull = 0.0
+          PodShares = Array.zeroCreate VrakSystems.Seats
+          HuskNear = false
+          RipeShare = -1.0
+          Ripe = false
+          PreyCrewed = false
           StingRange = 0.0
           StingVenom = 0.0
           StingStrain = 0.0
@@ -1102,15 +1112,13 @@ module Hud =
                     | AiState.Attack -> followsPilot i
                     | _ -> false
 
-                let profile = EnemyProfiles.profile brains.[i].Role
-
                 let charging = brains.[i].WeaponCharge > 0.0 && brains.[i].Role >= EnemyRole.Gunship
                 if isTarget && onScreen hud then
                     targetX <- hud.ScreenX
                     targetY <- hud.ScreenY
                     targetVisible <- true
                 drawEnemyMarker hud aspect enemy.Radius distance isTarget (enemy.HitFlash > 0.35) charging attacking training
-                    (if training then "" else profile.Color) (if tailing then "IM HECK" else "") (rangeShown hud aimX aimY isTarget attacking distance)
+                    (if training then "" else HudContacts.foeColor enemy brains.[i]) (if tailing then "IM HECK" else "") (rangeShown hud aimX aimY isTarget attacking distance)
 
         for i in 0 .. enemies.Length-1 do
             if i <> target then drawEnemy i
@@ -1190,6 +1198,28 @@ module Hud =
             hud.NetsMax <- state.Capacity
             hud.NetGrowth <- state.Spin / state.SpinTime
         | None -> hud.ThornsSet <- -1
+        match player.Vrak with
+        | Some state ->
+            hud.SuckerReady <- VrakSystems.readiness state
+            hud.SuckerStage <- state.Stage
+            hud.SuckerPull <- state.Clock / state.Span
+            for seat in 0 .. VrakSystems.Seats - 1 do
+                hud.PodShares.[seat] <-
+                    match VrakSystems.seated state seat with
+                    | Some pod -> pod.Strength / pod.Full
+                    | None -> 0.0
+            hud.HuskNear <- (VrakSystems.throwable state player.Position).IsSome
+            if target >= 0 && enemies.[target].Alive then
+                let prey = enemies.[target]
+                hud.RipeShare <- min 1.0 (max (VrakSystems.ripeShare prey.Juice.Soft) (VrakSystems.thin * player.LaserDamage / prey.MaxHull))
+                hud.Ripe <- VrakCombat.ripe player prey
+                hud.PreyCrewed <- prey.Juice.Crewed
+            else
+                hud.RipeShare <- -1.0
+                hud.Ripe <- false
+        | None ->
+            hud.SuckerReady <- -1.0
+            hud.RipeShare <- -1.0
         drawPlayerGauges hud input scanRange player
 
         // ---- Mitte: gefangen im Netz einer Spinne ----
@@ -1207,6 +1237,21 @@ module Hud =
             bar ctx x (y + 16.0) width 5.0 (player.Web.Torn / NeshSystems.tearRoll) "#dfe9ff"
             fill ctx "#7f9ad0"
             ctx.fillRect (x, y + 23.0, width * player.Web.Held / max 0.01 player.Web.Span, 1.5)
+            ctx.textAlign <- "left"
+
+        // ---- Mitte: Der Rüssel sitzt und zieht die Kapsel heraus ----
+        if player.Alive && hud.SuckerReady >= 0.0 && hud.SuckerStage = VrakSystems.Pulling then
+            let width = 190.0
+            // Knapp unter dem Visier: tiefer läge die Anzeige in der Verfolgerkamera auf dem Schiff.
+            let x, y = w * 0.5 - width * 0.5, h * 0.5 + 40.0
+            hud.Reserved.Add(HudLayout.rect (x - 10.0) (y - 6.0) (width + 20.0) 32.0)
+            fill ctx "rgba(16, 14, 3, 0.76)"
+            ctx.fillRect (x - 10.0, y - 6.0, width + 20.0, 32.0)
+            ctx.textAlign <- "center"
+            ctx.font <- FontLabel
+            fill ctx "#e8f27a"
+            ctx.fillText ("RÜSSEL SITZT · KAPSEL LÖST SICH", w * 0.5, y, width)
+            bar ctx x (y + 16.0) width 5.0 hud.SuckerPull "#cfe34a"
             ctx.textAlign <- "left"
 
         // ---- Unten Mitte: 3D-Sensorschirm (Gravidar) ----
@@ -1249,7 +1294,12 @@ module Hud =
             fill ctx (if lockReady then Amber else TextColor)
             // Wie im Jägertraining startet J erst nach voller Aufschaltung im Suchkegel.
             let missileStatus =
-                if hud.ThornsSet >= 0 then (if player.Controls.Brake then "FALLE LEGEN [J]" else "WURFNETZ [J]")
+                if hud.SuckerReady >= 0.0 then
+                    if hud.SuckerStage <> VrakSystems.Ready then "RÜSSEL IM EINSATZ"
+                    elif player.Controls.Brake && hud.HuskNear then "LEERES SCHIFF [J]"
+                    elif lockReady && hud.Ripe then "KAPSEL HOLEN [J]"
+                    else "RÜSSEL [J]"
+                elif hud.ThornsSet >= 0 then (if player.Controls.Brake then "FALLE LEGEN [J]" else "WURFNETZ [J]")
                 elif not lockReady then "RAKETEN [J]"
                 elif hud.MissileLock >= 1.0 then "RAKETE [J] · AUFGESCHALTET"
                 elif hud.MissileLock > 0.0 then sprintf "RAKETE [J] · ERFASST %d %%" (int (hud.MissileLock * 100.0))
@@ -1442,6 +1492,8 @@ module Hud =
             hud.Reserved.Add box
             let suffix = if world.Wingman.IsSome then " " + string (target+1) else ""
             HudContacts.targetPanelWithId ctx box enemy brains.[target] distance closing (FlightSchool.onRange school) hud.Intercepted suffix (followsPilot target)
+            if hud.RipeShare >= 0.0 then
+                HudContacts.ripeness ctx box hud.RipeShare (hud.Ripe && hud.SuckerStage = VrakSystems.Ready) hud.PreyCrewed (hud.SuckerReady >= 1.0 && distance <= VrakSystems.leapRange + enemy.Radius)
             focus |> Option.iter (HudContacts.subsystemRow ctx box enemy player.PiercingShots)
 
     /// Abgedunkelter Hintergrund fuer die Vollbild-Texte (Menue, Pause, Game Over).

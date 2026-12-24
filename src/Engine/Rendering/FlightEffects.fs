@@ -8,6 +8,23 @@ open SpaceEngine.MissionFlow
 //  Darstellung
 // -------------------------------------------------------------------------------------
 
+let internal simulatorBatch (scene: Scene) hull =
+    if hull = DuelFlight.WraithHull then scene.SimulatorWraith.Value
+    else scene.HullBatches.[hull].Value
+
+/// Stapel der feindlichen Vrak-Ghulath im Jägertraining. Sie trägt den Rumpf aus der Werft, nicht
+/// das Modell der Späherrolle. Fliegt der Spieler selbst eine, ist es derselbe Stapel.
+let internal hunterBatch (scene: Scene) =
+    match scene.Training with
+    | Some duel when Duel.hunted duel -> Some (simulatorBatch scene ShipCatalog.Vrak)
+    | _ -> None
+
+/// In der Auswahl steht nur das eigene Schiff im Bild.
+let internal parked (scene: Scene) =
+    match scene.Training with
+    | Some duel -> duel.Phase = Duel.Briefing
+    | None -> false
+
 /// Prüft die Hüllkugel an derselben interpolierten Position, die das Mesh erhält.
 let internal pushAsteroids (scene: Scene) (batches: InstanceBatch[]) (backstep: float) =
     let field = scene.World.Asteroids
@@ -88,7 +105,15 @@ let internal pushLasers (scene: Scene) (backstep: float) mounts =
         if scene.Camera.Mode = Cockpit then WeaponVisuals.canopy scene.Renderer scene.World.Player fx.Now
         for i in 0 .. scene.World.Enemies.Length-1 do
             let target = scene.World.Enemies.[i]
-            if target.WeaponFx.Contacts.Count > 0 then
+            if target.Vrak.IsSome then
+                // Ohne Rohr, nur mit Glut im Schlund. Der gewachsene Rumpf ist zu fein, um für jeden
+                // Treffer das nächste Dreieck zu suchen: Die Glut sitzt dicht unter der Trefferbox.
+                if target.Alive && not (parked scene) then
+                    WeaponVisuals.mounts fx target (Vec3.lerp target.PrevPosition target.Position alpha) (Quat.slerp target.PrevRotation target.Rotation alpha) scene.Outfit true false false
+                    for hit in target.WeaponFx.Contacts do
+                        if hit.Surface.IsNone then hit.Surface <- Some (target.ObbCenter + (hit.Local - target.ObbCenter) * 0.8)
+                    WeaponVisuals.contacts fx target alpha scene.EnemySurfaces.[int EnemyRole.Scout] 1.0
+            elif target.WeaponFx.Contacts.Count > 0 then
                 let role = scene.Brains.[i].Role
                 let mesh =
                     if scene.Interception.IsSome && target.Alive then Traffic.models.[int (EnemyProfiles.pirateShip role).Class].Mesh ()
@@ -96,14 +121,22 @@ let internal pushLasers (scene: Scene) (backstep: float) mounts =
                 WeaponVisuals.contacts fx target alpha mesh scene.EnemyScale.X
     | None -> ()
 
-    // Fregatte, Zehrer und Netzwerferin bringen ihre Organe mit, gleich auf welcher Seite sie stehen.
+    // Ein leeres Schiff behält das Modell der Beute. Rümpfe aus der Werft gibt es nur in den Simulatoren.
+    let husk skin =
+        if skin < 0 then None
+        elif skin >= VrakSystems.YardSkin then Some (simulatorBatch scene (VrakSystems.yardHull skin), 1.0)
+        elif skin >= VrakSystems.NoxSkin then Array.tryItem (skin - VrakSystems.NoxSkin) scene.Traffic.Hulls |> Option.map (fun batch -> batch, scene.EnemyScale.X)
+        else Array.tryItem skin scene.EnemyBatches |> Option.map (fun batch -> batch, scene.EnemyScale.X)
+
+    // Fregatte, Zehrer, Netzwerferin und Raubwanze bringen ihre Organe mit, gleich auf welcher Seite sie stehen.
     let alpha = 1.0 - backstep / PhysicsStep
     let organs (ship: Ship) =
-        if ship.Mhor.IsSome || ship.Skir.IsSome || ship.Nesh.IsSome then
+        if ship.Mhor.IsSome || ship.Skir.IsSome || ship.Nesh.IsSome || ship.Vrak.IsSome then
             let draw position rotation outside =
                 WeaponVisuals.mother fx scene.Hardware ship position rotation alpha outside
                 WeaponVisuals.stinger fx scene.Hardware ship position rotation alpha outside
                 WeaponVisuals.weaver fx scene.Hardware ship position rotation alpha outside
+                WeaponVisuals.sucker fx scene.Hardware ship position rotation alpha outside husk
             match mounts with
             | Some (position, rotation, _) when obj.ReferenceEquals(ship, scene.World.Player) ->
                 draw position rotation (scene.Camera.Mode = Chase && scene.Sortie.Role <> CapitalFlight.Bomber)
@@ -111,7 +144,8 @@ let internal pushLasers (scene: Scene) (backstep: float) mounts =
                 draw (Vec3.lerp ship.PrevPosition ship.Position alpha) (Quat.slerp ship.PrevRotation ship.Rotation alpha) true
     organs scene.World.Player
     scene.World.Wingman |> Option.iter organs
-    for ship in scene.World.Enemies do organs ship
+    if not (parked scene) then
+        for ship in scene.World.Enemies do organs ship
 
     // Dornen, Kokon und Nähte hängen an der Beute, auch am eigenen Schiff.
     let place (ship: Ship) =
@@ -121,6 +155,7 @@ let internal pushLasers (scene: Scene) (backstep: float) mounts =
     let wrapped (ship: Ship) =
         let struct (position, rotation) = place ship
         WeaponVisuals.webbed fx scene.Hardware ship position rotation
+        WeaponVisuals.soaked fx scene.Hardware ship position rotation
     let sewn (a: Ship) (b: Ship) =
         if a.Alive && b.Alive && a.Web.Group <> 0 && a.Web.Group = b.Web.Group then
             let struct (pa, _) = place a
@@ -158,6 +193,12 @@ let internal pushLasers (scene: Scene) (backstep: float) mounts =
         let p = Vec3(float d.[o], float d.[o + 1], float d.[o + 2]) - velocity * backstep
         let age = NeshSystems.reach / (Combat.LaserSpeed * NeshSystems.thornSpeed) - float d.[o + 10]
         WeaponVisuals.thorn fx scene.Hardware p velocity (max 0.0 (age - backstep))
+      elif int pool.ShotEffect.[i] = CombatVfx.SpitEffect then
+        let o = i * LaserPool.Stride
+        let velocity = Vec3(float d.[o + 3], float d.[o + 4], float d.[o + 5])
+        let p = Vec3(float d.[o], float d.[o + 1], float d.[o + 2]) - velocity * backstep
+        let age = VrakSystems.reach / (Combat.LaserSpeed * VrakSystems.spitSpeed) - float d.[o + 10]
+        WeaponVisuals.spit fx scene.Hardware ((scene.World.Time - age) * 7.31) p velocity (max 0.0 (age - backstep))
       else
         let o = i * LaserPool.Stride
         let owner = int pool.Owner.[i]

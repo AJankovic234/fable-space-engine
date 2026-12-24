@@ -21,9 +21,11 @@ module DuelUi =
         if selected "mode" = 1 then Duel.createExercise (choice "duel-hull") (enum (selected "lesson"))
         else
             let s =
-                Duel.createLoadout (choice "duel-hull") (choice "duel-kit") (choice "duel-missile")
-                    (selected "skill") (selected "profile" = 1) (selected "wing" = 1)
-                    (choice "duel-style") ((dropdown "duel-arena").value = "1")
+                let hull, kit, missile = choice "duel-hull", choice "duel-kit", choice "duel-missile"
+                let skill, experimental, paired = selected "skill", selected "profile" = 1, selected "wing" = 1
+                let belt = choice "duel-arena" = 1
+                if choice "duel-foe" = 1 then Duel.createHunt hull kit missile skill experimental paired belt
+                else Duel.createLoadout hull kit missile skill experimental paired (choice "duel-style") belt
             Duel.setPersonality s (int (dropdown "duel-personality").value)
             s
 
@@ -36,6 +38,7 @@ module DuelUi =
             check "wing" 1
             check "skill" 0
             check "profile" 1
+            (dropdown "duel-foe").value <- "0"
             (dropdown "duel-style").value <- "0"
             (dropdown "duel-personality").value <- "0"
             (dropdown "duel-arena").value <- "0"
@@ -60,7 +63,7 @@ module DuelUi =
                 option.textContent <- short (name value)
                 select.appendChild option |> ignore
         // Die Wraith steht vorn, sie ist die Vorgabe des Simulators.
-        entries "duel-hull" [| -1; 0; 1; 2; 3; 4; 5; ShipCatalog.Khar; ShipCatalog.Zhir; ShipCatalog.Skir; ShipCatalog.Nesh; ShipCatalog.Mhor |] Duel.shipName
+        entries "duel-hull" [| -1; 0; 1; 2; 3; 4; 5; ShipCatalog.Khar; ShipCatalog.Zhir; ShipCatalog.Skir; ShipCatalog.Nesh; ShipCatalog.Vrak; ShipCatalog.Mhor |] Duel.shipName
         entries "duel-kit" Duel.kits Duel.kitName
         entries "duel-missile" [| 0; 1; 2 |] Duel.missileName
         options "duel-style" 6 DuelTactics.name
@@ -116,15 +119,29 @@ module DuelUi =
     /// Debrief: eigene Raketen, Abwehr, Zeit im gegnerischen Visier und Systemtreffer.
     let debrief (s: Duel.State) (time: float) =
         let w, r = s.Weapons, s.Report
-        let decoyed = if w.Decoyed > 0 then sprintf "  ·  Späher warfen %d Täuschkörper" w.Decoyed else ""
+        let decoyed = if w.Decoyed > 0 then sprintf "  ·  %s %d Täuschkörper" (if Duel.hunted s then "Gegner warf" else "Späher warfen") w.Decoyed else ""
         let share = if time > 0.0 then sprintf " (%.0f %%)" (100.0 * r.Exposed / time) else ""
         let parts mask = String.concat ", " (Duel.partNames mask)
         let hit = if r.SystemsHit = 0 then "keine Treffer" else sprintf "%d getroffen (%s)" r.SystemsHit (parts r.HitParts)
         let lost = if r.SystemsLost = 0 then "" else sprintf "\nEigene Ausfälle  %d (%s)" r.SystemsLost (parts r.LostParts)
         let intercepted = if w.Intercepts > 0 then sprintf "  ·  %d abgeschossen" w.Intercepts else ""
-        let rack, struck = if s.World.Player.Nesh.IsSome then "Netze", "gefangen" else "Raketen", "getroffen"
+        let rack, struck =
+            if s.World.Player.Nesh.IsSome then "Netze", "gefangen"
+            elif s.World.Player.Vrak.IsSome then "Sprünge", "gelandet"
+            else "Raketen", "getroffen"
+        // Wessen Kapsel am Rüssel hing, der lebt noch. Wo er jetzt ist, steht hier.
+        let capsules =
+            if not (Duel.hunted s) then ""
+            else
+                let own =
+                    if not s.World.Player.Juice.Hollow then ""
+                    elif Duel.remaining s = 0 && (DuelHunter.adrift s.World).Length = 0 then "\nFalke 2 hat deine Kapsel geborgen."
+                    elif Duel.remaining s = 0 then "\nDeine Kapsel treibt noch da draußen."
+                    else "\nDeine Kapsel klebt auf ihrem Rücken."
+                sprintf "\nKapseln  %d von %d gerettet%s" r.Rescued r.Captives own
         sprintf "%s  %d von %d %s%s\nAbwehr  %d abgelenkt%s  ·  im Visier %s s%s\nSysteme  %s%s"
             rack w.Hits w.Fired struck decoyed w.Deflected intercepted (decimal r.Exposed) share hit lost
+        + capsules
 
     let show (s: Duel.State) =
         let p = s.World.Player
@@ -163,6 +180,9 @@ module DuelUi =
                      | _ -> "Schalte den Späher auf, triff ihn mit einer Lenkrakete und lenke seine Antwort mit einem Täuschkörper ab.")
             | None ->
                 let style = s.Tactics.Style
+                let hunt = Duel.hunted s
+                // Kampfstil und Pilotentyp gehören den Spähern.
+                for id in ["duel-style"; "duel-personality"] do (dropdown id).disabled <- hunt
                 let partner =
                     if s.Wing.IsSome && style <> 0 then " Späher 2 fliegt als " + DuelTactics.name (DuelTactics.styleAt s.Tactics 1) + "."
                     else ""
@@ -172,33 +192,49 @@ module DuelUi =
                     | PilotPersonality.Kind.Standard -> ""
                     | PilotPersonality.Kind.Loyal when s.Wing.IsNone -> " Wähle 2 gegen 2, damit der Späher seinen Partner schützen kann."
                     | _ -> " " + PilotPersonality.description personality
-                text "duel-tactics" (DuelTactics.description style + partner + tip)
+                text "duel-tactics"
+                    (if hunt then
+                        "Sie speit deine Hülle mürbe, springt dir auf den Rücken und zieht deine Kapsel heraus. " +
+                        (if Duel.canShake p then "Rolle mit Q oder E, sobald sie springt."
+                         else "Dein Schiff rollt zu träge, um sie abzuschütteln. Lass sie nicht auf 150 m heran.")
+                     else DuelTactics.description style + partner + tip)
                 let frigate = s.World.Player.Mhor.IsSome
                 let weaver = s.World.Player.Nesh.IsSome
+                let hunter = s.World.Player.Vrak.IsSome
                 text "duel-intro"
-                    (if frigate then
+                    (if hunt then
+                        (if s.Hunters.Length = 1 then
+                            (if s.World.Enemies.Length = 1 then "Eine Vrak-Ghulath auf 1,5 km" else "Ein Späher und eine Vrak-Ghulath auf 1,5 km") +
+                            ", auf ihrem Rücken drei Kapseln mit lebenden Piloten. Schieß sie ab und hol die Leute."
+                         else "Zwei Vrak-Ghulath auf 1,5 km, auf jeder zwei Kapseln mit lebenden Piloten. Schieß sie ab und hol die Leute.") +
+                        (if s.Wing.IsSome then " Falke 2 fliegt mit. Nach 3 Minuten zählt, wer noch lebt." else "")
+                     elif frigate then
                         "Vier Späher auf 1,5 km gegen eine Fregatte. Feuer halten lädt den Schlund, Augen und Brut jagen von selbst." +
                         (if s.Wing.IsSome then " Falke 2 fliegt mit. Nach 3 Minuten zählt, wer noch lebt." else "")
                      elif weaver then
                         "Zwei Späher auf 1,5 km. Ein Netz näht beide zusammen, wenn sie nah beieinander fliegen." +
                         (if s.Wing.IsSome then " Falke 2 fliegt mit. Nach 3 Minuten zählt, wer noch lebt." else "")
+                     elif hunter then
+                        "Zwei Späher auf 1,5 km. Weiche einen ein, bis er mürbe ist, dann spring. Seine Kapsel klebst du dir auf den Rücken, sein leeres Schiff schleuderst du auf den zweiten." +
+                        (if s.Wing.IsSome then " Falke 2 fliegt mit. Nach 3 Minuten zählt, wer noch lebt." else "")
                      elif s.Wing.IsSome then "Zwei Späher auf 1,5 km. Teile die Ziele mit Falke 2 auf. Nach 3 Minuten zählen überlebende Jäger, dann die Resthülle."
                      else "Ein Späher auf 1,5 km. Nutze den Anflug, um seitlich an sein Heck zu kommen.")
-                text "duel-start-label" (if s.Wing.IsSome then "Als Team starten" elif frigate || weaver then "Gefecht starten" else "Duell starten")
+                text "duel-start-label" (if s.Wing.IsSome then "Als Team starten" elif not hunt && (frigate || weaver || hunter) then "Gefecht starten" else "Duell starten")
                 text "duel-tip"
                     ((if s.Arena.Belt then "Felsen stoppen Laser und Raketen. Verdeckte Ziele verschwinden vom Radar und verlieren die Aufschaltung."
                       elif s.Wing.IsSome then "T wechselt das Ziel. B erfasst deinen Angreifer. F1 bis F4 steuern Falke 2."
-                      else flightKeys s.Experimental) + (if weaver then " J wirft das Netz, 1 Täuschkörper." else " J startet die Rakete, 1 wirft Täuschkörper aus."))
+                      else flightKeys s.Experimental) + (if weaver then " J wirft das Netz, 1 Täuschkörper." elif hunter then " J springt, Bremse und J schleudert ein leeres Schiff, 1 Täuschkörper." else " J startet die Rakete, 1 wirft Täuschkörper aus."))
             text "duel-name" (Duel.shipName s.Hull)
             text "duel-cruise" (sprintf "%.0f m/s" p.CruiseSpeed)
             text "duel-boost" (sprintf "%.0f m/s" (p.CruiseSpeed + p.BoostSpeed))
             text "duel-burn" ((sprintf "%.1f s" (DuelFlight.burnSeconds s.Hull)).Replace(".",","))
             let rack = s.Weapons.Rack
-            (get "duel-rack").previousElementSibling.textContent <- if p.Nesh.IsSome then "Netze" else "Raketen"
+            (get "duel-rack").previousElementSibling.textContent <- if p.Nesh.IsSome then "Netze" elif p.Vrak.IsSome then "Rüssel" else "Raketen"
             text "duel-rack"
-                (match p.Nesh with
-                 | Some weaver -> sprintf "%d, je %.0f s" weaver.Capacity weaver.SpinTime
-                 | None -> sprintf "%d × %.0f" rack.Capacity rack.Damage)
+                (match p.Nesh, p.Vrak with
+                 | Some weaver, _ -> sprintf "%d, je %.0f s" weaver.Capacity weaver.SpinTime
+                 | _, Some hunter -> sprintf "%.0f m, Pause %.0f s" VrakSystems.leapRange (VrakSystems.missed * hunter.Recovery)
+                 | _ -> sprintf "%d × %.0f" rack.Capacity rack.Damage)
         elif paused || result then
             let title =
                 if paused then "Trainingspause"
@@ -216,7 +252,7 @@ module DuelUi =
                 else
                     let kind = s.Brains.[0].Personality.Kind
                     let pilot = if kind = PilotPersonality.Kind.Standard then "" else "  ·  " + PilotPersonality.name kind
-                    (if s.Arena.Belt then "  ·  Asteroidenfeld" else "  ·  Freier Weltraum") + "  ·  " + DuelTactics.name s.Tactics.Style + pilot
+                    (if s.Arena.Belt then "  ·  Asteroidenfeld" else "  ·  Freier Weltraum") + "  ·  " + (if Duel.hunted s then "Wanze" else DuelTactics.name s.Tactics.Style) + pilot
             text "duel-round" (roundLabel s + scenario)
             text "duel-result" title
             let next = result && s.Exercise.IsSome
@@ -249,6 +285,7 @@ module DuelUi =
                 let task = s.Exercise |> Option.map (fun ex -> fst (DuelExercises.instruction ex) + "\n") |> Option.defaultValue ""
                 let bKey = if s.Exercise.IsNone || s.World.Counterattack.IsSome then " · B Angreifer" else ""
                 let missiles = if s.World.Player.Nesh.IsSome then "J Wurfnetz, mit Bremse als Falle · 1 Täuschkörper bei JETZT\n"
+                               elif s.World.Player.Vrak.IsSome then "J Rüssel, mit Bremse ein leeres Schiff schleudern · 1 Täuschkörper bei JETZT\n"
                                elif Duel.missilesEnabled s then "J Rakete nach Zielton · 1 Täuschkörper bei JETZT\n" else ""
                 text "duel-help" (task +
                     missiles + (if s.Exercise.IsNone then "Z / Y Zielsystem wechseln · Raute zeigt Vorhalt\n" else "") +
@@ -302,7 +339,7 @@ module DuelUi =
             let distant = Vec3.lengthSq delta > 1100.0*1100.0
             hud.Objective <-
                 if distant && approaching then "Gegenanflug · Wähle deine Anflugseite und stell den Schub ein."
-                elif distant then "Zu weit entfernt · Wende zum Späher oder bremse mit X"
+                elif distant then sprintf "Zu weit entfernt · Wende %s oder bremse mit X" (if DuelHunter.isHunter target then "zur Wanze" else "zum Späher")
                 elif s.Drift then "DRIFT · Flugrichtung bleibt erhalten"
                 elif not input.PointerLocked then "Ins Bild klicken für Maussteuerung · Leertaste feuert"
                 elif s.Experimental then "[2] 33 % Schub · Pfeiltasten Manöverdüsen · [V] Drift"
@@ -314,7 +351,9 @@ module DuelUi =
                 let mate = wing.Ship
                 hud.DuelStatus <- orders
                 if not s.World.Player.Alive && mate.Alive then
-                    hud.Objective <- "Dein Jäger ist ausgefallen · Du folgst " + wing.Callsign
+                    hud.Objective <-
+                        if s.World.Player.Juice.Hollow then "Du sitzt in deiner Kapsel fest · Du folgst " + wing.Callsign
+                        else "Dein Jäger ist ausgefallen · Du folgst " + wing.Callsign
                     hud.DuelStatus <- "[P] Pause  ·  [K] Auswahl"
                     if wing.Target >= 0 && s.World.Enemies.[wing.Target].Alive then hud.Target <- wing.Target
                     hud.BoostReserve <- mate.Boost
@@ -326,7 +365,7 @@ module DuelUi =
                 elif s.World.Counterattack.IsSome then
                     let run = s.World.Counterattack.Value
                     let who = if run.Against = Team.Player then "dich" else wing.Callsign
-                    hud.Objective <- sprintf "Gegenangriff · Späher %d greift %s an!" (1+run.Responder) who
+                    hud.Objective <- sprintf "Gegenangriff · %s %d greift %s an!" (DuelHunter.label s.World.Enemies.[run.Responder]) (1+run.Responder) who
                     hud.DuelStatus <-
                         if wing.ReplyLeft > 0.0 && wing.Order <> Wingman.Order.FormUp then wing.Callsign + "  /  " + wing.Reply
                         elif run.Against = Team.Player then "[B] Angreifer erfassen  ·  [F2] Falke 2 aufs Ziel ansetzen"
@@ -346,6 +385,19 @@ module DuelUi =
             elif hud.Target >= 0 && s.Tactics.Style <> 0 then
                 let style = DuelTactics.name (DuelTactics.styleAt s.Tactics hud.Target)
                 hud.StageName <- sprintf "%s  /  %s  ·  %s" (Duel.shipName s.Hull) (Duel.pilotName s.Skill) style
+            if Duel.rescuing s then
+                let r = s.Report
+                hud.StatsText <- sprintf "BERGUNG  /  %d VON %d GERETTET" r.Rescued r.Captives
+                hud.StageProgress <- float r.Rescued / float (max 1 r.Captives)
+                hud.Objective <-
+                    if s.World.Player.Alive then "Kapseln treiben frei · Flieg auf 35 m heran, dann sind sie an Bord."
+                    else "Falke 2 holt die Kapseln. In einer davon sitzt du."
+                hud.DuelStatus <- "[Enter] Bergung beenden  ·  [P] Pause  ·  [K] Auswahl"
+            elif s.Decided >= 0.0 && s.World.Player.Juice.Hollow && not (Duel.activePilot s).Alive then
+                hud.Objective <- "Sie hat deine Kapsel. Dein Schiff treibt leer weiter."
+                hud.DuelStatus <- "[P] Pause  ·  [K] Auswahl"
+            elif s.Phase = Duel.Debrief && Duel.hunted s && Duel.remaining s = 0 then
+                hud.Objective <- if (DuelHunter.adrift s.World).Length = 0 then "Alle Kapseln sind an Bord." else "Bergung beendet."
 
     let private bearing (pilot: Ship) position =
         let local = Quat.rotateVec3 (Quat.conjugate pilot.Rotation) (position - pilot.Position)
@@ -452,17 +504,28 @@ module DuelUi =
                     fill color
                     let part = if i < have then 1.0 elif i = have then refill else 0.0
                     ctx.fillRect (x+float i*dx,147.0,(dx-3.0)*part,3.0)
-            match p.Nesh with
-            | Some weaver ->
+            match p.Nesh, p.Vrak with
+            | Some weaver, _ ->
                 stock 27.0 cyan "[J] WURFNETZ" weaver.Stock weaver.Capacity (weaver.Spin / weaver.SpinTime)
-            | None -> stock 27.0 cyan ("[J] " + w.Rack.Profile.Name.ToUpperInvariant()) w.Rack.Ammo w.Rack.Capacity (w.Rack.ReloadTimer/w.Rack.ReloadInterval)
+            | _, Some hunter -> stock 27.0 cyan "[J] RÜSSEL" (if hunter.Rest <= 0.0 then 1 else 0) 1 (VrakSystems.readiness hunter)
+            | _ -> stock 27.0 cyan ("[J] " + w.Rack.Profile.Name.ToUpperInvariant()) w.Rack.Ammo w.Rack.Capacity (w.Rack.ReloadTimer/w.Rack.ReloadInterval)
             stock (27.0+half) amber "[1] TÄUSCHKÖRPER" w.Flares DuelWeapons.FlareCapacity (w.Refill/DuelWeapons.FlareReload)
             let color, status =
                 if w.NoticeUntil > s.World.Time then amber, w.Notice
+                elif s.Target < 0 then "#9ab2c5", "KEIN GEGNER MEHR"
                 elif p.Nesh.IsSome then
                     if p.Nesh.Value.Stock = 0 then amber, "NETZE WACHSEN NACH"
                     elif p.Controls.Brake then green, "[J] FALLE LEGEN"
                     else "#9ab2c5", "[J] WERFEN  ·  BREMSE + [J] FALLE"
+                elif p.Vrak.IsSome then
+                    let hunter = p.Vrak.Value
+                    if hunter.Stage = VrakSystems.Pulling then green, "ZIEHT DIE KAPSEL HERAUS"
+                    elif hunter.Stage = VrakSystems.Leaping then green, "SPRUNG"
+                    elif p.Controls.Brake && hud.HuskNear then green, "[J] LEERES SCHIFF SCHLEUDERN"
+                    elif hunter.Rest > 0.0 then amber, "RÜSSEL ERHOLT SICH"
+                    elif hud.Ripe && Vec3.distance p.Position s.World.Enemies.[s.Target].Position <= VrakSystems.leapRange then green, "ZIEL MÜRBE  ·  [J] KAPSEL HOLEN"
+                    elif hud.Ripe then cyan, "ZIEL MÜRBE  ·  NÄHER HERAN"
+                    else "#9ab2c5", "EINSPEICHELN  ·  [J] STICHT AUCH HARTE BEUTE"
                 elif s.Target >= 0 && s.Arena.Hidden.[s.Target] then amber, "ZIEL IN DECKUNG"
                 elif not s.World.DamageEnabled && w.Hits > 0 then cyan, "ABWEHRÜBUNG"
                 elif w.Rack.Ammo = 0 then amber, "MAGAZIN LÄDT NACH"
@@ -477,6 +540,50 @@ module DuelUi =
             ctx.restore ()
             drawLock w hud
             drawThreat s.World w hud "1"
+
+    /// Marken für frei treibende Kapseln, auch schon während des Kampfs.
+    let drawCapsules (s: Duel.State) (hud: Hud) viewProj alpha =
+        if Duel.hunted s && s.Phase = Duel.Flying then
+            let pods = DuelHunter.adrift s.World |> Array.filter (fun pod -> pod.Stage = VrakSystems.Adrift)
+            if pods.Length > 0 then
+                let viewer = (Duel.activePilot s).Position
+                let nearest = pods |> Array.minBy (fun pod -> Vec3.distanceSq pod.Position viewer)
+                for pod in pods do
+                    Hud.drawCapsule hud viewProj viewer (Vec3.lerp pod.PrevPosition pod.Position alpha)
+                        (VrakSystems.driftTime - pod.Clock) (obj.ReferenceEquals(pod, nearest))
+                    if hud.Width >= 760.0 then Hud.radarCapsule hud pod.Position
+
+    /// Warnung über dem Visier: Wie mürbe du bist, ob sie springt und wie weit du sie abgerollt hast.
+    let drawSucker (s: Duel.State) (hud: Hud) =
+        let p = s.World.Player
+        if Duel.hunted s && p.Alive && s.Phase = Duel.Flying then
+            let juice = p.Juice
+            let mutable ready = 0.0
+            for enemy in s.World.Enemies do
+                if enemy.Alive then ready <- max ready (VrakCombat.ripeness enemy p)
+            let label, progress, urgent =
+                if VrakSystems.numb juice then "RÜSSEL SITZT  ·  ROLLEN MIT [Q] ODER [E]", juice.Shaken / VrakSystems.shakeRoll, true
+                elif juice.Stalked > 0.0 then "SIE SPRINGT  ·  ROLLEN MIT [Q] ODER [E]", 0.0, true
+                elif ready >= 1.0 then "HÜLLE MÜRBE  ·  ÜBER 150 m ABSTAND", 1.0, false
+                elif juice.Soft > 0.0 && ready > 0.5 then "HÜLLE WEICHT AUF", ready, false
+                else "", 0.0, false
+            if label <> "" then
+                let ctx = hud.Ctx
+                let width = min 360.0 (hud.Width - 32.0)
+                let x = hud.Width * 0.5 - width * 0.5
+                let y = if hud.Height >= 640.0 then hud.Height * 0.5 - 136.0 else 181.0
+                hud.Reserved.Add(HudLayout.rect x y width 32.0)
+                ctx.save ()
+                ctx.fillStyle <- U3.Case1 (if urgent then "rgba(64,9,12,0.92)" else "rgba(38,40,8,0.92)")
+                ctx.fillRect (x, y, width, 32.0)
+                ctx.fillStyle <- U3.Case1 (if urgent then "#ff796b" else "#d8e56a")
+                ctx.textAlign <- "center"
+                ctx.textBaseline <- "middle"
+                ctx.font <- "bold 14px ui-monospace, Consolas, monospace"
+                ctx.fillText (label, hud.Width * 0.5, y + 15.0, width - 16.0)
+                if urgent then ctx.fillStyle <- U3.Case1 "#ffe6a8"
+                ctx.fillRect (x, y + 29.0, width * min 1.0 progress, 3.0)
+                ctx.restore ()
 
     let drawCompanion (world: World) (companion: Wingman.State option) (hud: Hud) viewProj alpha =
         match companion with

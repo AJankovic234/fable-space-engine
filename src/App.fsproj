@@ -107,6 +107,7 @@
     <Compile Include="Ships/Models/MhorMesh.fs" />
     <Compile Include="Ships/Models/SkirMesh.fs" />
     <Compile Include="Ships/Models/NeshMesh.fs" />
+    <Compile Include="Ships/Models/VrakMesh.fs" />
     <Compile Include="Ships/Models/PlayerMeshes.fs" />
     <Compile Include="Ships/Studies/FighterParts.fs" />
     <Compile Include="Ships/Studies/FighterStudies.fs" />
@@ -127,6 +128,7 @@
     <Compile Include="Ships/Equipment/MhorSystems.fs" />
     <Compile Include="Ships/Equipment/SkirSystems.fs" />
     <Compile Include="Ships/Equipment/NeshSystems.fs" />
+    <Compile Include="Ships/Equipment/VrakSystems.fs" />
     <Compile Include="Game/Combat/WeaponFx.fs" />
     <Compile Include="Ships/Equipment/WraithShield.fs" />
     <Compile Include="Game/Combat/CombatCore.fs" />
@@ -144,6 +146,7 @@
     <Compile Include="Game/Combat/MhorCombat.fs" />
     <Compile Include="Game/Combat/SkirCombat.fs" />
     <Compile Include="Game/Combat/NeshCombat.fs" />
+    <Compile Include="Game/Combat/VrakCombat.fs" />
     <Compile Include="Engine/Physics/Physics.fs" />
     <Compile Include="Engine/Rendering/EngineTrails.fs" />
     <Compile Include="Game/Flight/JumpFlight.fs" />
@@ -281,6 +284,7 @@
     <Compile Include="Game/Training/DuelWeapons.fs" />
     <Compile Include="Game/Training/DuelExercises.fs" />
     <Compile Include="Game/Training/DuelTactics.fs" />
+    <Compile Include="Game/Training/DuelHunter.fs" />
     <Compile Include="Game/Training/DuelArena.fs" />
     <Compile Include="Game/Training/DuelFeedback.fs" />
     <Compile Include="Game/Training/Duel.fs" />

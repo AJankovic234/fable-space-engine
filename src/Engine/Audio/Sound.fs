@@ -150,6 +150,8 @@ module Sound =
             25: { key: "weapon_scatter",  gain: 0.92, jitter: 0.040, wet: 0.13, width: 0.10, heavy: 0.0,  heavyRate: 1.0,  pitch: 1.44, decay: 0.110, cutoff: 7600 },
             // Giftdorn der Nesh-Arakath: trockenes Spucken, zehnmal je Sekunde.
             26: { key: "weapon_repeater", gain: 0.88, jitter: 0.060, wet: 0.08, width: 0.26, heavy: 0.0,  heavyRate: 1.0,  pitch: 1.36, decay: 0.074, cutoff: 6600 },
+            // Speichel der Vrak-Ghulath: ein nasser, dumpfer Klumpen, sechsmal je Sekunde.
+            28: { key: "weapon_cryo",     gain: 0.80, jitter: 0.070, wet: 0.10, width: 0.10, heavy: 0.0,  heavyRate: 1.0,  pitch: 0.70, decay: 0.095, cutoff: 3400, resonance: 4 },
             24: { key: "weapon_rail",     gain: 0.72, jitter: 0.050, wet: 0.12, width: 0.24, heavy: 0.0,  heavyRate: 1.0,  pitch: 1.62, decay: 0.120, cutoff: 9800 },
         };
 
@@ -1487,6 +1489,51 @@ module Sound =
                     playSample("weapon_scatter", 0.30, 1.18 * jitter(0.04), 6400, 0.0, 0.18, 0.0, 300, 0.16);
                 }
             },
+            // Vrak-Ghulath: 0 Sprung, 1 Stich in harte Beute, 2 Rüssel sitzt und bricht das Cockpit auf,
+            // 3 Kapsel heraus, 4 abgeschüttelt, 5 Kapsel klebt auf dem Rücken, 6 leeres Schiff
+            // geschleudert, 7 leeres Schiff zerschellt, 8 Harz gebrochen, Kapsel frei, 9 Kapsel gerettet.
+            huntAt(kind, x, y, z) {
+                const sp = spatialize(x, y, z, 560.0, 0.0);
+                if (sp.atten <= 0.05) return;
+                const g = sp.atten, cut = f => f * sp.cutoffMul;
+                const metal = "metal_" + Math.floor(Math.random() * 5);
+                if (kind === 0) {
+                    playSample("retro_thrust", 0.34 * g, 0.72 * jitter(0.04), cut(4200), sp.pan, 0.20, 0.0);
+                    playSample("weapon_scatter", 0.22 * g, 1.34 * jitter(0.05), cut(5600), sp.pan, 0.18, 0.02, 320, 0.14);
+                } else if (kind === 1) {
+                    playSample(metal, 0.36 * g, 0.70 * jitter(0.05), cut(4400), sp.pan, 0.20, 0.0, 90, 0.26);
+                    playSample("hull_creak", 0.22 * g, 1.48 * jitter(0.05), cut(3600), sp.pan, 0.22, 0.03, 180, 0.24);
+                } else if (kind === 2) {
+                    playSample(metal, 0.32 * g, 0.54 * jitter(0.05), cut(3200), sp.pan, 0.20, 0.0, 70, 0.30);
+                    playSample("weapon_scatter", 0.26 * g, 0.62 * jitter(0.04), cut(3000), sp.pan, 0.22, 0.03, 90, 0.26);
+                    // Vier schwere Züge, jeder etwas höher: Die Kapsel löst sich aus ihrem Halter.
+                    for (let i = 0; i < 4; i++)
+                        playSample(i % 2 ? metal : "hull_creak", 0.22 * g, (0.52 + 0.09 * i) * jitter(0.05), cut(1700 + 420 * i), sp.pan, 0.24, 0.20 + 0.25 * i, 60, 0.24);
+                } else if (kind === 3) {
+                    // Die Riegel springen auf, die Luft entweicht, dann ächzt nur noch das leere Schiff.
+                    playSample(metal, 0.34 * g, 0.62 * jitter(0.04), cut(3000), sp.pan, 0.24, 0.0, 70, 0.30);
+                    playSample("airlock_open", 0.34 * g, 1.22 * jitter(0.04), cut(5200), sp.pan, 0.28, 0.03, 120, 0.70);
+                    playSample("hull_creak", 0.26 * g, 0.62 * jitter(0.05), cut(1900), sp.pan, 0.34, 0.30, 50, 0.85);
+                } else if (kind === 4) {
+                    playSample("weapon_scatter", 0.32 * g, 0.80 * jitter(0.04), cut(4200), sp.pan, 0.24, 0.0, 120, 0.24);
+                    playSample("retro_thrust", 0.18 * g, 1.10, cut(4800), sp.pan, 0.20, 0.04, 300);
+                } else if (kind === 5) {
+                    playSample(metal, 0.24 * g, 0.88 * jitter(0.05), cut(3600), sp.pan, 0.16, 0.0, 110, 0.20);
+                    playSample("weapon_cryo", 0.16 * g, 0.52 * jitter(0.05), cut(1800), sp.pan, 0.16, 0.05, 80, 0.22, 4);
+                } else if (kind === 6) {
+                    playSample("weapon_scatter", 0.30 * g, 0.54 * jitter(0.04), cut(3600), sp.pan, 0.20, 0.0, 80, 0.24);
+                    playSample("hull_creak", 0.22 * g, 1.10 * jitter(0.05), cut(3000), sp.pan, 0.22, 0.02, 140, 0.28);
+                } else if (kind === 7) {
+                    playSample("exp_crunch_" + Math.floor(Math.random() * 3), 0.24 * g, 1.24 * jitter(0.05), cut(4600), sp.pan, 0.26, 0.0);
+                    playSample(metal, 0.22 * g, 0.92 * jitter(0.06), cut(4400), sp.pan, 0.24, 0.02, 160, 0.30);
+                } else if (kind === 9) {
+                    playSample("cargo_pickup", 0.32 * g, 0.92 * jitter(0.03), cut(5600), sp.pan, 0.25, 0.0);
+                    playSample("airlock_close", 0.26 * g, 1.10 * jitter(0.03), cut(5000), sp.pan, 0.25, 0.10);
+                } else {
+                    playSample("weapon_scatter", 0.22 * g, 1.10 * jitter(0.05), cut(5200), sp.pan, 0.20, 0.0, 260, 0.14);
+                    playSample("airlock_open", 0.20 * g, 1.40 * jitter(0.04), cut(5600), sp.pan, 0.24, 0.05, 200, 0.40);
+                }
+            },
             fx(kind) {
                 if (kind === 0) {
                     // Zielaufschaltung (crisp, dezent, kein 08/15-Piepsen)
@@ -1913,6 +1960,9 @@ module Sound =
     [<Emit("$0 && $0.silkAt($1, $2, $3, $4)")>]
     let private emitSilkAt (_h: obj) (_kind: int) (_x: float) (_y: float) (_z: float) : unit = jsNative
 
+    [<Emit("$0 && $0.huntAt($1, $2, $3, $4)")>]
+    let private emitHuntAt (_h: obj) (_kind: int) (_x: float) (_y: float) (_z: float) : unit = jsNative
+
     [<Emit("$0 && $0.macroCannonAt($1, $2, $3)")>]
     let private emitMacroCannonAt (_h: obj) (_x: float) (_y: float) (_z: float) : unit = jsNative
 
@@ -2250,6 +2300,20 @@ module Sound =
     let netted s position = silk s 2 position
     let venomBurst s position = silk s 3 position
     let webTorn s = silk s 4 Vec3.zero
+
+    // Vrak-Ghulath: Sprung, Rüssel, Kapseln und leere Schiffe.
+    let private hunt (s: SoundEngine) kind (p: Vec3) =
+        if not s.Muted then
+            try emitHuntAt s.Handle kind p.X p.Y p.Z with _ -> ()
+    let pounce s position = hunt s 0 position
+    let pierced s position soft = hunt s (if soft then 2 else 1) position
+    let podTaken s position = hunt s 3 position
+    let shakenOff s position = hunt s 4 position
+    let podSeated s position = hunt s 5 position
+    let huskFlung s position = hunt s 6 position
+    let huskBroken s position = hunt s 7 position
+    let podFreed s position = hunt s 8 position
+    let podRescued s position = hunt s 9 position
 
     let macroCannonAt (s: SoundEngine) (pos: Vec3) =
         if not s.Muted then

@@ -202,16 +202,23 @@ let drawTargetPanel (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (name:
     ctx.restore ()
     drawTargetState ctx box state urgent charge
 
+/// Eine feindliche Vrak-Ghulath fliegt mit der KI der Späher, heißt und leuchtet aber nach sich selbst.
+let foeName (enemy: Ship) (brain: AiBrain) = if enemy.Vrak.IsSome then "Vrak-Ghulath" else (EnemyProfiles.profile brain.Role).Name
+let foeColor (enemy: Ship) (brain: AiBrain) = if enemy.Vrak.IsSome then "#d8e56a" else (EnemyProfiles.profile brain.Role).Color
+
 let targetPanelWithId (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Ship) (brain: AiBrain) distance closing training intercepted suffix followsPilot =
     // Asse unter den wendigen Jägern tragen ihren Rang im Namen.
     let name =
         if training then "Zieldrohne"
         elif intercepted then "NOX · " + (EnemyProfiles.pirateShip brain.Role).Name
-        elif AI.nimble brain.Role && brain.Skill >= AI.AceSkill then (EnemyProfiles.profile brain.Role).Name + " · ASS"
-        else (EnemyProfiles.profile brain.Role).Name
+        elif AI.nimble brain.Role && brain.Skill >= AI.AceSkill then foeName enemy brain + " · ASS"
+        else foeName enemy brain
     let charging = not training && brain.WeaponCharge > 0.0
     let state =
-        if training then "UNBEWAFFNET" elif brain.FiringBurst then "FEUERSALVE"
+        if training then "UNBEWAFFNET"
+        elif enemy.Vrak |> Option.exists (fun hunter -> hunter.Stage = VrakSystems.Pulling) then "RÜSSEL SITZT"
+        elif enemy.Vrak |> Option.exists (fun hunter -> hunter.Stage = VrakSystems.Leaping) then "SPRINGT"
+        elif brain.FiringBurst then "FEUERSALVE"
         elif charging then "LÄDT AUF"
         elif brain.Maneuver = AiManeuver.Reserve then "RESERVE"
         elif brain.Maneuver = AiManeuver.Line then "FEUERLINIE"
@@ -248,6 +255,19 @@ let targetPanelWithId (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (ene
             | AiState.Patrol -> "PATROUILLE" | AiState.Chase -> "ANFLUG"
     drawTargetPanel ctx box (name + suffix) distance closing enemy.Shield enemy.MaxShield enemy.Hull enemy.MaxHull
         state (charging || ((brain.FiringBurst || brain.Maneuver = AiManeuver.Tail) && followsPilot && not training)) (if charging then brain.WeaponCharge else 0.0)
+
+/// Vrak-Ghulath: Der Strich auf dem Hüllenbalken zeigt, ab wann der Rüssel durchkommt. Er wandert
+/// nach rechts, je weicher die Hülle wird. In Sprungweite ersetzt die Aufforderung das Manöver.
+let ripeness (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) share ripe crewed near =
+    let x,y,w = box.X,box.Y,box.W
+    let mark = x+w*0.5+6.0+(w*0.5-18.0)*share
+    ctx.save ()
+    fill ctx (if ripe then "#e8f27a" else "#b9c95a")
+    ctx.fillRect (mark-1.0,y+63.0,2.0,12.0)
+    ctx.restore ()
+    if ripe then
+        drawTargetState ctx box
+            (if not crewed then "MÜRBE · NIEMAND AN BORD" elif near then "MÜRBE · KAPSEL HOLEN [J]" else "MÜRBE · NÄHER HERAN") near 0.0
 
 /// Eigene Zeile über dem Manöver, damit die Salvenwarnung sichtbar bleibt.
 let subsystemRow (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Ship) piercing (part, view) =

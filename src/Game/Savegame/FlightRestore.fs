@@ -146,6 +146,9 @@ let internal loadFlight (scene: Scene) json =
         scene.Interception <- run.Interception
         scene.Score <- run.Score
         scene.Kills <- run.Kills
+        // Wie beim ersten Anflug: In den Kleinstjägern der Piraten sitzen Menschen.
+        if pirateEncounter scene then
+            for enemy in scene.World.Enemies do enemy.Juice.Crewed <- true
         scene.Trips <- run.Trips
         scene.TradeProfit <- run.Profit
         scene.DeathTimer <- 0.0

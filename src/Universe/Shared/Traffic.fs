@@ -1220,10 +1220,13 @@ module Traffic =
         b.Box(v 0. 0.84 0.5,v 0.17 0.10 0.5,MeshColor.glow 1.0 0.28 0.06 0.75)
         b.Build()
 
+    /// Platz für leere Nox-Jäger, die eine Raubwanze zurücklässt (VrakSystems.Husks).
+    let private huskRoom = 9
+
     let create renderer =
         let hulls = models |> Array.mapi (fun i model ->
             let count = rosterLimits |> Array.map (Array.sumBy (fun kind -> if int kind = i then 1 else 0)) |> Array.max
-            let count = if i >= int ShipClass.Hornisse && i <= int ShipClass.Moskito then max 2 count else count
+            let count = if i >= int ShipClass.Hornisse && i <= int ShipClass.Moskito then max 2 count + huskRoom else count
             if isStealth model then StealthSkin.batch renderer model.Drives model.Radius count (model.Mesh ())
             else
                 let batch = Renderer.createBatch renderer (Renderer.createMesh renderer (model.Mesh ())) count Opaque

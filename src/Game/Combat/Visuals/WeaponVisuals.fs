@@ -33,6 +33,12 @@ module WeaponVisuals =
           Snares: InstanceBatch
           Cocoons: InstanceBatch
           Filaments: InstanceBatch
+          /// Speichel, Rüssel, Harz und Rettungskapseln der Vrak-Ghulath, dazu was über die wächst.
+          Gobs: InstanceBatch
+          Rostra: InstanceBatch
+          Resin: InstanceBatch
+          Pods: InstanceBatch
+          Grafts: InstanceBatch
           /// Säule des Schlunds. Additiv und deshalb nicht in `each`: nach den Leuchtspuren zeichnen.
           Column: InstanceBatch }
 
@@ -57,6 +63,11 @@ module WeaponVisuals =
           Snares = batch (NeshMesh.snare ()) (4 * NeshSystems.Spread)
           Cocoons = batch (NeshMesh.cocoon ()) 20
           Filaments = batch (NeshMesh.filament ()) 96
+          Gobs = batch (VrakMesh.gob ()) 320
+          Rostra = batch (VrakMesh.rostrum ()) 8
+          Resin = batch (VrakMesh.resin ()) 64
+          Pods = batch (VrakMesh.pod ()) (4 * VrakSystems.Pods)
+          Grafts = batch (VrakMesh.graft ()) (4 * VrakSystems.Pods)
           Column = Renderer.createBatch renderer (Renderer.createMesh renderer (ProceduralMeshes.beamColumn ())) 16 Additive }
 
     let each action hardware =
@@ -74,6 +85,11 @@ module WeaponVisuals =
         action hardware.Snares
         action hardware.Cocoons
         action hardware.Filaments
+        action hardware.Gobs
+        action hardware.Rostra
+        action hardware.Resin
+        action hardware.Pods
+        action hardware.Grafts
 
     let private line frame (a: Vec3) (b: Vec3) width (color: Vec3) power =
         let d = b - a
@@ -126,6 +142,8 @@ module WeaponVisuals =
             data.[9] <- float32 (k*c.G)
             data.[10] <- float32 (k*c.B)
             data.[11] <- float32 ((ship.LastLaserGuns ||| (ship.LastLaserGuns >>> 2) ||| (ship.LastLaserGuns >>> 4)) &&& 3)
+
+    let private mixed (a: float) (b: float) t = a + (b - a) * t
 
     let private radial (right: Vec3) (up: Vec3) angle =
         right * cos angle + up * sin angle
@@ -315,7 +333,7 @@ module WeaponVisuals =
             let style = CombatVfx.styleOf CombatVfx.OwnerPlayer true (ship.Overdrive > 0.0) false 0 effect
             let c = Vec3(style.R,style.G,style.B)
             // Die Werfer der Alien-Jäger sind gewachsen: ohne Rohr, nur mit Glut im Schlund.
-            let grown = ship.ShotEffect = ShipBreakup.Cause.Particle || ship.ShotEffect = ShipBreakup.Cause.Sickle || ship.ShotEffect = ShipBreakup.Cause.Thorn
+            let grown = ship.ShotEffect = ShipBreakup.Cause.Particle || ship.ShotEffect = ShipBreakup.Cause.Sickle || ship.ShotEffect = ShipBreakup.Cause.Thorn || ship.ShotEffect = ShipBreakup.Cause.Spit
             let barrels = if visible && not grown then Some (OutfitVisuals.barrels outfit effect) else None
             let forward = Quat.forward rotation
             let gun i (socket: Vec3) =
@@ -645,6 +663,187 @@ module WeaponVisuals =
                 let thick = 0.055 + 0.0006 * gap
                 strand hardware (pa + out * (a.Radius * 0.45)) (pb + out * (b.Radius * 0.45)) sag thick 6
             line frame pa pb 0.34 silver (0.22 + 0.12 * sin (frame.Now * 9.0))
+
+    // ---------------------------------------------------------------------------------
+    //  Vrak-Ghulath: Speichel, Rüssel, Kapseln und leere Schiffe
+    // ---------------------------------------------------------------------------------
+
+    /// So groß ist eine Rettungskapsel gegenüber ihrem Modell: knapp 1,8 m.
+    let private podSize = 0.75
+
+    let private bile = Vec3(1.55, 1.85, 0.16)
+    let private hotBile = Vec3(2.3, 2.5, 0.75)
+
+    /// Ein fliegender Klumpen. Er wabbelt und zieht zwei Tropfen und einen dünnen Faden nach.
+    let spit frame hardware seed (tip: Vec3) (velocity: Vec3) flown =
+        let speed = max 1.0 (Vec3.length velocity)
+        let course = velocity * (1.0 / speed)
+        let size = 0.40 * min 1.0 (0.35 + flown * 7.0)
+        let sway = 0.16 * sin (frame.Now * 31.0 + seed)
+        let q = Quat.lookRotation course Vec3.up
+        InstanceBatch.push hardware.Gobs (tip - course * size) q (Vec3(size * (1.0 + sway), size * (1.0 - sway), size * 1.55)) 1.0 1.0 1.0 0.35
+        let tail = speed * flown
+        if frame.Detail && tail > 3.0 then
+            let side = radial (Quat.right q) (Quat.up q) seed
+            for i in 1 .. 2 do
+                let back = 1.6 * float i + 0.4 * sin (seed * 3.0 + float i)
+                InstanceBatch.push hardware.Gobs (tip - course * back + side * (0.16 * float i)) q (Vec3.one * (size * (0.46 - 0.12 * float i))) 1.0 1.0 1.0 0.3
+        if tail > size then line frame tip (tip - course * min 5.5 tail) 0.20 bile 0.30
+        glow frame (tip - course * size) 1.1 bile 0.34
+
+    /// Was der Raubwanze gehört, aber nicht an ihr hängen muss: Kapseln auf dem Rücken und im Freien
+    /// und die leeren Schiffe. `hull` nennt zu einem Modell seinen Batch und seinen Maßstab.
+    let private haul frame hardware (state: VrakSystems.State) (at: Vec3 -> Vec3) rotation alpha outside (hull: int -> (InstanceBatch * float) option) =
+        let ease x = let x = max 0.0 (min 1.0 x) in x * x * (3.0 - 2.0 * x)
+        let place seat =
+            let yaw = [| 0.0; 0.20; -0.20 |].[seat]
+            at ShipHardpoints.vrakBack.[seat],
+            rotation * Quat.fromAxisAngle Vec3.unitY yaw * Quat.fromAxisAngle Vec3.unitX (if seat = 0 then 0.06 else 0.03) * Quat.fromAxisAngle Vec3.unitZ (-0.32 * float (sign yaw))
+        let capsule p q size =
+            InstanceBatch.push hardware.Pods p q (Vec3.one * (podSize * size)) 1.0 1.0 1.0 0.0
+            // Der Peilsender blinkt weiter, auch wenn keiner mehr kommt.
+            if frame.Now * 0.9 % 1.0 < 0.14 then glow frame (p + Quat.rotateVec3 q (Vec3(0.0, 0.54, 0.67) * podSize)) 0.7 (Vec3(2.2, 0.36, 0.10)) 0.8
+        for pod in state.Pod do
+            let free = Vec3.lerp pod.PrevPosition pod.Position alpha
+            match pod.Stage with
+            | VrakSystems.Gone -> ()
+            | VrakSystems.Worn ->
+                if outside then
+                    let p, q = place pod.Seat
+                    capsule p q 1.0
+                    // In der ersten Viertelminute wächst alles darüber. Dünnes Harz wird dunkel.
+                    let grown = ease ((pod.Clock - VrakSystems.fetchTime) / 14.0)
+                    let kept = pod.Strength / max 1.0 pod.Full
+                    let tone = 0.35 + 0.65 * kept
+                    InstanceBatch.push hardware.Grafts p q (Vec3.one * (podSize * mixed 0.90 1.0 (max 0.35 grown))) tone tone tone 0.0
+            | VrakSystems.Fetched ->
+                let k = ease (pod.Clock / VrakSystems.fetchTime)
+                let spot, turn = place pod.Seat
+                let p = Vec3.lerp free spot k
+                if outside || k < 0.7 then
+                    capsule p (Quat.slerp pod.Rotation turn k) 1.0
+                    // Klebfäden ziehen sie heran.
+                    for x in [ -0.9; 0.0; 0.9 ] do line frame (at (Vec3(x, 0.45, 1.3))) p 0.12 bile (0.7 * (1.0 - k))
+            | VrakSystems.Stowed ->
+                // Im Rücken ist kein Platz mehr: Sie rutscht hinten in den Sack.
+                let k = ease (pod.Clock / VrakSystems.stowTime)
+                let sack = at (Vec3(0.0, 0.25, 3.1))
+                let p = Vec3.lerp free sack k
+                if outside then
+                    capsule p (Quat.slerp pod.Rotation rotation k) (1.0 - 0.85 * k * k)
+                    glow frame sack 2.6 bile (0.7 * sin (3.1415927 * k))
+            | _ ->
+                capsule free pod.Rotation 1.0
+                // Weißes Blitzlicht wie bei jeder Rettungskapsel: Hier treibt jemand, den man holen kann.
+                if frame.Now * 1.1 % 1.0 < 0.16 then
+                    // Von nahem ein kleiner Blitz am Sender, auf Entfernung gleich groß im Bild und damit zu finden.
+                    let lamp, far = free + Quat.rotateVec3 pod.Rotation (Vec3(0.0, 0.62, 0.67) * podSize), Vec3.distance frame.Eye free
+                    glow frame lamp (max 0.45 (0.010 * far)) (Vec3(2.6, 2.7, 2.8)) 1.0
+                    glow frame lamp (max 1.3 (0.028 * far)) (Vec3(0.75, 0.80, 0.90)) 0.6
+                    Lights.addPoint frame.Lights free.X free.Y free.Z 16.0 0.95 0.97 1.0 1.4
+        for husk in state.Husk do
+            if husk.Stage <> VrakSystems.Gone then
+                match hull husk.Skin with
+                | Some (batch: InstanceBatch, scale) when batch.Count < batch.Capacity ->
+                    let p = Vec3.lerp husk.PrevPosition husk.Position alpha
+                    let q = husk.Rotation
+                    // Ohne Strom ist das Schiff dunkel. Nur ein Notlicht im aufgebrochenen Cockpit blinkt noch.
+                    let dim = mixed 1.0 0.50 (ease (husk.Clock / 0.8))
+                    let tone = if husk.Stage = VrakSystems.Adrift then dim else 0.62
+                    InstanceBatch.push batch p q (Vec3.one * scale) tone (tone * 0.95) (tone * 0.88) 0.0
+                    let hole = p + Quat.rotateVec3 q husk.Wound
+                    let size = 0.10 * husk.Span
+                    for x, z, part in [ 0.30, 0.15, 0.42; -0.34, -0.10, 0.36; 0.05, 0.42, 0.30 ] do
+                        InstanceBatch.push hardware.Resin (hole + Quat.rotateVec3 q (Vec3(x * size, -0.10 * size, z * size))) q (Vec3(part, 0.6 * part, part) * size) 0.8 0.8 0.8 0.0
+                    if (frame.Now * 1.3 + 0.17 * husk.Span) % 1.0 < 0.22 then glow frame hole (0.9 * size + 0.5) (Vec3(2.4, 0.22, 0.06)) 0.75
+                    match husk.Stage with
+                    | VrakSystems.Fetched ->
+                        for x in [ -1.1; 1.1 ] do line frame (at (Vec3(x, 0.45, -1.2))) p 0.16 bile 0.75
+                        glow frame p (0.6 * husk.Span) bile 0.25
+                    | VrakSystems.Flung ->
+                        line frame p (p - Vec3.normalize husk.Velocity * min 16.0 husk.Flown) 0.34 bile 0.40
+                        glow frame p (0.6 * husk.Span) bile 0.30
+                    | _ -> ()
+                | _ -> ()
+
+    /// Der Rüssel zeigt in Ruhe nach vorn. Im Sprung streckt er sich, am Rücken der Beute klappt er
+    /// nach unten und zieht die Kapsel aus dem Cockpit. Dazu alles aus `haul`.
+    let sucker frame hardware (ship: Ship) (position: Vec3) (rotation: Quat) alpha outside hull =
+        let at socket = position + Quat.rotateVec3 rotation socket
+        // Kapseln und leere Schiffe treiben weiter, auch wenn sie selbst schon tot ist.
+        ship.Vrak |> Option.iter (fun state -> haul frame hardware state at rotation alpha (outside && ship.Alive) hull)
+        match ship.Vrak with
+        | Some state when ship.Alive ->
+            let forward = Quat.forward rotation
+            let ease x = let x = max 0.0 (min 1.0 x) in x * x * (3.0 - 2.0 * x)
+            let since = frame.Now - ship.LastLaserAt
+            let spat = if Ship.drools ship then CombatVfx.muzzleLight CombatVfx.spitStyle since else 0.0
+            let pulling = state.Stage = VrakSystems.Pulling
+            let pump = if pulling then sin (frame.Now * 15.0) else 0.0
+            let pitch, length =
+                match state.Stage with
+                | VrakSystems.Leaping -> mixed ShipHardpoints.vrakDroop -0.05 (ease (state.Clock / 0.18)), mixed ShipHardpoints.vrakBeak 2.5 (ease (state.Clock / 0.25))
+                | VrakSystems.Pulling -> mixed -0.05 -1.10 (ease (state.Clock / 0.20)), 1.85 + 0.10 * pump
+                | _ ->
+                    // Nach dem Fang klappt er langsam zurück, beim Speien zuckt er.
+                    let back = ease (state.Rest / 0.8 - 0.4)
+                    ShipHardpoints.vrakDroop - 0.35 * back + 0.015 * sin (frame.Now * 1.7), ShipHardpoints.vrakBeak * (1.0 - 0.07 * spat)
+            let turn = rotation * Quat.fromAxisAngle Vec3.unitX pitch
+            let along = Quat.forward turn
+            let jaw = at ShipHardpoints.vrakJaw
+            let tip = jaw + along * length
+            if outside then
+                let thick = 1.62 * (1.0 + 0.10 * pump + 0.06 * spat)
+                InstanceBatch.push hardware.Rostra jaw turn (Vec3(thick, thick, length)) 1.0 1.0 1.0 (if pulling then 0.30 else 0.0)
+            if spat > 0.0 then
+                flash frame ShipBreakup.Cause.Spit tip rotation 1.1 spat bile
+                Lights.addPoint frame.Lights tip.X tip.Y tip.Z 8.0 0.85 1.0 0.12 (0.9 * spat)
+            if state.Stage = VrakSystems.Leaping then
+                // Im Sprung brennen die Fangarme an den Klebtropfen, dahinter reißt die Spur auf.
+                let k = ease (state.Clock / 0.15)
+                for side in [ -1.0; 1.0 ] do
+                    let paw = at (Vec3(side * 1.62, -0.05, -3.95))
+                    glow frame paw 1.3 bile (0.9 * k)
+                    line frame paw (paw - forward * (9.0 * k)) 0.18 bile (0.5 * k)
+                glow frame tip 1.0 hotBile (0.8 * k)
+                Lights.addPoint frame.Lights tip.X tip.Y tip.Z 14.0 0.85 1.0 0.12 (1.6 * k)
+            if pulling then
+                let k = min 1.0 (state.Clock / 0.25)
+                // Zuerst bricht das Cockpit auf, dann hebt sich die Kapsel heraus.
+                let up = Quat.up rotation
+                let out = ease ((state.Clock / max 0.1 state.Span - 0.45) / 0.55)
+                if out > 0.0 then
+                    InstanceBatch.push hardware.Pods (tip + up * mixed -0.95 0.30 out) (rotation * Quat.fromAxisAngle Vec3.unitZ (0.10 * pump)) (Vec3.one * podSize) 1.0 1.0 1.0 0.0
+                // Treibstoff und Kühlmittel laufen in Schüben den Rüssel hinauf.
+                for i in 0 .. 4 do
+                    let f = (frame.Now * 2.3 + float i / 5.0) % 1.0
+                    let bead = tip + (jaw - tip) * f
+                    glow frame bead (0.55 + 0.35 * sin (3.1415927 * f)) hotBile (0.75 * k * sin (3.1415927 * f))
+                glow frame tip (1.6 + 0.3 * pump) bile (0.8 * k)
+                Lights.addPoint frame.Lights tip.X tip.Y tip.Z 12.0 0.95 1.0 0.14 (1.8 * k * (0.8 + 0.2 * pump))
+        | _ -> ()
+
+    /// Speichel auf der Beute: Klumpen, die an der Hülle kleben und sie anfressen.
+    let soaked frame hardware (ship: Ship) (position: Vec3) (rotation: Quat) =
+        let juice = ship.Juice
+        if ship.Alive && (juice.Soft > 0.0 || juice.Acid > 0.0) then
+            let size = 0.26 + 0.035 * min 12.0 ship.Radius
+            let bite = min 1.0 (juice.Acid / 40.0)
+            for i in 0 .. VrakSystems.Blobs - 1 do
+                let left = juice.Sizes.[i]
+                if left > 0.02 then
+                    let local = juice.Spots.[i]
+                    let out = Vec3.normalize (local - ship.ObbCenter + Vec3(0.0, 0.001, 0.0))
+                    let p = position + Quat.rotateVec3 rotation (local * 0.94)
+                    let q = rotation * Quat.lookRotation out (if abs out.Y > 0.9 then Vec3.unitX else Vec3.unitY)
+                    let beat = 1.0 + 0.10 * sin (frame.Now * 6.0 + float i * 1.9)
+                    let s = size * left * beat
+                    // Flach auf der Haut, vom Fahrtwind nach hinten gezogen.
+                    InstanceBatch.push hardware.Gobs p q (Vec3(s * 1.25, s * 1.25, s * 0.45)) 1.0 1.0 1.0 (0.2 + 0.3 * bite)
+                    if bite > 0.05 then glow frame p (1.2 + 0.6 * juice.Soft) bile (0.30 * bite * left * beat)
+            if bite > 0.1 then
+                let c = position + Quat.rotateVec3 rotation ship.ObbCenter
+                Lights.addPoint frame.Lights c.X c.Y c.Z (ship.Radius * 2.5) 0.85 1.0 0.12 (0.8 * bite)
 
     /// Verzweigte Entladung oder ortsfeste, nach außen wachsende Eiskristalle.
     let private branches frame p right up radius seed frost power =

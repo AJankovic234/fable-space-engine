@@ -90,7 +90,7 @@ module DuelFeedback =
             match event with
             | PlayerHitFrom direction when pilot.Team = Team.Player -> state.Kick <- direction * -1.0
             | ShipHit (Team.Wingman,_,_,hull,_,_) when hull > 1e-6 -> report <- "Hüllentreffer! Hol ihn mir vom Heck!"
-            | EnemyShieldLost (slot,_) when not hidden.[slot] -> report <- sprintf "Späher %d ohne Schild. Jetzt!" (slot+1)
+            | EnemyShieldLost (slot,_) when not hidden.[slot] -> report <- sprintf "%s %d ohne Schild. Jetzt!" (DuelHunter.label world.Enemies.[slot]) (slot+1)
             | ShipHit _ | LaserFired _ -> close <- true
             | _ -> ()
         if close then state.CombatUntil <- time + 5.0

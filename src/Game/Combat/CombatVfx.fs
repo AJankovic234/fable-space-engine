@@ -277,6 +277,15 @@ module CombatVfx =
 
     let thornStyle = { style 0.80 1.12 1.75 0.24 5.0 1.7 1.3 with Flash = 0.05 }
 
+    /// Speichel der Vrak-Ghulath. Er fliegt als zäher Klumpen mit eigenem Modell.
+    [<Literal>]
+    let LookSpit = 16
+
+    [<Literal>]
+    let SpitEffect = 28
+
+    let spitStyle = { style 1.50 1.80 0.16 0.42 4.0 2.1 1.7 with Flash = 0.07 }
+
     /// Gemessen von der Spitze bis zum letzten Teilchen. Auch bei langsamen
     /// Bildraten soll sich die Spur erst auf dem schon geflogenen Weg aufbauen.
     let trailLength look fullLength travel =
@@ -320,6 +329,7 @@ module CombatVfx =
         elif effect = SickleEffect then sickleStyle
         elif effect = BarbEffect then barbStyle
         elif effect = ThornEffect then thornStyle
+        elif effect = SpitEffect then spitStyle
         elif w >= 0 then weaponStyles.[w] else boltStyles.[boltStyleId owner playerTeam overdrive focus role]
 
     /// Bildsprache eines Bolts mit seiner Wirkung.
@@ -330,6 +340,7 @@ module CombatVfx =
         elif effect = LanceEffect then LookLance
         elif effect = SickleEffect then LookSickle
         elif effect = ThornEffect then LookThorn
+        elif effect = SpitEffect then LookSpit
         elif w >= 0 then weaponLooks.[w] else boltLook wingman enemy pirates
 
     /// Rueckstoss der Kamera beim eigenen Schuss, in Einheiten von Camera.shakeRotation.
@@ -340,6 +351,7 @@ module CombatVfx =
         | SickleEffect -> 0.12
         | BarbEffect -> 0.22
         | ThornEffect -> 0.03
+        | SpitEffect -> 0.06
         | 6 -> 0.35
         | 7 -> 0.2
         | 9 -> 0.45

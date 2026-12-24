@@ -19,6 +19,8 @@ module ShipBreakup =
         | Barb = 25
         // Nesh-Arakath: Giftdorn und Schaden, den ein vernähtes Schiff von seinem Nachbarn erbt.
         | Thorn = 26 | Silk = 27
+        // Vrak-Ghulath: Speichel mit seiner Säure, Stich des Rüssels und geschleudertes leeres Schiff.
+        | Spit = 28 | Rostrum = 29 | Husk = 30
     type Hull = Drone = 0 | Fighter = 1 | Heavy = 2 | Capital = 3
 
     type Fragment =
@@ -77,6 +79,7 @@ module ShipBreakup =
         | Cause.Sickle -> Vec3(0.45, 3.6, 2.1)
         | Cause.Barb -> Vec3(3.7, 0.52, 0.30)
         | Cause.Thorn | Cause.Silk -> Vec3(1.5, 2.2, 3.6)
+        | Cause.Spit | Cause.Rostrum -> Vec3(2.7, 3.2, 0.25)
         | Cause.Scout | Cause.Hostile -> Vec3(3.6, 0.25, 0.14)
         | Cause.Torpedo | Cause.Battery -> Vec3(3.9, 1.1, 0.12)
         | _ -> Vec3(3.2, 1.6, 0.38)
@@ -102,6 +105,7 @@ module ShipBreakup =
         | Cause.Sickle -> Vec3(0.09, 0.66, 0.40)
         | Cause.Barb -> Vec3(0.86, 0.12, 0.06)
         | Cause.Thorn | Cause.Silk -> Vec3(0.30, 0.46, 0.78)
+        | Cause.Spit | Cause.Rostrum -> Vec3(0.58, 0.70, 0.06)
         | _ -> Vec3.zero
 
     // Ein Stück Außenhaut mit versteifter Rückseite und glühender Bruchkante.

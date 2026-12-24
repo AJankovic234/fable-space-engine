@@ -24,6 +24,9 @@ module Duel =
           mutable HitParts: int
           mutable SystemsLost: int
           mutable LostParts: int
+          /// Menschen, die eine feindliche Vrak-Ghulath auf dem Rücken hatte, und davon gerettete.
+          mutable Captives: int
+          mutable Rescued: int
           /// Störungen am Ende des letzten Schritts, damit jeder Ausfall genau einmal zählt.
           mutable EnemyFaults: int
           mutable PlayerFaults: int }
@@ -40,6 +43,8 @@ module Duel =
           Weapons: DuelWeapons.State
           Cues: CombatCues.State
           Tactics: DuelTactics.State
+          /// Leer gegen Späher, sonst je Gegner der Jagdinstinkt einer Vrak-Ghulath.
+          Hunters: DuelHunter.Pilot[]
           Arena: DuelArena.State
           Feedback: DuelFeedback.State
           Exercise: DuelExercises.State option
@@ -55,10 +60,12 @@ module Duel =
           mutable MatchSpeed: bool
           mutable Shots: int
           mutable Hits: int
+          /// Wann der Kampf entschieden war, -1 vorher. Danach dürfen noch Kapseln geborgen werden.
+          mutable Decided: float
           mutable FinishDelay: float
           mutable FinishTime: float }
 
-    let private hullNames = [| "Kutter"; "Lastkahn"; "Sperber"; "Eisvogel"; "Sturmfalke"; "Sozialraupe"; "Khar-Vulkath"; "Zhir-Ikath"; "Mhor-Ghalath"; "Skir-Uzath"; "Nesh-Arakath" |]
+    let private hullNames = [| "Kutter"; "Lastkahn"; "Sperber"; "Eisvogel"; "Sturmfalke"; "Sozialraupe"; "Khar-Vulkath"; "Zhir-Ikath"; "Mhor-Ghalath"; "Skir-Uzath"; "Nesh-Arakath"; "Vrak-Ghulath" |]
 
     let shipName hull = if hull >= 0 && hull < hullNames.Length then hullNames.[hull] else "Wraith"
 
@@ -72,6 +79,7 @@ module Duel =
         elif hull = ShipCatalog.Mhor then "Schlund"
         elif hull = ShipCatalog.Skir then "Sehnenstachel"
         elif hull = ShipCatalog.Nesh then "Giftdornen"
+        elif hull = ShipCatalog.Vrak then "Speichel"
         else kitName kit
 
     let missileName missile = missileNames.[max 0 (min 2 missile)]
@@ -81,6 +89,7 @@ module Duel =
 
     let missileFor hull missile =
         if hull = ShipCatalog.Nesh then (if missile = 1 then "Wurfnetz Mk II" else "Wurfnetz")
+        elif hull = ShipCatalog.Vrak then (if missile = 1 then "Rüssel Mk II" else "Rüssel")
         elif spores hull && missile = 0 then MissileProfiles.spore.Name else missileName missile
 
     /// 0 Abfangrakete oder Sporentorpedo, 1 Mk II mit größerem Magazin wie im Hauptspiel, 2 Späherrakete.
@@ -104,6 +113,9 @@ module Duel =
         match s.Wing with
         | Some wing when not s.World.Player.Alive && wing.Ship.Alive -> wing.Ship
         | _ -> s.World.Player
+
+    /// Jagt hier eine Vrak-Ghulath?
+    let hunted s = s.Hunters.Length > 0
 
     let remaining s = s.World.Enemies |> Array.sumBy (fun ship -> if ship.Alive then 1 else 0)
 
@@ -141,11 +153,25 @@ module Duel =
         brain.AlertRange <- 400.0 + 225.0 * brain.Skill
         brain
 
-    let private createSized scouts hull kit missile skill experimental paired style belt =
+    /// Macht aus dem Späher eine Vrak-Ghulath mit den Werten aus der Werft und Gefangenen auf dem Rücken.
+    let private infest count (brain: AiBrain) (enemy: Ship) =
+        let position, rotation = enemy.Position, enemy.Rotation
+        Mission.resetPlayer enemy
+        DuelFlight.configureLoadout enemy ShipCatalog.Vrak 0 (PilotSkills.create ())
+        Ship.reset enemy position rotation
+        enemy.ShieldRechargeDelay <- 6.0 * ShipCatalog.hullDelay ShipCatalog.Vrak 0 / Combat.ShieldRegenDelay
+        // Sie fliegt wie ein Schiff aus der Werft und kann sich selbst aus Netz und Rüssel rollen.
+        enemy.PilotProfile <- true
+        enemy.Juice.Skin <- VrakSystems.yardSkin ShipCatalog.Vrak
+        enemy.Velocity <- Quat.forward enemy.Rotation * 42.0
+        DuelHunter.load enemy (DuelHunter.carried count)
+        AI.reset brain enemy DuelArena.origin
+
+    let private createSized hunters scouts hull kit missile skill experimental paired style belt =
         let world = World.create scouts
         let player = world.Player
         // Abseits der Stationskollision. Ausrichtung und Anflugtempo bleiben reproduzierbar.
-        let origin = Vec3(0.0, 8000.0, 0.0)
+        let origin = DuelArena.origin
         DuelFlight.configureLoadout player hull kit (PilotSkills.create ())
         Ship.reset player origin Quat.identity
         // Im Einzelkampf hat das Schild zwischen zwei Anflügen länger Zeit als im Schwarm.
@@ -168,21 +194,37 @@ module Duel =
         player.Nesh |> Option.iter (fun state ->
             NeshSystems.provision state (missile = 1) false
             NeshSystems.reset state)
+        player.Vrak |> Option.iter (fun state -> VrakSystems.provision state (missile = 1) false)
+        if hunters > 0 then
+            for slot in 0 .. hunters - 1 do infest hunters brains.[slot] world.Enemies.[slot]
+            // Holt sie eine Kapsel, bleibt das leere Schiff zurück.
+            player.Juice.Skin <- VrakSystems.yardSkin hull
+            wing |> Option.iter (fun mate -> mate.Ship.Juice.Skin <- VrakSystems.yardSkin 2)
         { World = world; Brains = brains; Hull = hull; Kit = kit; Missile = missile; Skill = skill; Experimental = experimental
           Wing = wing; Weapons = weapons; Cues = CombatCues.create world.Enemies.Length
           Tactics = DuelTactics.create style world.Enemies.Length
+          Hunters = DuelHunter.create hunters
           Arena = DuelArena.create world belt
           Feedback = DuelFeedback.create world
           Exercise = None; Target = 0; NoAttackerUntil = 0.0
-          Report = { Exposed = 0.0; SystemsHit = 0; HitParts = 0; SystemsLost = 0; LostParts = 0; EnemyFaults = 0; PlayerFaults = 0 }
+          Report = { Exposed = 0.0; SystemsHit = 0; HitParts = 0; SystemsLost = 0; LostParts = 0; EnemyFaults = 0; PlayerFaults = 0
+                     Captives = hunters * DuelHunter.carried hunters; Rescued = 0 }
           Phase = Briefing; CountdownLeft = 3.0; BoostReserve = 1.0; BoostLocked = false; BoostRest = 0.0
-          Drift = false; MatchSpeed = false; Shots = 0; Hits = 0; FinishDelay = 0.0; FinishTime = 0.0 }
+          Drift = false; MatchSpeed = false; Shots = 0; Hits = 0; Decided = -1.0; FinishDelay = 0.0; FinishTime = 0.0 }
 
     /// Ein Kampf gegen die Fregatte Mhor-Ghalath wäre zu zweit schnell vorbei: Sie bekommt vier Späher.
-    /// Die Nesh-Arakath bekommt zwei, damit ihr Netz etwas zusammenzunähen hat.
+    /// Die Nesh-Arakath bekommt zwei, damit ihr Netz etwas zusammenzunähen hat, die Vrak-Ghulath
+    /// ebenso: Das leere Schiff des ersten schleudert sie auf den zweiten.
     let createLoadout hull kit missile skill experimental paired style belt =
-        let scouts = if hull = ShipCatalog.Mhor then 4 elif paired || hull = ShipCatalog.Nesh then 2 else 1
-        createSized scouts hull kit missile skill experimental paired style belt
+        let scouts = if hull = ShipCatalog.Mhor then 4 elif paired || hull = ShipCatalog.Nesh || hull = ShipCatalog.Vrak then 2 else 1
+        createSized 0 scouts hull kit missile skill experimental paired style belt
+
+    /// Gegen eine Vrak-Ghulath, mit der Fregatte gegen zwei. Zu zweit kommt ein Späher mit ihr: Zwei
+    /// Wanzen holen erst Falke 2 heraus und fallen dann gemeinsam über dich her. Sie jagt auf ihre
+    /// eigene Art, Kampfstil und Pilotentyp der Späher gelten für sie nicht.
+    let createHunt hull kit missile skill experimental paired belt =
+        let hunters = if hull = ShipCatalog.Mhor then 2 else 1
+        createSized hunters (if paired then 2 else hunters) hull kit missile skill experimental paired 0 belt
 
     let createScenario hull skill experimental paired style belt =
         createLoadout hull 0 0 skill experimental paired style belt
@@ -191,7 +233,7 @@ module Duel =
 
     /// Im freien Training gilt die Auswahl für beide Späher.
     let setPersonality (s: State) (selection: int) =
-        if s.Exercise.IsNone && s.Phase = Briefing then
+        if s.Exercise.IsNone && s.Phase = Briefing && not (hunted s) then
             let kind = if selection >= 1 && selection <= 4 then enum<PilotPersonality.Kind> selection else PilotPersonality.Kind.Standard
             for brain in s.Brains do PilotPersonality.set brain.Personality kind
 
@@ -199,8 +241,8 @@ module Duel =
 
     let createExercise hull lesson =
         // Augen und Brut der Fregatte schössen die Übungsziele von selbst ab. Geübt wird im Sperber.
-        // Die Raketenübung braucht eine Aufschaltung, die das Wurfnetz nicht hat.
-        let hull = if hull = ShipCatalog.Mhor || (hull = ShipCatalog.Nesh && lesson = DuelExercises.Lesson.Rockets) then 2 else hull
+        // Die Raketenübung braucht eine Aufschaltung, die Wurfnetz und Rüssel nicht haben.
+        let hull = if hull = ShipCatalog.Mhor || ((hull = ShipCatalog.Nesh || hull = ShipCatalog.Vrak) && lesson = DuelExercises.Lesson.Rockets) then 2 else hull
         let s = createMatch hull 0 true (lesson = DuelExercises.Lesson.Wing || lesson = DuelExercises.Lesson.Counter)
         let exercise = DuelExercises.create s.World s.Brains lesson
         s.World.Player.Systems.Enabled <- false
@@ -261,6 +303,30 @@ module Duel =
 
     let resume s =
         if s.Phase = Paused then s.Phase <- if s.CountdownLeft > 0.0 then Countdown else Flying
+
+    /// Sekunden, die du deiner Kapsel noch hinterhersiehst, wenn sie an ihrem Rücken klebt.
+    [<Literal>]
+    let CarriedOff = 2.8
+
+    /// Ob ein Pilot, der mit dem Sprung zu rollen beginnt, sie von diesem Schiff noch abschütteln kann.
+    /// Gerechnet mit der Zugdauer eines Asses und einer halben Sekunde bis zur vollen Rollrate.
+    let canShake (ship: Ship) =
+        ship.MaxRollRate * ship.RollAgility * (VrakSystems.pullTime ship.Radius - 0.1) >= VrakSystems.shakeRoll
+
+    /// Alle Gegner sind weg, und es treiben noch Menschen, die jemand holen kann.
+    let rescuing s =
+        s.Phase = Flying && hunted s && remaining s = 0 && (activePilot s).Alive && (DuelHunter.adrift s.World).Length > 0
+
+    /// Deine Kapsel ist am Rüssel, die Runde ist verloren.
+    let private carriedOff s =
+        hunted s && not (activePilot s).Alive && s.World.Player.Juice.Hollow && s.World.Time < s.Decided + CarriedOff
+
+    /// Beendet die Bergung vorzeitig. Wer noch treibt, bleibt zurück.
+    let leave s =
+        if rescuing s then
+            s.Phase <- Debrief
+            s.FinishTime <- s.Decided
+            s.FinishDelay <- 0.0
 
     let private throttleAxis s input =
         if s.Experimental then DuelFlight.throttleAxis input else Input.throttleChange input
@@ -413,16 +479,26 @@ module Duel =
             match s.Wing with
             | Some wing ->
                 Wingman.update world wing s.Target dt
+                // Sitzt du selbst in einer der Kapseln, holt dich Falke 2.
+                if not world.Player.Alive && rescuing s then DuelHunter.fetch world wing.Ship
             | None -> ()
             match s.Exercise with
             | Some exercise -> DuelExercises.flyTargets exercise world s.Brains
             | None ->
                 DuelTactics.update s.Tactics world s.Brains (Some s.Weapons.Rack) dt
+                DuelHunter.update s.Hunters world s.Brains dt
                 DuelArena.navigate s.Arena world s.Wing s.Brains
             // Die Brut der Fregatte geht zuerst auf das erfasste Ziel.
             world.Player.Mhor |> Option.iter (fun mother -> mother.Favored <- s.Target)
             world.Player.Nesh |> Option.iter (fun weaver -> weaver.Favored <- s.Target)
+            world.Player.Vrak |> Option.iter (fun hunter -> hunter.Favored <- s.Target)
             Physics.stepWithPilot world dt (fun p t -> DuelFlight.step p s.Hull s.Experimental s.Drift x y t)
+            // Der Blick bleibt am leeren Schiff, das ohne dich weitertreibt.
+            if carriedOff s then
+                let wreck = world.Player
+                wreck.PrevPosition <- wreck.Position
+                wreck.PrevRotation <- wreck.Rotation
+                wreck.Position <- wreck.Position + wreck.Velocity * (0.6 * dt)
             if missilesEnabled s then DuelWeapons.update s.Weapons world s.Brains s.Target dt
             recordFaults s
             if inSights s then s.Report.Exposed <- s.Report.Exposed + dt
@@ -437,6 +513,13 @@ module Duel =
                 // Das Bersten des Gifts zählt als eigener Schuss, ein Fang als Treffer des Werfers.
                 | VenomBurst(Team.Player, _) -> s.Shots <- s.Shots + 1
                 | Netted(Team.Player, _, _) -> s.Weapons.Hits <- s.Weapons.Hits + 1
+                // Stich, Fang und geschleudertes Schiff zählen je als ein Schuss, der Rüssel außerdem als Treffer.
+                | Pierced(Team.Player, _, soft) ->
+                    s.Weapons.Hits <- s.Weapons.Hits + 1
+                    if not soft then s.Shots <- s.Shots + 1
+                | PodTaken(Team.Player, _) | HuskFlung(Team.Player, _) -> s.Shots <- s.Shots + 1
+                | PodTaken(Team.Enemy, _) -> s.Report.Captives <- s.Report.Captives + 1
+                | PodRescued(team, _) when team <> Team.Enemy && hunted s -> s.Report.Rescued <- s.Report.Rescued + 1
                 | EnemyShieldLost(slot, shooter) -> AI.requestCover world s.Brains slot shooter 5.0
                 | _ -> ()
             s.Hits <- world.PlayerLaserHits
@@ -456,11 +539,14 @@ module Duel =
                         let visible = nearest s
                         select s (if visible >= 0 then visible else world.Enemies |> Array.tryFindIndex (fun e -> e.Alive) |> Option.defaultValue -1)
                     if s.Target >= 0 && s.Arena.Hidden.[s.Target] then s.MatchSpeed <- false
-                    not (activePilot s).Alive || s.Target < 0 || (s.Wing.IsSome && world.Time >= TeamDuration-1e-8)
+                    let over = not (activePilot s).Alive || s.Target < 0 || (s.Wing.IsSome && world.Time >= TeamDuration-1e-8)
+                    if over && s.Decided < 0.0 then s.Decided <- world.Time
+                    over && not (rescuing s) && not (carriedOff s)
             if finished then
                 s.Phase <- Debrief
-                s.FinishTime <- world.Time
-                s.FinishDelay <- if s.Exercise.IsSome then 0.0 else 1.1
+                s.FinishTime <- if s.Decided >= 0.0 then s.Decided else world.Time
+                // Nach einer Bergung oder dem Blick hinterher ist nichts mehr auszuspielen.
+                s.FinishDelay <- if s.Exercise.IsSome || world.Time > s.FinishTime then 0.0 else 1.1
         | Debrief when s.FinishDelay > 0.0 ->
             // Nur den Treffer ausspielen. Nach dem Ergebnis gibt es keinen Gegentreffer mehr.
             world.Time <- world.Time + dt

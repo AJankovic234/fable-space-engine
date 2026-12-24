@@ -125,6 +125,7 @@ module CombatLab =
         Ship.reset ship position (Quat.lookRotation heading Vec3.up)
         ship.PilotProfile <- true
         ship.Systems.Enabled <- true
+        ship.Juice.Skin <- VrakSystems.yardSkin side.Hull
         ship.Controls.Throttle <- 0.75
         ship.Velocity <- Quat.forward ship.Rotation * (ship.CruiseSpeed * ship.Controls.Throttle)
         let style = if side.Style >= 1 && side.Style <= 3 then enum<PilotTactics.Style> side.Style else PilotTactics.Style.Classic
@@ -290,9 +291,29 @@ module CombatLab =
                 state.Lay <- true
         | _ -> ()
 
-    /// Im Netz reißt sich ein geübter Pilot mit einer Rolle los.
+    /// Die Vrak-Ghulath weicht ihre Beute ein und springt erst, wenn der Rüssel durchkommt oder ein
+    /// Stich dafür reicht. Treibt ein leeres Schiff in Reichweite, schleudert sie es auf den nächsten.
+    let private hunt (world: World) (pilot: Pilot) (target: Ship) now =
+        let ship = pilot.Ship
+        match ship.Vrak with
+        | Some state when not (VrakSystems.busy state) ->
+            let ready = VrakCombat.ripeness ship target
+            let distance = Vec3.distance target.Position ship.Position
+            // Halb aufgeweichte Beute lässt sie nicht mehr ziehen.
+            if ready > 0.7 then
+                pilot.BreakUntil <- min pilot.BreakUntil now
+                pilot.ExtendUntil <- min pilot.ExtendUntil now
+            if state.Rest <= 0.0 && distance < VrakSystems.leapRange * (0.75 + 0.10 * float pilot.Skill) &&
+               (ready >= 1.0 || (pilot.Skill > 0 && ready > 0.82)) then
+                state.Pounce <- VrakCombat.quarry world ship state.Favored = state.Favored
+            elif state.Pause <= 0.0 && distance > 60.0 && distance < 0.6 * VrakSystems.flingRange then
+                let aimed = Vec3.dot (Quat.forward ship.Rotation) (target.Position - ship.Position) > 0.985 * distance
+                if aimed && (VrakSystems.throwable state ship.Position).IsSome then state.Fling <- true
+        | _ -> ()
+
+    /// Im Netz und unter dem Rüssel befreit sich ein geübter Pilot mit einer Rolle.
     let private struggle (pilot: Pilot) =
-        if pilot.Skill > 0 && NeshSystems.held pilot.Ship.Web then
+        if pilot.Skill > 0 && (NeshSystems.held pilot.Ship.Web || VrakSystems.numb pilot.Ship.Juice) then
             pilot.Ship.Controls.Roll <- if pilot.Phase < System.Math.PI then 1.0 else -1.0
 
     let private engage (world: World) (pilot: Pilot) (target: Ship) (incoming: MissileRack) interval together duel =
@@ -467,6 +488,7 @@ module CombatLab =
         AI.avoidShips world ship
         cling world pilot now
         weave pilot target now
+        hunt world pilot target now
         struggle pilot
         CombatThreat.distributePower ship (now < pilot.AvoidUntil || now < pilot.BreakUntil)
         // Die Feuerfreigabe löst den Strahl aus, wenn das Ziel in Kegel und Reichweite liegt.
@@ -498,10 +520,11 @@ module CombatLab =
                     best <- cost
         index
 
-    /// Die Brut der Mhor-Ghalath und die Netze der Nesh-Arakath gehen zuerst auf das Ziel ihres Piloten.
+    /// Brut, Netze und Rüssel gehen zuerst auf das Ziel ihres Piloten.
     let private favour (pilot: Pilot) index =
         pilot.Ship.Mhor |> Option.iter (fun mother -> mother.Favored <- index)
         pilot.Ship.Nesh |> Option.iter (fun state -> state.Favored <- index)
+        pilot.Ship.Vrak |> Option.iter (fun state -> state.Favored <- index)
 
     let private fly (world: World) (side: Pilot[]) (opponents: Pilot[]) (incoming: MissileRack) tick =
         // Alle Piloten einer Seite haben dasselbe Flugkönnen und denselben Takt.
@@ -603,8 +626,8 @@ module CombatLab =
             for p in pilots do
                 let l, ship = p.Launcher, p.Ship
                 let body = rack.Missiles.[p.Slot]
-                // Die Nesh-Arakath hat statt der Raketen ihre Netze.
-                let index = if ship.Alive && ship.Nesh.IsNone then seek world ship profile targets else -1
+                // Die Nesh-Arakath hat statt der Raketen ihre Netze, die Vrak-Ghulath ihren Rüssel.
+                let index = if ship.Alive && ship.Nesh.IsNone && ship.Vrak.IsNone then seek world ship profile targets else -1
                 if index <> l.Target then
                     l.Target <- index
                     l.Lock <- 0.0

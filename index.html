@@ -207,6 +207,12 @@
           </fieldset>
           <div id="duel-scenario">
             <div class="duel-options">
+              <div><label for="duel-foe">Gegner</label>
+                <select id="duel-foe" aria-describedby="duel-tactics">
+                  <option value="0">Späher</option>
+                  <option value="1">Vrak-Ghulath</option>
+                </select>
+              </div>
               <div><label for="duel-arena">Arena</label>
                 <select id="duel-arena">
                   <option value="0">Freier Weltraum</option>
@@ -216,7 +222,7 @@
               <div><label for="duel-style">Kampfstil</label>
                 <select id="duel-style" aria-describedby="duel-tactics"></select>
               </div>
-              <div class="duel-personality"><label for="duel-personality">Pilotentyp</label>
+              <div><label for="duel-personality">Pilotentyp</label>
                 <select id="duel-personality" aria-describedby="duel-tactics"></select>
               </div>
             </div>

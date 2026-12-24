@@ -85,8 +85,24 @@ let internal frameLab (view: Scene) (s: CombatLab.State) timestamp =
             | NetThrown(_, p, trap) -> Sound.netThrown view.Sound p trap
             | Netted(_, p, _) -> Sound.netted view.Sound p
             | VenomBurst(_, p) -> Sound.venomBurst view.Sound p
+            | Pounced(_, p) -> Sound.pounce view.Sound p
+            | Pierced(_, p, soft) -> Sound.pierced view.Sound p soft
+            | PodTaken(_, p) -> Sound.podTaken view.Sound p
+            | ShakenOff(_, p) -> Sound.shakenOff view.Sound p
+            | PodSeated(_, p) -> Sound.podSeated view.Sound p
+            | PodFreed(_, p) -> Sound.podFreed view.Sound p
+            | PodRescued(_, p) -> Sound.podRescued view.Sound p
+            | HuskFlung(_, p) -> Sound.huskFlung view.Sound p
+            | HuskBroken(_, p) -> Sound.huskBroken view.Sound p
             | Intercepted(p,_) -> Sound.explosionAt view.Sound 0.45 p
-            | ShipDestroyed(_, position, _) -> Sound.explosionAt view.Sound 1.5 position
+            // Ein Schiff ohne Kapsel explodiert nicht, es treibt leer weiter.
+            | ShipDestroyed(victim, position, slot) ->
+                let hollow =
+                    match victim with
+                    | Team.Enemy -> slot >= 0 && s.World.Enemies.[slot].Juice.Hollow
+                    | Team.Wingman -> s.World.Wingman |> Option.exists (fun ship -> ship.Juice.Hollow)
+                    | _ -> s.World.Player.Juice.Hollow
+                if not hollow then Sound.explosionAt view.Sound 1.5 position
             | _ -> ()
     let controls = CombatLabView.advance elapsed observe
     view.Time <- s.World.Time
@@ -102,6 +118,10 @@ let internal frameLab (view: Scene) (s: CombatLab.State) timestamp =
     CombatLights.bolts renderer.Lights view.World view.Brains false false 0.0
     pushParticles view 0.0
     OutfitVisuals.clear view.Outfit
+    let blue, red = simulatorBatch view s.Config.Blue.Hull, simulatorBatch view s.Config.Red.Hull
+    let batches = if obj.ReferenceEquals(blue, red) then [| blue |] else [| blue; red |]
+    // Vor den Effekten: Die leeren Schiffe einer Raubwanze liegen in denselben Stapeln.
+    for batch in batches do InstanceBatch.clear batch
     let fx = pushLasers view 0.0 None
     // Nach den Partikeln, sonst löscht pushParticles das Leuchten der Täuschkörper.
     InstanceBatch.clear view.MissileBatch
@@ -127,9 +147,6 @@ let internal frameLab (view: Scene) (s: CombatLab.State) timestamp =
     InstanceBatch.clear view.ShieldBatch
     InstanceBatch.clear view.ExhaustBatch
     InstanceBatch.clear view.EngineHaloBatch
-    let blue, red = simulatorBatch view s.Config.Blue.Hull, simulatorBatch view s.Config.Red.Hull
-    let batches = if obj.ReferenceEquals(blue, red) then [| blue |] else [| blue; red |]
-    for batch in batches do InstanceBatch.clear batch
     let ships (side: CombatLab.Pilot[]) hull batch r g b =
         let engines =
             if hull = DuelFlight.WraithHull then StealthWingMeshes.wraithDrives
@@ -347,6 +364,8 @@ let private renderDuel (view: Scene) alpha =
     renderer.HazeFar <- far
     Renderer.beginFrame renderer camera.View camera.Projection camera.Position
     let hull = playerBatch view
+    // Wer selbst die Vrak-Ghulath fliegt, teilt sich den Stapel mit ihr.
+    let hunters = hunterBatch view |> Option.filter (fun batch -> not preview && not (obj.ReferenceEquals(batch, hull)))
     Renderer.beginShadows renderer position Layout.ShadowRadius
     Renderer.drawShadow renderer hull
     for batch in view.Outfit.Visible do Renderer.drawShadow renderer batch
@@ -355,6 +374,7 @@ let private renderDuel (view: Scene) alpha =
     Renderer.drawShadow renderer view.MissileBatch
     wingBatch |> Option.iter (Renderer.drawShadow renderer)
     for batch in view.EnemyBatches do Renderer.drawShadow renderer batch
+    hunters |> Option.iter (Renderer.drawShadow renderer)
     Renderer.endShadows renderer
     SkyBackdrop.draw renderer view.Sky camera 0
     for batch in rocks do Renderer.draw renderer batch
@@ -364,6 +384,7 @@ let private renderDuel (view: Scene) alpha =
     WeaponVisuals.each (Renderer.draw renderer) view.Hardware
     if not preview then
         for batch in view.EnemyBatches do Renderer.draw renderer batch
+        hunters |> Option.iter (Renderer.draw renderer)
         Renderer.draw renderer view.DebrisBatch
         Renderer.draw renderer view.HullFragments
         Renderer.draw renderer view.DustBatch
@@ -392,7 +413,9 @@ let private renderDuel (view: Scene) alpha =
             s.World s.Brains 0 view.Pickups -1.0 view.Input alpha position rotation 1 0
             (Duel.remaining s) true FlightSchool.Off sight
         DuelUi.drawWing s hud renderer.ViewProj alpha
+        DuelUi.drawCapsules s hud renderer.ViewProj alpha
         DuelUi.drawWeapons s hud
+        DuelUi.drawSucker s hud
         if s.Exercise.IsNone then DuelUi.drawSystems s.World hud s.Weapons true
         Hud.drawWorldMarkers hud
 
@@ -439,6 +462,10 @@ let private flyDuel (view: Scene) dt =
         view.Accumulator <- view.Accumulator - PhysicsStep
     let alpha = view.Accumulator / PhysicsStep
     let player = Duel.activePilot s
+    // Ohne Kapsel gibt es kein Cockpit mehr. Du siehst dein leeres Schiff von außen.
+    if not player.Alive && player.Juice.Hollow && camera.Mode = Cockpit then
+        camera.Mode <- Chase
+        Camera.snap camera player.Position player.Rotation
     if not (obj.ReferenceEquals(player,before)) then
         Hud.resetImpacts view.Hud
         camera.Mode <- Chase
@@ -473,6 +500,9 @@ let internal frameDuel (menu: Scene) (view: Scene) timestamp =
             if pause || pressed GameAction.Confirm then duelCommand menu DuelUi.Continue
         | Duel.Debrief when s.FinishDelay <= 0.0 ->
             if pressed GameAction.Confirm then duelCommand menu (if s.Exercise.IsSome then DuelUi.Next else DuelUi.Restart)
+        | Duel.Flying when pressed GameAction.Confirm && Duel.rescuing s ->
+            Duel.leave s
+            duelScreen view
         | Duel.Flying | Duel.Countdown when pause || input.FocusLost ->
             Duel.pause s
             duelScreen view

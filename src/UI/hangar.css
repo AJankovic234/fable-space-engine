@@ -1146,10 +1146,9 @@ body:has(#prologue-overlay.credits:not([hidden])) #open-saves { display: none; }
 #duel-scenario { margin-top: 16px; }
 .duel-options.duel-gear { margin-top: 18px; grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr) minmax(0, 1.15fr); }
 .duel-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.duel-personality { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; }
-#duel .duel-options .duel-personality label { padding-bottom: 0; }
 #duel .duel-options label { display: block; padding: 0 0 6px; border: 0; background: none; text-align: left; font: 600 12px/1.4 Consolas, monospace; color: #a4c4d2; letter-spacing: .13em; text-transform: uppercase; }
 .duel-options select { box-sizing: border-box; width: 100%; border: 1px solid #5997a8; border-radius: 3px; padding: 8px 6px; background: #0c202f; color: #c0f7ff; font: 600 14px/1.4 GameUI, "Segoe UI", sans-serif; cursor: pointer; color-scheme: dark; }
+.duel-options select:disabled { opacity: .45; cursor: default; }
 .duel-options select:focus-visible { outline: 2px solid #ffc476; outline-offset: 3px; }
 #duel-tactics { margin-top: 8px; color: #ffda9d; font-size: 14px; line-height: 1.4; }
 #duel-tip { min-height: 3em; margin: 14px 0 20px; font-size: 14px; color: #bfdee6; }

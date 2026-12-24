@@ -35,6 +35,7 @@ module Physics =
             | _ when ship.ShotEffect = ShipBreakup.Cause.Cryo -> ShipBreakup.Cause.Cryo
             | _ when ship.ShotEffect = ShipBreakup.Cause.Sickle -> ShipBreakup.Cause.Sickle
             | _ when ship.ShotEffect = ShipBreakup.Cause.Thorn -> ShipBreakup.Cause.Thorn
+            | _ when ship.ShotEffect = ShipBreakup.Cause.Spit -> ShipBreakup.Cause.Spit
             | Team.Wingman -> ShipBreakup.Cause.Allied
             | Team.Enemy -> ShipBreakup.Cause.Hostile
             | _ when ship.Overdrive > 0.0 && ship.ShotEffect = ShipBreakup.Cause.Laser -> ShipBreakup.Cause.Overdrive
@@ -95,8 +96,18 @@ module Physics =
                     state.Leg <- (leg + 1) % NeshSystems.Legs
                     state.Spent.[leg] <- 1.0
 
+        // Ein Klumpen Speichel aus der Spitze des Rüssels. Ausgefallene Werfer betreffen ihn nicht.
+        let drool () =
+            let origin = ship.Position + Quat.rotateVec3 q ShipHardpoints.vrakSpout
+            let target = if converging then focus else Vec3.mulAdd ship.Position forward VrakSystems.reach
+            let pool = world.Lasers
+            let before = pool.Count
+            spawn 0 origin (Vec3.normalize (target - origin)) dmg effect ship.PiercingShots
+            if pool.Count > before then pool.Data.[before * LaserPool.Stride + 10] <- float32 (VrakSystems.reach / boltSpeed)
+
         let before = world.Lasers.Count
         if Ship.throwsBlades ship then throwBlade ()
+        elif Ship.drools ship then drool ()
         elif Ship.bristles ship then shootThorn ship.Nesh.Value
         else firePair 1 left right
         if ship.IsDaaFrigate then
@@ -126,6 +137,7 @@ module Physics =
                 | Some state when Ship.bristles ship ->
                     let leg = (state.Leg + NeshSystems.Legs - 1) % NeshSystems.Legs
                     ship.Position + Quat.rotateVec3 q ShipHardpoints.neshThorns.[leg] + forward * 0.8
+                | _ when Ship.drools ship -> ship.Position + Quat.rotateVec3 q ShipHardpoints.vrakSpout
                 | _ -> (left + right) * 0.5 + forward * 0.8
             if ship.Team = Team.Player then
                 let c = CombatVfx.styleOf owner true (ship.Overdrive > 0.0) false 0 (int effect)
@@ -142,6 +154,7 @@ module Physics =
             let torn = ship.Web.Held > dt
             if NeshSystems.tick ship.Web (if Flight.assistedPilot ship then ship.RollRate else 0.0) dt then
                 world.Events.Add(Unwebbed(ship.Team, ship.Position, torn))
+            VrakCombat.corrode world ship dt
             fly ship dt
             let hull = StationCollision.forSector world.SectorIndex
             match StationCollision.moveAt hull world.Time ship.Radius ship.PrevPosition ship.Position ship.Velocity with
@@ -169,7 +182,7 @@ module Physics =
                 world.Events.Add(Darted(ship.Team, p))
             // Mit leeren Kiefern wartet der Abzug auf die nächste heimkehrende Klinge.
             let loaded = not (Ship.throwsBlades ship) || heldBlades world ship slot > 0
-            if ship.Controls.Fire && ready && loaded && not (Ship.lances ship) && not (Ship.stings ship) && not systems.Hot then
+            if ship.Controls.Fire && ready && loaded && not (Ship.lances ship) && not (Ship.stings ship) && not (Ship.muzzled ship) && not systems.Hot then
                 fire world ship slot
                 let power = FlightSystems.rate systems CombatCore.Priority.Weapons
                 ship.FireCooldown <- CombatCore.shotInterval ship.FireInterval power (ship.Overdrive > 0.0)
@@ -217,6 +230,7 @@ module Physics =
                             elif ship.Mhor.IsSome then fst ShipHardpoints.mhorDrives.[0], fst ShipHardpoints.mhorDrives.[1]
                             elif ship.Skir.IsSome then fst ShipHardpoints.skirDrives.[0], fst ShipHardpoints.skirDrives.[1]
                             elif ship.Nesh.IsSome then fst ShipHardpoints.neshDrives.[0], fst ShipHardpoints.neshDrives.[1]
+                            elif ship.Vrak.IsSome then fst ShipHardpoints.vrakDrives.[0], fst ShipHardpoints.vrakDrives.[1]
                             else ShipHardpoints.playerEngineLeft, ShipHardpoints.playerEngineRight
                         let pL = ship.Position + Quat.rotateVec3 ship.Rotation left
                         let pR = ship.Position + Quat.rotateVec3 ship.Rotation right
@@ -224,7 +238,7 @@ module Physics =
                         let r, g, b =
                             if ship.IsKhar then 0.88, 0.26, 1.40 elif ship.IsZhir then 0.16, 1.36, 0.84
                             elif ship.Mhor.IsSome then 1.36, 0.60, 0.16 elif ship.Skir.IsSome then 1.40, 0.26, 0.16
-                            elif ship.Nesh.IsSome then 0.80, 1.02, 1.40 else 0.22, 0.80, 1.40
+                            elif ship.Nesh.IsSome then 0.80, 1.02, 1.40 elif ship.Vrak.IsSome then 1.10, 1.26, 0.12 else 0.22, 0.80, 1.40
                         Effects.burst world ParticleKind.Glow 2 pL.X pL.Y pL.Z (v.X * 0.2) (v.Y * 0.2) (v.Z * 0.2) 0.12 1.0 5.0 0.28 0.55 0.22 0.40 r g b
                         Effects.burst world ParticleKind.Glow 2 pR.X pR.Y pR.Z (v.X * 0.2) (v.Y * 0.2) (v.Z * 0.2) 0.12 1.0 5.0 0.28 0.55 0.22 0.40 r g b
                 elif ship.Boost > 0.3 || Vec3.lengthSq v > 34.0 * 34.0 then
@@ -391,7 +405,8 @@ module Physics =
             let leg = pool.Leg.[i]
             let homeward = leg = ZhirSystems.Homeward
             let thorn = pool.ShotEffect.[i] = byte ShipBreakup.Cause.Thorn
-            let reach = if leg <> 0uy then ZhirSystems.bladeRadius elif thorn then NeshSystems.thornRadius else 0.15
+            let spit = pool.ShotEffect.[i] = byte ShipBreakup.Cause.Spit
+            let reach = if leg <> 0uy then ZhirSystems.bladeRadius elif thorn then NeshSystems.thornRadius elif spit then VrakSystems.spitRadius else 0.15
             let cuts = pool.Cuts.[i]
             let x0 = float d.[o]
             let y0 = float d.[o + 1]
@@ -595,6 +610,7 @@ module Physics =
                     if thorn && damage > 0.0 then
                         NeshCombat.stick world (enum team) target (Vec3(hx, hy, hz))
                             (Vec3(float d.[o + 3], float d.[o + 4], float d.[o + 5])) damage
+                    if spit && damage > 0.0 then VrakCombat.splash world target (Vec3(hx, hy, hz)) damage
                     if hitEnemy >= 0 && shielded && target.Shield <= 0.0 && target.Alive && world.Wingman.IsSome then
                         world.Events.Add(EnemyShieldLost(hitEnemy, enum team))
 
@@ -689,7 +705,7 @@ module Physics =
     /// Zwei Schiffe: Huellkugeln, dann OBB gegen OBB; bei Kontakt auseinander-
     /// schieben, Geschwindigkeit entlang der Verbindungslinie tauschen, Rammschaden.
     let private collideShips (world: World) (a: Ship) (b: Ship) =
-        if a.Alive && b.Alive then
+        if a.Alive && b.Alive && not (VrakCombat.clinging a b) then
             let dx = b.Position.X - a.Position.X
             let dy = b.Position.Y - a.Position.Y
             let dz = b.Position.Z - a.Position.Z
@@ -760,6 +776,7 @@ module Physics =
             MhorCombat.update world ship (ownerOf ship slot) dt
             SkirCombat.update world ship slot dt
             NeshCombat.update world ship dt
+            VrakCombat.update world ship dt
         organs world.Player -1
         world.Wingman |> Option.iter (fun wing -> organs wing -2)
         for i in 0 .. enemies.Length - 1 do organs enemies.[i] i

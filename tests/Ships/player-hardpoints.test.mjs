@@ -15,6 +15,7 @@ import { mounted as zhirMounted } from "../../build/Ships/Models/ZhirMesh.js";
 import { mounted as mhorMounted } from "../../build/Ships/Models/MhorMesh.js";
 import { mounted as skirMounted } from "../../build/Ships/Models/SkirMesh.js";
 import { mounted as neshMounted } from "../../build/Ships/Models/NeshMesh.js";
+import { mounted as vrakMounted } from "../../build/Ships/Models/VrakMesh.js";
 import {
   PlayerKit_mountFrame as mountFrame, PlayerKit_mountCentre as mountCentre, PlayerKit_launchPoint as launchPoint,
   PlayerKit_torpedoCorridor as torpedoCorridor, PlayerKit_flareCorridor as flareCorridor,
@@ -43,6 +44,8 @@ import {
   ShipHardpoints_skirTurret as skirTurret, DeckCargo_skirMounts as skirMounts,
   ShipHardpoints_neshGunLeft as neshLeft, ShipHardpoints_neshGunRight as neshRight,
   ShipHardpoints_neshTurret as neshTurret, ShipHardpoints_neshThorns as neshThorns, DeckCargo_neshMounts as neshMounts,
+  ShipHardpoints_vrakGunLeft as vrakLeft, ShipHardpoints_vrakGunRight as vrakRight,
+  ShipHardpoints_vrakTurret as vrakTurret, DeckCargo_vrakMounts as vrakMounts,
   ShipHardpoints_turretGunLeft as turretGunLeft, ShipHardpoints_turretGunRight as turretGunRight,
   DeckCargo_bays as bays, DeckCargo_haulerMounts as haulerMounts, DeckCargo_escortMounts as escortMounts,
   DeckCargo_courierMounts as courierMounts, DeckCargo_daaMounts as daaMounts, DeckCargo_raupeMounts as raupeMounts,
@@ -50,14 +53,14 @@ import {
 } from "../../build/Engine/Rendering/ProceduralMeshes.js";
 import { Turret_Mount as standardMount } from "../../build/Game/Combat/Turret.js";
 
-const names = ["cutter", "hauler", "sparrow", "kingfisher", "sturmfalke", "sozialraupe", "khar-vulkath", "zhir-ikath", "mhor-ghalath", "skir-uzath", "nesh-arakath", "kepler-bomber"];
+const names = ["cutter", "hauler", "sparrow", "kingfisher", "sturmfalke", "sozialraupe", "khar-vulkath", "zhir-ikath", "mhor-ghalath", "skir-uzath", "nesh-arakath", "vrak-ghulath", "kepler-bomber"];
 const allHulls = [...hulls, bomberHull];
 /** Builders that return the mesh together with the vertex ranges of its launcher plates. */
 const mountedBuilders = {
   cutter: cutterMounted, hauler: haulerMounted, sparrow: sparrowMounted, kingfisher: kingfisherMounted,
-  sturmfalke: stormMounted, sozialraupe: raupeMounted, "khar-vulkath": kharMounted, "zhir-ikath": zhirMounted, "mhor-ghalath": mhorMounted, "skir-uzath": skirMounted, "nesh-arakath": neshMounted, "kepler-bomber": bomberMounted,
+  sturmfalke: stormMounted, sozialraupe: raupeMounted, "khar-vulkath": kharMounted, "zhir-ikath": zhirMounted, "mhor-ghalath": mhorMounted, "skir-uzath": skirMounted, "nesh-arakath": neshMounted, "vrak-ghulath": vrakMounted, "kepler-bomber": bomberMounted,
 };
-/** All twelve hulls of the kit, each with at least two mounts of both kinds. */
+/** All thirteen hulls of the kit, each with at least two mounts of both kinds. */
 const fleet = names.map((name, i) => [name, allHulls[i]]);
 /** Kit size of a hull: the DAA ships are built in class II (three times class I). */
 const kitScale = (name) => (name === "sturmfalke" || name === "sozialraupe" ? classIIScale : classIScale);
@@ -192,17 +195,18 @@ const guns = (name) => name === "sturmfalke" ? [daaMainLeft, daaMainRight, daaLe
   name === "zhir-ikath" ? [zhirLeft, zhirRight] :
   name === "mhor-ghalath" ? [mhorLeft, mhorRight] :
   name === "skir-uzath" ? [skirLeft, skirRight] :
-  name === "nesh-arakath" ? [neshLeft, neshRight, ...neshThorns] : [gunLeft, gunRight];
+  name === "nesh-arakath" ? [neshLeft, neshRight, ...neshThorns] :
+  name === "vrak-ghulath" ? [vrakLeft, vrakRight] : [gunLeft, gunRight];
 const turrets = (name) => name === "sturmfalke" ? [daaTurret, ...daaTurrets] :
   name === "sozialraupe" ? [raupeTurret, ...raupeTurrets] : name === "khar-vulkath" ? [kharTurret] :
   name === "zhir-ikath" ? [zhirTurret] : name === "mhor-ghalath" ? [mhorTurret] :
-  name === "skir-uzath" ? [skirTurret] : name === "nesh-arakath" ? [neshTurret] :
+  name === "skir-uzath" ? [skirTurret] : name === "nesh-arakath" ? [neshTurret] : name === "vrak-ghulath" ? [vrakTurret] :
   name === "kepler-bomber" ? [] : [standardMount];
 /** Small free heads: their barrels may point anywhere the hull does not block. */
-const isLight = (pivot) => pivot === standardMount || pivot === zhirTurret || pivot === mhorTurret || pivot === skirTurret || pivot === neshTurret;
+const isLight = (pivot) => pivot === standardMount || pivot === zhirTurret || pivot === mhorTurret || pivot === skirTurret || pivot === neshTurret || pivot === vrakTurret;
 const freight = {
   cutter: bays, hauler: haulerMounts, sparrow: escortMounts, kingfisher: courierMounts,
-  sturmfalke: daaMounts, sozialraupe: raupeMounts, "khar-vulkath": kharMounts, "zhir-ikath": zhirMounts, "mhor-ghalath": mhorMounts, "skir-uzath": skirMounts, "nesh-arakath": neshMounts, "kepler-bomber": [],
+  sturmfalke: daaMounts, sozialraupe: raupeMounts, "khar-vulkath": kharMounts, "zhir-ikath": zhirMounts, "mhor-ghalath": mhorMounts, "skir-uzath": skirMounts, "nesh-arakath": neshMounts, "vrak-ghulath": vrakMounts, "kepler-bomber": [],
 };
 
 /** Volumes a launcher must stay out of: freight, upgrade sockets and modules, turret sweep, muzzle lines, exhaust. */
@@ -315,7 +319,7 @@ const world = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
 test("every launcher mount carries position, exit, surface normal and reserved space", () => {
   assert.ok(sparrowHull.TorpedoMounts.length >= 2, "two torpedo mounts on the Sparrow");
   assert.ok(sparrowHull.FlareMounts.length >= 2, "two decoy mounts on the Sparrow");
-  assert.equal(fleet.length, 12, "all twelve player hulls");
+  assert.equal(fleet.length, 13, "all thirteen player hulls");
   for (const [name, hull] of fleet) {
     assert.ok(hull.TorpedoMounts.length >= 2, `two torpedo mounts on the ${name}`);
     assert.ok(hull.FlareMounts.length >= 2, `two decoy mounts on the ${name}`);

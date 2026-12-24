@@ -34,9 +34,11 @@ module ShipCatalog =
     let Skir = 9
     [<Literal>]
     let Nesh = 10
+    [<Literal>]
+    let Vrak = 11
 
     /// Die Alien-Jäger verkauft nur der Schwarzmarkt.
-    let exotic index = index = Khar || index = Zhir || index = Skir || index = Nesh
+    let exotic index = index = Khar || index = Zhir || index = Skir || index = Nesh || index = Vrak
 
     /// Die Fregatte der Schen fliegt vorerst nur in Gefechten. Keine Werft verkauft sie.
     let combatOnly index = index = Mhor
@@ -120,7 +122,7 @@ module ShipCatalog =
 
     /// Ohne Waffenkit feuert der Khar-Vulkath seine gewachsenen Partikelwerfer, der
     /// Zhir-Ikath wirft Klingen, die Mhor-Ghalath brennt aus dem Schlund und der Skir-Uzath
-    /// schießt seinen Stachel und die Nesh-Arakath Dornen aus acht Knien.
+    /// schießt seinen Stachel, die Nesh-Arakath Dornen aus acht Knien und die Vrak-Ghulath speit.
     let hullEffect index kit =
         match shotEffect kit with
         | ShipBreakup.Cause.Laser when index = Khar -> ShipBreakup.Cause.Particle
@@ -128,6 +130,7 @@ module ShipCatalog =
         | ShipBreakup.Cause.Laser when index = Mhor -> ShipBreakup.Cause.Beam
         | ShipBreakup.Cause.Laser when index = Skir -> ShipBreakup.Cause.Barb
         | ShipBreakup.Cause.Laser when index = Nesh -> ShipBreakup.Cause.Thorn
+        | ShipBreakup.Cause.Laser when index = Vrak -> ShipBreakup.Cause.Spit
         | effect -> effect
 
     /// Klangnummer der Bordwaffe: das Kit, bei den gewachsenen Werfern ihre Wirkung.
@@ -138,6 +141,7 @@ module ShipCatalog =
         | ShipBreakup.Cause.Beam -> int ShipBreakup.Cause.Beam
         | ShipBreakup.Cause.Barb -> int ShipBreakup.Cause.Barb
         | ShipBreakup.Cause.Thorn -> int ShipBreakup.Cause.Thorn
+        | ShipBreakup.Cause.Spit -> int ShipBreakup.Cause.Spit
         | _ -> kit
     let boltSpeedMultiplier kit =
         if kit = PhaseRailgun then 2.0 elif kit = ChenChen then 1.35 else 1.0
@@ -145,13 +149,14 @@ module ShipCatalog =
     let private sickles index kit = hullEffect index kit = ShipBreakup.Cause.Sickle
     let private barbed index kit = hullEffect index kit = ShipBreakup.Cause.Barb
     let private thorned index kit = hullEffect index kit = ShipBreakup.Cause.Thorn
+    let private drooling index kit = hullEffect index kit = ShipBreakup.Cause.Spit
     let hullBoltSpeed index kit =
         boltSpeedMultiplier kit *
         (if sickles index kit then ZhirSystems.bladeSpeed elif barbed index kit then SkirSystems.barbSpeed
-         elif thorned index kit then NeshSystems.thornSpeed else 1.0)
+         elif thorned index kit then NeshSystems.thornSpeed elif drooling index kit then VrakSystems.spitSpeed else 1.0)
     let hullInterval index kit =
         if sickles index kit then ZhirSystems.throwInterval elif barbed index kit then SkirSystems.rest
-        elif thorned index kit then NeshSystems.thornInterval else fireInterval kit
+        elif thorned index kit then NeshSystems.thornInterval elif drooling index kit then VrakSystems.spitInterval else fireInterval kit
 
     /// Schadensangabe für Werft und Hangar: Zahl der Rohre oder Klingen und Schaden je Treffer.
     let laserText index kit (damage: float) =
@@ -160,6 +165,8 @@ module ShipCatalog =
         if hullEffect index kit = ShipBreakup.Cause.Beam then number (damage * MhorSystems.lanceShield) + " / s"
         // Beim Stachel zählt, was er mit vollem Gift herausreißt.
         elif barbed index kit then number (damage * SkirSystems.rip 1.0)
+        // Beim Speichel zählt, was ein Klumpen mit seiner Säure anrichtet.
+        elif drooling index kit then number (damage * (1.0 + VrakSystems.acid))
         else
             let count, damage =
                 if sickles index kit then sprintf "%d × " ZhirSystems.Blades, damage * ZhirSystems.bladeDamage
@@ -262,7 +269,13 @@ module ShipCatalog =
              BaseHull = 140.0; BaseShield = 130.0; ShieldRate = 15.0
              Difficulty = "Exotisch"; StartingCredits = 60
              FlightBrief = "Acht Beine schießen reihum Giftdornen, beim achten Treffer birst das Gift. J wirft ein Netz: Es bremst die Beute und näht eng fliegende Gegner zusammen, dann trifft jeder Schuss alle. Mit gehaltener Bremse bleibt das Netz als Falle stehen."
-             Profile = { cutterProfile with Response = 7.5; Release = 12.0; Drift = 4.5; Brake = 9.5; Roll = 1.2 } } |]
+             Profile = { cutterProfile with Response = 7.5; Release = 12.0; Drift = 4.5; Brake = 9.5; Roll = 1.2 } }
+           { Name = "Vrak-Ghulath"; Role = "Exotisch · Alien-Raubwanze"; Art = "vrak-ghulath"; Price = 320000
+             Hold = 8; Cruise = 84.0; Laser = 14.0; Handling = 1.3
+             BaseHull = 190.0; BaseShield = 110.0; ShieldRate = 14.0
+             Difficulty = "Exotisch"; StartingCredits = 60
+             FlightBrief = "Der Speichel frisst Schild und Hülle an, bis die Beute mürbe ist. J springt sie an und reißt die Rettungskapsel samt Pilot heraus. Was noch in den Tanks ist, flickt deine Hülle. Drei Kapseln kleben auf deinem Rücken, ihr Harz fängt Treffer ab. Mit gehaltener Bremse schleudert J das leere Schiff auf den nächsten. In Drohnen sitzt niemand, da gibt es nichts zu holen."
+             Profile = { cutterProfile with Response = 6.8; Release = 11.5; Drift = 4.5; Brake = 9.0; Roll = 1.15 } } |]
 
     /// Bremsverstärkung aus Rumpf (nur Sturmfalke) und Ausbildung.
     let brakeAssist index trained =

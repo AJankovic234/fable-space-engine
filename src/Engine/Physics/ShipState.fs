@@ -53,6 +53,22 @@ type GameEvent =
     | Unwebbed of victim: Team * position: Vec3 * torn: bool
     /// Der achte Dorn sitzt, das Gift birst.
     | VenomBurst of team: Team * position: Vec3
+    /// Die Vrak-Ghulath springt eine Beute an.
+    | Pounced of team: Team * position: Vec3
+    /// Ihr Rüssel sitzt. `soft` heißt: Die Beute war mürbe, jetzt zieht er die Kapsel heraus.
+    | Pierced of team: Team * position: Vec3 * soft: bool
+    /// Die Kapsel mit dem Piloten ist heraus, sein Schiff bleibt leer zurück.
+    | PodTaken of team: Team * position: Vec3
+    /// Eine Beute hat sie abgeschüttelt.
+    | ShakenOff of victim: Team * position: Vec3
+    /// Eine Kapsel klebt auf dem Rücken, oder ihr Harz ist gebrochen und sie treibt frei.
+    | PodSeated of team: Team * position: Vec3
+    | PodFreed of team: Team * position: Vec3
+    /// Jemand aus `team` hat eine frei treibende Kapsel aufgenommen.
+    | PodRescued of team: Team * position: Vec3
+    /// Ein leeres Schiff hängt am Faden und wird geschleudert, oder es ist zerschellt.
+    | HuskFlung of team: Team * position: Vec3
+    | HuskBroken of team: Team * position: Vec3
     | CollisionImpact of position: Vec3 * intensity: float * isPlayer: bool
     /// Der Spieler wurde getroffen; Einheitsvektor (Welt) vom Spieler zur Schadensquelle.
     | PlayerHitFrom of direction: Vec3
@@ -144,6 +160,10 @@ type Ship =
       mutable Nesh: NeshSystems.State option
       /// Netz und Dornen, die gerade an diesem Schiff hängen.
       Web: NeshSystems.Web
+      /// Rüssel, Kapseln und leere Schiffe der Raubwanze Vrak-Ghulath. Nur sie hat einen Zustand.
+      mutable Vrak: VrakSystems.State option
+      /// Speichel und Rüssel, die gerade an diesem Schiff hängen.
+      Juice: VrakSystems.Juice
       mutable FireInterval: float
       /// Schaden pro Bolt (veraenderlich: das Wave-System skaliert die Gegner).
       mutable LaserDamage: float
@@ -295,6 +315,8 @@ module Ship =
           Skir = None
           Nesh = None
           Web = NeshSystems.createWeb ()
+          Vrak = None
+          Juice = VrakSystems.createJuice ()
           FireInterval = fireInterval
           LaserDamage = laserDamage
           BaseLaser = laserDamage
@@ -358,6 +380,7 @@ module Ship =
         ship.Mhor <- None
         ship.Skir <- None
         ship.Nesh <- None
+        ship.Vrak <- None
         ship.TurnResponse <- cutterResponse
         ship.TurnRelease <- cutterRelease
         ship.DriftDamping <- cutterDrift
@@ -396,6 +419,25 @@ module Ship =
         ship.ObbCenter <- ShipHardpoints.neshObbCenter
         ship.ObbHalf <- ShipHardpoints.neshObbHalf
 
+    /// Nach `configureHull` aufrufen: die Raubwanze Vrak-Ghulath mit Speichel, Rüssel und Kapseln.
+    let configureSucker (ship: Ship) =
+        ship.Vrak <- Some (VrakSystems.create ())
+        ship.GunLeft <- ShipHardpoints.vrakGunLeft
+        ship.GunRight <- ShipHardpoints.vrakGunRight
+        ship.Radius <- ShipHardpoints.vrakRadius
+        ship.ObbCenter <- ShipHardpoints.vrakObbCenter
+        ship.ObbHalf <- ShipHardpoints.vrakObbHalf
+
+    /// Ohne Waffenkit spuckt die Vrak-Ghulath Speichel, statt Bolzen zu feuern.
+    let drools (ship: Ship) = ship.Vrak.IsSome && ship.ShotEffect = ShipBreakup.Cause.Spit
+
+    /// Im Sprung und am Rücken der Beute schweigen die Bordwaffen, wer am Rüssel hängt, feuert auch nicht.
+    let muzzled (ship: Ship) =
+        VrakSystems.numb ship.Juice ||
+        (match ship.Vrak with
+         | Some state -> VrakSystems.busy state
+         | None -> false)
+
     /// Ohne Waffenkit schießt die Nesh-Arakath Dornen aus den Knien, statt Bolzen zu feuern.
     let bristles (ship: Ship) = ship.Nesh.IsSome && ship.ShotEffect = ShipBreakup.Cause.Thorn
 
@@ -421,6 +463,7 @@ module Ship =
         elif throwsBlades ship then { CombatCore.standardLaser with Life = ZhirSystems.reach }
         elif stings ship then { CombatCore.standardLaser with Life = SkirSystems.reach / (CombatCore.standardLaser.Speed * SkirSystems.barbSpeed) }
         elif bristles ship then { CombatCore.standardLaser with Life = NeshSystems.reach / (CombatCore.standardLaser.Speed * NeshSystems.thornSpeed) }
+        elif drools ship then { CombatCore.standardLaser with Life = VrakSystems.reach / (CombatCore.standardLaser.Speed * VrakSystems.spitSpeed) }
         else CombatCore.standardLaser
 
     /// Torfreiraum großer Schiffe nach dem Querschnitt bemessen.
@@ -482,6 +525,8 @@ module Ship =
         ship.Skir |> Option.iter SkirSystems.reset
         ship.Nesh |> Option.iter NeshSystems.reset
         NeshSystems.clearWeb ship.Web
+        ship.Vrak |> Option.iter VrakSystems.reset
+        VrakSystems.clearJuice ship.Juice
         ship.Hull <- ship.MaxHull
         ship.Shield <- ship.MaxShield
         ship.ShieldDelay <- 0.0

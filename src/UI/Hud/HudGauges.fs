@@ -181,6 +181,27 @@ module HudGauges =
                 let share = if i < hud.NetsReady then 1.0 elif i = hud.NetsReady then hud.NetGrowth else 0.0
                 fill ctx (if share >= 1.0 then "#dfe9ff" else "#7f9ad0")
                 ctx.fillRect (x, baseY + 56.0, (part - 2.0) * share, 4.0)
+        // Vrak-Ghulath: rechts neben dem Tempo die Kapseln auf dem Rücken, darunter der Rüssel.
+        if hud.SuckerReady >= 0.0 && values.Alive then
+            let cell = if barW < 130.0 then 16.0 else 24.0
+            let width = float VrakSystems.Seats * cell - 3.0
+            let first = barX + barW - width
+            for seat in 0 .. VrakSystems.Seats - 1 do
+                let x = first + float seat * cell
+                let share = hud.PodShares.[seat]
+                fill ctx "rgba(190, 200, 120, 0.20)"
+                ctx.fillRect (x, baseY + 35.0, cell - 3.0, 8.0)
+                if share > 0.0 then
+                    fill ctx (if share < 0.35 then Red else "#dfe8ec")
+                    ctx.fillRect (x, baseY + 35.0, (cell - 3.0) * share, 8.0)
+            ctx.font <- "600 11px ui-monospace, Consolas, monospace"
+            let ready = hud.SuckerReady >= 1.0
+            fill ctx (if hud.SuckerStage <> VrakSystems.Ready then "#f4ffa0" elif ready then "#d8e86a" else "rgba(216, 232, 106, 0.50)")
+            ctx.fillText ((if hud.SuckerStage = VrakSystems.Pulling then "ZIEHT" elif hud.SuckerStage = VrakSystems.Leaping then "SPRUNG" else "RÜSSEL"), first, baseY + 46.0, width)
+            fill ctx "rgba(190, 200, 120, 0.20)"
+            ctx.fillRect (first, baseY + 57.0, width, 4.0)
+            fill ctx (if ready then "#d8e86a" else "#94a040")
+            ctx.fillRect (first, baseY + 57.0, width * hud.SuckerReady, 4.0)
         bar ctx barX (baseY + 86.0) barW 6.0 values.Throttle (if values.Brake then Red else Cyan)
         bar ctx barX (baseY + 104.0) barW 6.0 values.Boost (if values.BoostLocked then Red else Amber)
         if turnThrottle > 0.0 then

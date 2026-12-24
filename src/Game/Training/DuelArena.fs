@@ -11,6 +11,8 @@ module DuelArena =
           ShelterUntil: float[]
           Threat: JS.Float32Array }
 
+    let origin = Vec3(0.0, 8000.0, 0.0)
+
     // Keep the opening lanes clear, with large flanking rocks within one turn.
     // A tilted belt beyond them gives the pilot a horizon even in free drift.
     let private seed (field: AsteroidField) (origin: Vec3) =

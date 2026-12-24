@@ -111,6 +111,10 @@ module internal HudRadar =
         if hud.RadarRange > 0.0 then
             radarContact hud hud.RadarRange hud.RadarOrigin hud.RadarToLocal p Green HudContacts.Delta size core
 
+    let radarCapsule (hud: HudState) (p: Vec3) =
+        if hud.RadarRange > 0.0 then
+            radarContact hud hud.RadarRange hud.RadarOrigin hud.RadarToLocal p "#ffe9b0" HudContacts.Diamond 3.6 1.0
+
     /// Lage rechts am Gravidar: Zahl der Gegner, der naechste in Metern, Zahl der Verbuendeten.
     /// Im freien Flug ohne Kontakte entfaellt sie.
     let drawRadarReadout (hud: HudState) =

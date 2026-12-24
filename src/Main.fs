@@ -519,6 +519,7 @@ let private frame (timestamp: float) =
                 // Die Brut der Fregatte geht zuerst auf das erfasste Ziel.
                 world.Player.Mhor |> Option.iter (fun mother -> mother.Favored <- scene.Hud.Target)
                 world.Player.Nesh |> Option.iter (fun weaver -> weaver.Favored <- scene.Hud.Target)
+                world.Player.Vrak |> Option.iter (fun hunter -> hunter.Favored <- scene.Hud.Target)
                 if tactical then Physics.stepWithPilot world PhysicsStep (Squadron.fly input scene.Fleet.Active)
                 else Physics.step world PhysicsStep
                 // Erst jetzt liegen Start- und Endpunkt der Ziele für diesen Schritt vor.
@@ -569,6 +570,12 @@ let private frame (timestamp: float) =
                         scene.Hud.MissileCapacity <- weaver.Capacity
                         scene.Hud.MissileRange <- NeshSystems.netRange
                         scene.Hud.MissileReload <- weaver.Spin / weaver.SpinTime)
+                    // Die Vrak-Ghulath hat dort ihren Rüssel.
+                    world.Player.Vrak |> Option.iter (fun hunter ->
+                        scene.Hud.MissileAmmo <- if hunter.Rest <= 0.0 then 1 else 0
+                        scene.Hud.MissileCapacity <- 1
+                        scene.Hud.MissileRange <- VrakSystems.leapRange
+                        scene.Hud.MissileReload <- VrakSystems.readiness hunter)
                     // Gegnerzustände ohne Text: Mündungsglühen, Nachbrenner, Düsen, Schildschimmer, Heckwarnung.
                     CombatCues.update scene.Squadron.Cues world scene.Brains Array.empty
                     if CombatCues.takeTail scene.Squadron.Cues then Sound.tailWarning scene.Sound

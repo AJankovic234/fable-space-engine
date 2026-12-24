@@ -61,7 +61,7 @@ test("paint, glass and plasma keep their colours, every class stays what it was"
 });
 
 test("the five alien hulls carry finite light, mirrored on both sides", () => {
-  for (const name of ["khar-vulkath", "zhir-ikath", "mhor-ghalath", "skir-uzath", "nesh-arakath"]) {
+  for (const name of ["khar-vulkath", "zhir-ikath", "mhor-ghalath", "skir-uzath", "nesh-arakath", "vrak-ghulath"]) {
     const v = models[catalog.findIndex(hull => hull.Art === name)]().Vertices;
     const peaks = [];
     let lit = 0, port = 0, starboard = 0;

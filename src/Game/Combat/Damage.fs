@@ -26,6 +26,11 @@ module Damage =
             let overflow =
                 if target.IsKhar && overflow > 0.0 then overflow * KharSystems.admit target.Hide world.Time cause
                 else overflow
+            // Das Harz um die Kapseln auf dem Rücken der Raubwanze fängt ab, was durch den Schild kommt.
+            let overflow =
+                match target.Vrak with
+                | Some state when overflow > 0.0 && world.DamageEnabled -> VrakSystems.absorb state overflow
+                | _ -> overflow
             let shieldWasUp = target.Shield > 0.0
             let hullWasSafe = target.Hull >= target.MaxHull * CriticalHull
             if world.DamageEnabled then
@@ -78,7 +83,8 @@ module Damage =
                 target.PrevPosition <- target.Position
                 target.PrevRotation <- target.Rotation
                 let p = target.Position
-                Effects.weaponDestruction world target cause direction
+                // Holt die Raubwanze die Kapsel heraus, bleibt das Schiff ganz und treibt leer weiter.
+                if not target.Juice.Hollow then Effects.weaponDestruction world target cause direction
                 let slot =
                     if player then -1
                     elif target.Team = Team.Wingman then -2

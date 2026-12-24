@@ -12,6 +12,7 @@ import { ShipCatalog_hulls as catalogue, ShipCatalog_laser as laser,
 import { bladeSpeed, throwInterval } from '../../build/Ships/Equipment/ZhirSystems.js';
 import { barbSpeed, rest as barbRest } from '../../build/Ships/Equipment/SkirSystems.js';
 import { thornInterval, thornSpeed } from '../../build/Ships/Equipment/NeshSystems.js';
+import { spitInterval, spitSpeed } from '../../build/Ships/Equipment/VrakSystems.js';
 import { HudModule_create as hudFor } from '../../build/UI/Hud/HUD.js';
 import { drawMarkers } from '../../build/UI/CombatLabView.js';
 import { Vec3, Quat } from '../../build/Engine/Math/Math3D.js';
@@ -35,19 +36,20 @@ test('all eleven simulator profiles accept all lab weapons on either team withou
         assert.equal(ship.Mhor !== undefined, hull === 8);
         assert.equal(ship.Skir !== undefined, hull === 9);
         assert.equal(ship.Nesh !== undefined, hull === 10);
+        assert.equal(ship.Vrak !== undefined, hull === 11);
         assert.equal(ship.Hull, hull === -1 ? 140 : profile.BaseHull);
         assert.equal(ship.Shield, hull === -1 ? 120 : profile.BaseShield);
         assert.equal(ship.ShieldRate, hull === -1 ? 14 : profile.ShieldRate);
         assert.equal(ship.LaserDamage, laser(profile, kit, 0, false));
         const [pause, own] = kit ? [interval(kit), 1] : hull === 7 ? [throwInterval, bladeSpeed] : hull === 9 ? [barbRest, barbSpeed] :
-          hull === 10 ? [thornInterval, thornSpeed] : [interval(kit), 1];
+          hull === 10 ? [thornInterval, thornSpeed] : hull === 11 ? [spitInterval, spitSpeed] : [interval(kit), 1];
         assert.equal(ship.FireInterval, pause);
         assert.equal(ship.BoltSpeedScale, kit === 11 ? 2 : kit === 12 ? 1.35 : own);
         assert.equal(ship.ScatterShots, kit === 6);
       }
     }
   }
-  assert.equal(catalogue.length, 11);
+  assert.equal(catalogue.length, 12);
 });
 
 test('a rolling Sturmfalke can lead a curving seeker and the lab credits the defending side', () => {

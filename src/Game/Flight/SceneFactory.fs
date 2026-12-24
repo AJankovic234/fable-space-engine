@@ -136,7 +136,8 @@ let internal createScene () : Scene =
             | _ -> invalidArg "index" "Unbekannte Gegnerrolle")
     let enemyBatches =
         enemySurfaces |> Array.map (fun mesh ->
-            let batch = Renderer.createBatch renderer (Renderer.createMesh renderer mesh) MaxEnemies Opaque
+            // Dazu die leeren Schiffe, die eine Raubwanze zurücklässt.
+            let batch = Renderer.createBatch renderer (Renderer.createMesh renderer mesh) (MaxEnemies + 2 * VrakSystems.Husks) Opaque
             batch.Shininess <- 60.0
             batch.Specular <- 0.55
             batch)

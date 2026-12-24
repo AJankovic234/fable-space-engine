@@ -2328,8 +2328,8 @@ module PlayerMeshes =
 
     /// So viele Rümpfe am Anfang von `models` sind die Serienschiffe mit eigenem Blech im Shader.
     let seriesCount = 4
-    let models = [| cutter; hauler; sparrow; kingfisher; stormFalcon; sozialraupe; KharMesh.model; ZhirMesh.model; MhorMesh.model; SkirMesh.model; NeshMesh.model |]
-    let hulls = [| cutterHull; haulerHull; sparrowHull; kingfisherHull; stormHull; raupeHull; KharMesh.hull; ZhirMesh.hull; MhorMesh.hull; SkirMesh.hull; NeshMesh.hull |]
+    let models = [| cutter; hauler; sparrow; kingfisher; stormFalcon; sozialraupe; KharMesh.model; ZhirMesh.model; MhorMesh.model; SkirMesh.model; NeshMesh.model; VrakMesh.model |]
+    let hulls = [| cutterHull; haulerHull; sparrowHull; kingfisherHull; stormHull; raupeHull; KharMesh.hull; ZhirMesh.hull; MhorMesh.hull; SkirMesh.hull; NeshMesh.hull; VrakMesh.hull |]
 
 /// Lebenszeichen am eigenen Schiff ohne eigene Partikel: Positionslichter, Blitzer,
 /// nachglühende Düsen und Bremsdüsen. Nutzt die vorhandenen additiven Batches.
@@ -2372,6 +2372,7 @@ module ShipLife =
                 elif obj.ReferenceEquals(hull, MhorMesh.hull) then 1.20, 0.46, 0.08
                 elif obj.ReferenceEquals(hull, SkirMesh.hull) then 1.22, 0.22, 0.12
                 elif obj.ReferenceEquals(hull, NeshMesh.hull) then 0.72, 0.92, 1.24
+                elif obj.ReferenceEquals(hull, VrakMesh.hull) then 1.00, 1.12, 0.12
                 else 1.25, 0.40, 0.05
             for engine, radius in hull.Engines do
                 glow (engine + Vec3(0.0, 0.0, 0.04)) (radius * 1.82) (r * afterglow) (g * afterglow) (b * afterglow)

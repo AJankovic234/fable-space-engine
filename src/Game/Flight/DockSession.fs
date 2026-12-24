@@ -108,6 +108,12 @@ let internal syncMissileRack (scene: Scene) =
             (scene.Fleet.Kit = ShipCatalog.MissilePod)
             (Economy.hasAddon scene.Wallet Economy.AddonMissileLoader)
         if Research.has scene.Research Research.CapacitorCooling then weaver.SpinTime <- weaver.SpinTime * 0.85)
+    // Und dem Rüssel.
+    scene.World.Player.Vrak |> Option.iter (fun hunter ->
+        VrakSystems.provision hunter
+            (scene.Fleet.Kit = ShipCatalog.MissilePod)
+            (Economy.hasAddon scene.Wallet Economy.AddonMissileLoader)
+        if Research.has scene.Research Research.CapacitorCooling then hunter.Recovery <- hunter.Recovery * 0.85)
 
 /// Zoll-Scan beim Andocken in Morgenlicht oder Kronwerk mit Schattenfracht an Bord (Customs.scan, Freight.confiscate).
 let private inspectShadow (scene: Scene) =

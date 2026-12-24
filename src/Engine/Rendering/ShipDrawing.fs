@@ -6,10 +6,6 @@ open SpaceEngine.SystemModels
 open SpaceEngine.MissionFlow
 open SpaceEngine.FlightEffects
 
-let internal simulatorBatch (scene: Scene) hull =
-    if hull = DuelFlight.WraithHull then scene.SimulatorWraith.Value
-    else scene.HullBatches.[hull].Value
-
 let internal playerBatch (scene: Scene) =
     match scene.Training with
     | Some duel -> simulatorBatch scene duel.Hull
@@ -29,6 +25,7 @@ let internal playerShieldScale (scene: Scene) wraith =
     | ShipCatalog.Mhor when player.Mhor.IsSome -> Vec3(9.8, 4.0, 15.8)
     | ShipCatalog.Skir when player.Skir.IsSome -> Vec3(3.00, 1.85, 4.10)
     | ShipCatalog.Nesh when player.Nesh.IsSome -> Vec3(4.35, 1.75, 5.05)
+    | ShipCatalog.Vrak when player.Vrak.IsSome -> Vec3(4.20, 2.05, 5.55)
     | _ -> Vec3(2.85, 1.05, 2.95)
 
 let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Quat) (alpha: float) =
@@ -43,6 +40,8 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
     OutfitVisuals.clear scene.Outfit
     for batch in scene.DeckCargoBatches do InstanceBatch.clear batch
     for batch in scene.EnemyBatches do InstanceBatch.clear batch
+    let hunters = hunterBatch scene
+    hunters |> Option.iter InstanceBatch.clear
     InstanceBatch.clear scene.ExhaustBatch
     InstanceBatch.clear scene.EngineHaloBatch
     InstanceBatch.clear scene.ShieldBatch
@@ -94,6 +93,7 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
                         | ShipCatalog.Mhor -> DeckCargo.mhorMounts
                         | ShipCatalog.Skir -> DeckCargo.skirMounts
                         | ShipCatalog.Nesh -> DeckCargo.neshMounts
+                        | ShipCatalog.Vrak -> DeckCargo.vrakMounts
                         | _ -> DeckCargo.escortMounts
                     let count = min mounts.Length (job.Tonnes / 4)
                     for i in 0 .. count - 1 do
@@ -120,11 +120,12 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
         let length = (0.35 + (if courier then 2.15 else 1.5) * thrust + 3.4 * player.Boost) * flicker
         let glow = 0.35 + 0.65 * thrust + 0.9 * player.Boost
         let haloSize = 0.72 + player.Boost * 0.38
-        // Die Bio-Antriebe brennen mit jedem Kit in ihrer Farbe: violett, jadegrün, bernsteinfarben, korallenrot oder kaltweiß.
+        // Die Bio-Antriebe brennen mit jedem Kit in ihrer Farbe: violett, jadegrün, bernsteinfarben, korallenrot, kaltweiß oder gallegelb.
         let bio, sprite, amber, coral = player.IsKhar, player.IsZhir, player.Mhor.IsSome, player.Skir.IsSome
-        let pale = player.Nesh.IsSome
+        let pale, sour = player.Nesh.IsSome, player.Vrak.IsSome
         let haloR, haloG, haloB =
             if pale then 0.38 * glow, 0.48 * glow, 0.64 * glow
+            elif sour then 0.50 * glow, 0.58 * glow, 0.06 * glow
             elif amber then 0.66 * glow, 0.28 * glow, 0.05 * glow
             elif coral then 0.68 * glow, 0.13 * glow, 0.08 * glow
             elif bio then 0.44 * glow, 0.09 * glow, 0.62 * glow
@@ -133,12 +134,13 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
         // Pro Triebwerk ein breiter Mantel und ein schmaler heisser Kern
         let outerR, outerG, outerB =
             if pale then 0.60 * glow, 0.78 * glow, 1.02 * glow
+            elif sour then 0.84 * glow, 0.94 * glow, 0.09 * glow
             elif amber then 1.05 * glow, 0.44 * glow, 0.07 * glow
             elif coral then 1.08 * glow, 0.20 * glow, 0.11 * glow
             elif bio then 0.70 * glow, 0.14 * glow, 0.98 * glow
             elif sprite then 0.12 * glow, 0.94 * glow, 0.56 * glow
             elif courier then 1.0 * glow, 0.48 * glow, 0.1 * glow else 0.10 * glow, 0.36 * glow, 0.95 * glow
-        let coreR, coreG = if amber then 1.0 * glow, 0.80 * glow elif coral then 1.0 * glow, 0.66 * glow elif bio then 1.0 * glow, 0.62 * glow elif sprite then 0.62 * glow, 1.0 * glow else 0.75 * glow, 0.9 * glow
+        let coreR, coreG = if sour then 1.0 * glow, 1.0 * glow elif amber then 1.0 * glow, 0.80 * glow elif coral then 1.0 * glow, 0.66 * glow elif bio then 1.0 * glow, 0.62 * glow elif sprite then 0.62 * glow, 1.0 * glow else 0.75 * glow, 0.9 * glow
         let engines = if wraith then StealthWingMeshes.wraithDrives else hull.Engines
         for nozzle, radius in engines do
             let size = radius / 0.34
@@ -149,7 +151,7 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
 
         // Triebwerkslicht: beleuchtet Heck und nahe Asteroiden
         let engine = playerPosition + Quat.rotateVec3 playerRotation (Vec3(0.0, 0.1, (fst engines.[0]).Z + 0.6))
-        let lightR, lightG, lightB = if amber then 1.0, 0.56, 0.16 elif coral then 1.0, 0.30, 0.18 elif bio then 0.82, 0.34, 1.0 elif sprite then 0.30, 1.0, 0.68 elif courier then 1.0, 0.56, 0.18 else 0.35, 0.65, 1.0
+        let lightR, lightG, lightB = if sour then 0.92, 1.0, 0.16 elif amber then 1.0, 0.56, 0.16 elif coral then 1.0, 0.30, 0.18 elif bio then 0.82, 0.34, 1.0 elif sprite then 0.30, 1.0, 0.68 elif courier then 1.0, 0.56, 0.18 else 0.35, 0.65, 1.0
         Lights.addPoint lights engine.X engine.Y engine.Z 16.0 lightR lightG lightB (0.3 + 0.9 * thrust + 2.4 * player.Boost)
 
         // Positionslichter, nachglühende Düsen und Bremsdüsen des sichtbaren Rumpfs.
@@ -181,10 +183,41 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
                 let lamp = berth + Quat.rotateVec3 q ((EnemyProfiles.hull role).Beacon * scene.EnemyScale.X)
                 pushBeacon lamp 0.45 1.5 0.77 0.19
 
+    // Die feindliche Vrak-Ghulath: Rumpf, gallegelbe Triebwerke und Glut im Schlund, solange sie lädt.
+    let pushHunter batch i (enemy: Ship) =
+        let hull = PlayerMeshes.hulls.[ShipCatalog.Vrak]
+        let position = Vec3.lerp enemy.PrevPosition enemy.Position alpha
+        let rotation = Quat.slerp enemy.PrevRotation enemy.Rotation alpha
+        let flash = enemy.HitFlash
+        InstanceBatch.push batch position rotation Vec3.one (1.0 + flash) (1.0 + flash) (1.0 + flash) (flash * 0.4)
+        if enemy.ShieldFlash > 0.01 then
+            let sf = enemy.ShieldFlash
+            let center = position + Quat.rotateVec3 rotation enemy.ObbCenter
+            InstanceBatch.push scene.ShieldBatch center rotation (enemy.ObbHalf * 1.2) (0.95 * sf) (1.10 * sf) (0.22 * sf) 1.0
+        let charge = scene.Brains.[i].WeaponCharge
+        if charge > 0.0 then
+            let size = 0.9 * (0.3 + 0.9 * charge) * (0.8 + 0.2 * sin (scene.Time * (14.0 + 34.0 * charge)))
+            pushBeacon (position + Quat.rotateVec3 rotation ((enemy.GunLeft + enemy.GunRight) * 0.5)) size (1.7 * charge) (2.0 * charge) (0.2 * charge)
+        let thrust = if enemy.Controls.Brake then 0.0 else enemy.Controls.Throttle
+        let heat = 0.45 + 0.55 * thrust + 0.8 * enemy.Boost
+        let reach = (0.6 + 1.5 * thrust + 2.6 * enemy.Boost) * flicker
+        let far = min (Vec3.distance position eye) 1400.0 * 0.0055
+        for nozzle, radius in hull.Engines do
+            pushEngineHalo scene position rotation nozzle (max (radius * 2.6) far) (0.60 * heat) (0.68 * heat) (0.08 * heat)
+            pushFlame scene position rotation nozzle (radius * 5.5 * reach) (radius * 1.3) (0.84 * heat) (0.94 * heat) (0.09 * heat)
+            pushFlame scene position rotation nozzle (radius * 3.2 * reach) (radius * 0.7) heat heat (0.55 * heat)
+        EngineTrails.hunter scene.Trails scene.GpuParticles i enemy hull position rotation eye
+        let engine = position + Quat.rotateVec3 rotation (fst hull.Engines.[0])
+        Lights.addPoint lights engine.X engine.Y engine.Z 16.0 0.92 1.0 0.16 (0.4 + 1.2 * thrust)
+        let pulse = 0.85 + 0.15 * sin (scene.Time * 2.6 + float i * 1.7)
+        pushBeacon (position + Quat.rotateVec3 rotation hull.Beacon) 0.4 (1.35 * pulse) (1.55 * pulse) (0.20 * pulse)
+
     for i in 0 .. world.Enemies.Length - 1 do
         let enemy = world.Enemies.[i]
 
-        if enemy.Alive then
+        if enemy.Alive && enemy.Vrak.IsSome then
+            if not (parked scene) then hunters |> Option.iter (fun batch -> pushHunter batch i enemy)
+        elif enemy.Alive then
             let position = Vec3.lerp enemy.PrevPosition enemy.Position alpha
             let rotation = Quat.slerp enemy.PrevRotation enemy.Rotation alpha
             let flash = enemy.HitFlash

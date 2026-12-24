@@ -26,6 +26,7 @@ import { CapitalFlight_create as newSortie, CapitalFlight_position as cruiser } 
 import { Universe_sectors as sectors } from '../../build/Universe/Shared/Universe.js';
 import { forSector, move } from '../../build/Universe/Shared/StationCollision.js';
 import { createEscort } from '../../build/Game/Combat/Wingman.js';
+import { captives } from '../../build/Ships/Equipment/VrakSystems.js';
 import { sites as hideouts, empty as unspent, engage as ambush } from '../../build/Game/Missions/Marauders.js';
 
 // The same typed-array conversion used by GameSave.encode's emitted JSON serializer.
@@ -554,6 +555,24 @@ test('a Nesh-Arakath resumes with folded legs and a full stock of nets', () => {
   restore(saved, dest.w, dest.brains, dest.wallet, dest.cargo, dest.markets, dest.levels, dest.turret, dest.pickups);
   const p = dest.w.Player;
   assert.deepEqual([p.MaxHull, p.MaxShield, p.ShotEffect, p.Nesh.Leg, p.Nesh.Stock], [140, 130, 26, 0, 3]);
+});
+
+test('a Vrak-Ghulath resumes with the pods on its back, forged ones are refused', () => {
+  const source = rig(), pod = { Seat: 2, Strength: 21.5, Full: 50.2 };
+  Object.assign(source.w.Player, {Hull: 90, Shield: 50});
+  const data = snapshot(source, {...run(), Fleet: startFleet(11, '')});
+  data.Cargo.Capacity = 8;
+  data.Pods = [pod];
+  const saved = read(data), dest = rig();
+  restore(saved, dest.w, dest.brains, dest.wallet, dest.cargo, dest.markets, dest.levels, dest.turret, dest.pickups);
+  const p = dest.w.Player;
+  assert.deepEqual([p.MaxHull, p.MaxShield, p.ShotEffect, p.Vrak.Stage], [190, 110, 28, 0]);
+  assert.deepEqual(captives(p.Vrak).map(x => ({ ...x })), [pod]);
+  assert.deepEqual(read(snapshot(dest, {...run(), Fleet: startFleet(11, '')})).Pods, [pod]);
+
+  for (const forged of [[{ ...pod, Seat: 3 }], [pod, pod], [{ ...pod, Strength: 60 }], [{ ...pod, Full: 9000, Strength: 1 }], [{ ...pod, Seat: 0.5 }]])
+    assert.equal(decode(json({ ...data, Pods: forged })).tag, 1, JSON.stringify(forged));
+  assert.equal(decode(json({ ...data, Run: { ...data.Run, Fleet: startFleet(10, '') } })).tag, 1, 'nur sie trägt Kapseln');
 });
 
 test('the four DAA turrets persist independently of the shop turret and reset for legacy saves', () => {

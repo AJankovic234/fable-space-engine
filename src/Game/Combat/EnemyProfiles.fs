@@ -351,6 +351,9 @@ module EnemyProfiles =
         ship.ObbHalf <- half * scale
         ship.GunLeft <- hull.GunLeft * scale
         ship.GunRight <- hull.GunRight * scale
+        // Für die Raubwanze: welches Schiff leer zurückbleibt und ob ein Mensch darin sitzt.
+        ship.Juice.Skin <- if intercepted then VrakSystems.NoxSkin + int (pirateShip role).Class else int role
+        ship.Juice.Crewed <- intercepted || role <> EnemyRole.Drone
 
     let configureForFaction ship role level aether = configureEncounter ship role level aether false
 

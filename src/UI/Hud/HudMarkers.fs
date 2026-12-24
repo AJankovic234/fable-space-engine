@@ -254,6 +254,27 @@ module internal HudMarkers =
             hud.RangePlaced <- placed
             hud.RangeCount <- placed
 
+    let private CapsuleTint = "#ffe9b0"
+
+    /// Eine frei treibende Rettungskapsel: Raute mit Entfernung und den Sekunden, die sie noch zu
+    /// orten ist. Außerhalb des Bilds zeigt nur die nächste einen offenen Winkel am Rand.
+    let drawCapsule (hud: HudState) (viewProj: Mat4) (viewer: Vec3) (p: Vec3) (left: float) nearest =
+        project hud viewProj p.X p.Y p.Z
+        let distance = Vec3.distance viewer p
+        if onScreen hud then
+            queueMarker hud HudContacts.Diamond hud.ScreenX hud.ScreenY (if nearest then 9.0 else 7.0) CapsuleTint 105 false
+                ("Kapsel · " + HudContacts.distanceText distance) (if left < 30.0 then sprintf "noch %.0f s" (ceil left) else "")
+        elif nearest then
+            edge hud (hud.Width / hud.Height)
+            // Oben links liegen im Training die Tafeln für Auftrag und Waffen.
+            let x, dx, dy = hud.EdgeX, hud.EdgeDX, hud.EdgeDY
+            let y = if hud.DuelStatus <> "" && x < 600.0 then max 200.0 hud.EdgeY else hud.EdgeY
+            fill hud.Ctx CapsuleTint
+            arrow hud.Ctx x y dx dy 10.0
+            hud.Reserved.Add(HudLayout.around x y 12.0)
+            let ty = y - dy * 21.0
+            queueRange hud (x - dx * 74.0) ty (ty + (if dy > 0.0 then -16.0 else 16.0)) distance FriendRank "Kapsel" CapsuleTint
+
     /// Verbuendeter Kontakt: gruenes Delta mit Name und Entfernung im Beschriftungslayout.
     /// Wichtige Verbuendete ausserhalb des Bilds behalten einen gruenen Randwinkel.
     /// hull 0..1; unter 35 % steht die Huelle als Warnung in der zweiten Zeile.

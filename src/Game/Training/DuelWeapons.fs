@@ -88,6 +88,28 @@ module DuelWeapons =
                 s.Fired <- s.Fired + 1
         s.Fire <- false
 
+    /// Die Vrak-Ghulath springt mit J ihre Beute an, mit gehaltener Bremse schleudert sie ein
+    /// leeres Schiff. Wen der Sprung trifft, entscheidet der Kegel vor der Nase.
+    let private pounce s (world: World) (hunter: VrakSystems.State) =
+        let ship = world.Player
+        s.Lock <- 0.0
+        if s.Fire && ship.Alive && not (VrakSystems.busy hunter) then
+            let reject message =
+                notice s world.Time message
+                s.Cues.Add Denied
+            if ship.Controls.Brake then
+                if (VrakSystems.throwable hunter ship.Position).IsNone then reject "KEIN LEERES SCHIFF IN REICHWEITE"
+                elif hunter.Pause <= 0.0 then hunter.Fling <- true
+            elif hunter.Rest > 0.0 then reject "RÜSSEL ERHOLT SICH"
+            else
+                match VrakCombat.quarry world ship hunter.Favored with
+                | VrakCombat.Blocked -> reject "KEIN FREIER WEG ZUR BEUTE"
+                | prey when prey < 0 -> reject "KEINE BEUTE VOR DER NASE"
+                | _ ->
+                    hunter.Pounce <- true
+                    s.Fired <- s.Fired + 1
+        s.Fire <- false
+
     /// Aufschaltung und Start für ein beliebiges Magazin. Das Training nutzt sein eigenes,
     /// die Kampagne das Bordmagazin mit Reserve und Forschung. Beide brauchen dieselbe
     /// ununterbrochene Erfassung im Suchkegel des Raketenprofils.
@@ -124,9 +146,10 @@ module DuelWeapons =
         s.Fire <- false
 
     let aimRack s rack (world: World) selected dt =
-        match world.Player.Nesh with
-        | Some weaver -> throwNet s world weaver
-        | None -> lockRack s rack world selected dt
+        match world.Player.Nesh, world.Player.Vrak with
+        | Some weaver, _ -> throwNet s world weaver
+        | _, Some hunter -> pounce s world hunter
+        | _ -> lockRack s rack world selected dt
 
     let private aim s world selected dt = aimRack s s.Rack world selected dt
 
@@ -214,7 +237,7 @@ module DuelWeapons =
                     s.Decoyed <- s.Decoyed + 1
                     if world.Counterattack.IsNone && brain.Maneuver <> AiManeuver.Withdrawal then
                         AI.breakContact brain ship world.Player 1.25
-                    notice s world.Time "SPÄHER WIRFT TÄUSCHKÖRPER"
+                    notice s world.Time (if ship.Vrak.IsSome then "WANZE WIRFT TÄUSCHKÖRPER" else "SPÄHER WIRFT TÄUSCHKÖRPER")
                     s.Cues.Add Ejected
 
     let recordMissile world (m: HomingMissile) dt =
@@ -255,7 +278,8 @@ module DuelWeapons =
             // Nur im Gefecht gegen schwere Träger darf ein Bomber Torpedos
             // aufschalten. Bereits gestartete Geschosse behalten ihr Profil.
             let bomber = large && world.DamageEnabled && brains.[i].Role = EnemyRole.Bomber
-            let armed = brains.[i].Role = EnemyRole.Scout || bomber
+            // Die Vrak-Ghulath trägt keine Raketen. Sie springt.
+            let armed = (brains.[i].Role = EnemyRole.Scout && world.Enemies.[i].Vrak.IsNone) || bomber
             if flying || armed || l.Lock > 0.0 then
                 if not flying then
                     if bomber then l.Shot.Profile <- MissileProfiles.torpedo

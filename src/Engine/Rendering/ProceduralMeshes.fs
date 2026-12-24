@@ -353,6 +353,24 @@ module ShipHardpoints =
     let neshRadius = 5.28
     let neshCockpit = Vec3(0.0,0.34,-2.30)
     let neshTurret = Vec3(0.0,0.97,-0.72)
+    // Vrak-Ghulath, die Raubwanze der Schen. Der Rüssel sitzt beweglich unter dem Kopf und speit
+    // aus seiner Spitze. Auf dem Rücken und den Flügeln kleben bis zu drei Rettungskapseln.
+    /// Gelenk des Rüssels, seine Neigung in Ruhe und die Spitze in dieser Stellung.
+    let vrakJaw = Vec3(0.0,-0.17,-3.36)
+    let vrakDroop = -0.20
+    let vrakBeak = 1.62
+    let vrakSpout = Vec3(0.0,-0.17 + vrakBeak * sin vrakDroop,-3.36 - vrakBeak * cos vrakDroop)
+    let vrakBack = [| Vec3(0.0,1.24,1.92); Vec3(-2.30,1.17,1.50); Vec3(2.30,1.17,1.50) |]
+    let vrakGunLeft = Vec3(-0.68,-0.30,-2.86)
+    let vrakGunRight = Vec3(0.68,-0.30,-2.86)
+    let vrakDrives =
+        [| Vec3(-1.52,-0.44,3.42),0.36; Vec3(1.52,-0.44,3.42),0.36
+           Vec3(-0.42,-0.50,3.66),0.18; Vec3(0.42,-0.50,3.66),0.18 |]
+    let vrakObbCenter = Vec3(0.0,0.06,-0.32)
+    let vrakObbHalf = Vec3(3.27,0.98,4.10)
+    let vrakRadius = 5.64
+    let vrakCockpit = Vec3(0.0,0.32,-2.90)
+    let vrakTurret = Vec3(0.0,0.99,0.02)
     /// Lokale Austrittsmitten des beweglichen Turret-Kopfes (vor Rueckstoss).
     let turretGunLeft = Vec3(-0.30, 0.20, -1.60)
     let turretGunRight = Vec3(0.30, 0.20, -1.60)
@@ -384,6 +402,8 @@ module DeckCargo =
     let skirMounts = [| Vec3(-1.06,0.20,0.46); Vec3(1.06,0.20,0.46) |]
     /// Zwei eingesponnene Kisten auf dem Ende des Hinterleibs.
     let neshMounts = [| Vec3(-0.33,0.65,1.98); Vec3(0.33,0.65,1.98) |]
+    /// Zwei Kisten auf dem Halsschild, neben dem Kamm.
+    let vrakMounts = [| Vec3(-0.62,0.51,-1.02); Vec3(0.62,0.51,-1.02) |]
     let mhorMounts = [| Vec3(-1.6,2.19,7.6); Vec3(1.6,2.19,7.6); Vec3(-1.6,2.01,8.6); Vec3(1.6,2.01,8.6) |]
     let daaMounts = [| for z in [| 3.87; 4.65 |] do for x in [| -1.32; 1.32 |] do yield Vec3(x,1.15,z) |]
     let raupeMounts = [| for z in [| -2.92; -2.16; -1.40 |] do for x in [| -1.43; 1.43 |] do yield Vec3(x,2.47,z) |]

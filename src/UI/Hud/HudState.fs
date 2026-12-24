@@ -177,6 +177,19 @@ type HudState =
       mutable NetsReady: int
       mutable NetsMax: int
       mutable NetGrowth: float
+      /// Vrak-Ghulath: wie weit der Rüssel bereit ist (0 bis 1, darunter kein Rüssel), was er tut
+      /// und wie weit die Kapsel schon heraus ist.
+      mutable SuckerReady: float
+      mutable SuckerStage: int
+      mutable SuckerPull: float
+      /// Was das Harz um die Kapseln auf dem Rücken noch aushält, je Platz 0 bis 1.
+      PodShares: float[]
+      /// Ein leeres Schiff liegt in Reichweite des Fadens.
+      mutable HuskNear: bool
+      /// Ab diesem Anteil der Hülle ist das Ziel mürbe, -1 ohne Rüssel oder Ziel.
+      mutable RipeShare: float
+      mutable Ripe: bool
+      mutable PreyCrewed: bool
       mutable BoostLocked: bool
       /// Mausmodus fuer Pausentext und Stick-Anzeige.
       mutable HoldStick: bool

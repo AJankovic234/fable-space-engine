@@ -100,6 +100,8 @@ void main() {
             // Auf dem Geschützflansch, mit Turm auf dem Hinterleib hinter dem Radnetz.
             | ShipCatalog.Nesh when turret -> Vec3(0.0, 0.628, 2.22), 0.19, 0.0, -0.358
             | ShipCatalog.Nesh -> Vec3(0.0, 0.508, -0.72), 0.34, 0.0, 0.0
+            | ShipCatalog.Vrak when turret -> Vec3(0.0, 0.418, 1.02), 0.24, 0.0, 0.0
+            | ShipCatalog.Vrak -> Vec3(0.0, 0.528, 0.02), 0.34, 0.0, 0.0
             | _ when turret && fleet.Kit <> ShipCatalog.ShieldRelay -> Vec3(0.0, 0.272, 1.52), 0.46, 0.0, 0.0
             | _ -> Vec3(0.25, 0.352, -0.15), 0.48, 0.0, 0.0
 

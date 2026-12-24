@@ -10,6 +10,7 @@ import {
   WorldModule_reset as resetWorld
 } from '../build/Engine/Physics/SimulationWorld.js';
 import { step as stepPhysics } from '../build/Engine/Physics/Physics.js';
+import { ripe } from '../build/Game/Combat/VrakCombat.js';
 import { muster } from '../build/Game/Combat/CombatDoctrine.js';
 import { Ballistics_interceptTime as interceptTime } from '../build/Engine/Physics/Collisions.js';
 import { Rng__NextFloat as nextFloat } from "../build/Engine/Rendering/ProceduralMeshes.js";
@@ -151,6 +152,11 @@ function pilot(sim) {
     player.Nesh.Favored = sim.target;
     player.Nesh.Throw = sim.reaction <= 0 && distance > 35 && distance < 260 && enemy.Web.Held <= 0 && enemy.Web.Slick <= 0 &&
       dot(forward(player.Rotation), to) / distance > 0.97 && !player.Nesh.Nets.some(net => net.Stage === 1);
+  }
+  // Die Vrak-Ghulath springt nur auf mürbe Beute. Leere Schiffe lässt sie liegen.
+  if (player.Vrak) {
+    player.Vrak.Favored = sim.target;
+    player.Vrak.Pounce = sim.reaction <= 0 && distance < 130 && ripe(player, enemy);
   }
 
   if (options.dodge) {

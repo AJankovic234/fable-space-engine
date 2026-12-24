@@ -101,13 +101,17 @@ module CombatLights =
 
     /// Zerstoerung eines Schiffs wie Effects.shipDestruction: Stufe nach Huellradius, der
     /// Spieler immer schwer.
-    let shipDestroyed (pool: CombatLightPool) (now: float) (ship: Ship) (position: Vec3) =
+    let private burst (pool: CombatLightPool) (now: float) (ship: Ship) (position: Vec3) =
         let player = ship.Team = Team.Player
         let size = if player then ship.Radius * 0.8 else ship.Radius
         let tier = if player then CombatVfx.TierHeavy else CombatVfx.tier ship.Radius
         let axis = Quat.rotateVec3 ship.Rotation Vec3.unitZ
         let center = position + Quat.rotateVec3 ship.Rotation ship.ObbCenter
         blast pool now center axis (ship.ObbHalf.Z * 0.8) size tier
+
+    /// Ein Schiff ohne Kapsel treibt dunkel davon.
+    let shipDestroyed pool now (ship: Ship) position =
+        if not ship.Juice.Hollow then burst pool now ship position
 
     /// Explosion ohne Rumpfbezug wie Effects.shipExplosion (Geschuetz, Torpedotreffer).
     let explosion (pool: CombatLightPool) (now: float) (position: Vec3) (size: float) =
