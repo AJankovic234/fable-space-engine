@@ -178,7 +178,7 @@ module EnemyProfiles =
             RestTime = 2.8
             FlankOffset = 0.0 }
 
-    // Zivile Antriebe, aufgeschraubte Waffen. Nur der Schlepper hat noch einen Schild.
+    // Zivile Antriebe, aufgeschraubte Waffen, lange ungenaue Feuerstöße. Nur der Schlepper hat noch einen Schild.
     let private splinter =
         { scout with
             Name = "Marauder · Splitter"
@@ -194,7 +194,7 @@ module EnemyProfiles =
             FireInterval = 0.25
             LaserDamage = 3.5
             ChargeTime = 0.52
-            BurstTime = 0.64
+            BurstTime = 1.0
             RestTime = 2.5
             AimError = 0.012 }
 
@@ -212,7 +212,7 @@ module EnemyProfiles =
             FireInterval = 0.48
             LaserDamage = 5.0
             ChargeTime = 0.85
-            BurstTime = 0.82
+            BurstTime = 1.25
             RestTime = 2.75
             AimError = 0.013 }
 
@@ -230,7 +230,7 @@ module EnemyProfiles =
             FireInterval = 0.42
             LaserDamage = 8.0
             ChargeTime = 1.28
-            BurstTime = 0.66
+            BurstTime = 1.15
             RestTime = 3.25
             AimError = 0.009 }
 
@@ -253,9 +253,10 @@ module EnemyProfiles =
     [<Literal>]
     let EnragedRest = 0.45
 
-    /// So lange vor der naechsten Aufladung dreht das Kanonenboot wieder ein.
+    /// Schaden der AETHER-Laser relativ zum Profil. Seit die Schiffe erst laden, wenn ihre Nase
+    /// rechtzeitig ins Ziel kommt, fallen weit mehr Salven. Der Faktor hält die Missionen so schwer wie zuvor.
     [<Literal>]
-    let GunshipTurnIn = 1.6
+    let AetherPower = 0.8
 
     /// Mindestabstand, den ein Bomber nach dem Abdrehen fuer den naechsten Anlauf sucht.
     [<Literal>]
@@ -318,7 +319,7 @@ module EnemyProfiles =
         ship.MaxHull <- p.Hull * healthScale
         ship.MaxShield <- p.Shield * healthScale
         ship.FireInterval <- p.FireInterval
-        ship.LaserDamage <- p.LaserDamage * (1.0 + progression * 0.015)
+        ship.LaserDamage <- p.LaserDamage * (1.0 + progression * 0.015) * (if aether && not (isMarauder role) then AetherPower else 1.0)
         // Kollisionsform und Rohre stammen aus dem Rollenmodell (EnemyMeshes, in Metern),
         // damit Mesh, OBB und Waffen deckungsgleich bleiben.
         let hull = hull role

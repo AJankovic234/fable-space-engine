@@ -15,7 +15,7 @@ module CombatCover =
         clear && ValueOption.isNone (StationCollision.moveAt (StationCollision.forSector world.SectorIndex) world.Time padding a b Vec3.zero)
 
     /// Find a reachable position screened from the last observed threat.
-    let shelter (world: World) (ship: Ship) (threat: Vec3) (reach: float) : Vec3 option =
+    let shelterFrom smallest (world: World) (ship: Ship) (threat: Vec3) (reach: float) : Vec3 option =
         let field = world.Asteroids
         let d = field.Data
         let start = ship.Position
@@ -30,7 +30,7 @@ module CombatCover =
         for i = 0 to field.Count-1 do
             let k = i * AsteroidField.Stride
             let radius = float d.[k+6]
-            if radius >= 24.0 && radius > padding then
+            if radius >= smallest && radius > padding then
                 let center = Vec3(float d.[k], float d.[k+1], float d.[k+2])
                 let depth = radius + ship.Radius + 21.0
                 let limit = reach + depth + radius
@@ -46,3 +46,5 @@ module CombatCover =
                         consider (Vec3.mulAdd axis lateral (min 1.0 ((radius - padding) / width)))
                     consider axis
         point
+
+    let shelter world ship threat reach = shelterFrom 24.0 world ship threat reach

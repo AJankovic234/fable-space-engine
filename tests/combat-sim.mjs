@@ -197,7 +197,8 @@ export function step(sim) {
   const { world, brains } = sim;
   const hull = world.Player.Hull;
   pilot(sim);
-  updateAI(world, brains, DT);
+  // `advance` ersetzt die AETHER-Führung, etwa durch einen Überfall oder Hinterhalt.
+  (sim.options.advance ?? updateAI)(world, brains, DT);
   stepPhysics(world, DT);
   sim.time += DT;
   sim.stats.hullLost += Math.max(0, hull - world.Player.Hull);

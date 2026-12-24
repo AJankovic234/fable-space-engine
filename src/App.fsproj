@@ -221,6 +221,7 @@
     <Compile Include="Game/Combat/CombatCover.fs" />
     <Compile Include="Game/Combat/SystemDefense.fs" />
     <Compile Include="Game/Combat/CombatMorale.fs" />
+    <Compile Include="Game/Combat/CombatDoctrine.fs" />
     <Compile Include="Game/Combat/AI.fs" />
     <Compile Include="Game/Combat/Wingman.fs" />
     <Compile Include="Game/Combat/FleetDefense.fs" />
