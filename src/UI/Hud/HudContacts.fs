@@ -217,7 +217,9 @@ let targetPanelWithId (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (ene
         elif brain.Maneuver = AiManeuver.Leaderless then "WARTET AUF BEFEHL"
         elif brain.Maneuver = AiManeuver.Bait then "KÖDERT DICH"
         elif brain.Maneuver = AiManeuver.Stalk then "UMGEHT DICH"
-        elif brain.Maneuver = AiManeuver.Trap then "LAUERT"
+        elif brain.Maneuver = AiManeuver.Trap then (if brain.Order.Quarter >= 0.0 then "VERSPERRT DEN WEG" else "LAUERT")
+        elif brain.Maneuver = AiManeuver.Sneak then "SCHLEICHT SICH AN"
+        elif brain.Maneuver = AiManeuver.Rise then "TAUCHT AB"
         elif brain.Maneuver = AiManeuver.Withdrawal then "RÜCKZUG"
         elif brain.Maneuver = AiManeuver.Regroup then "SAMMELT SICH"
         elif brain.Maneuver = AiManeuver.Shelter then "SUCHT DECKUNG"

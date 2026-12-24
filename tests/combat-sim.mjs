@@ -10,6 +10,7 @@ import {
   WorldModule_reset as resetWorld
 } from '../build/Engine/Physics/SimulationWorld.js';
 import { step as stepPhysics } from '../build/Engine/Physics/Physics.js';
+import { muster } from '../build/Game/Combat/CombatDoctrine.js';
 import { Ballistics_interceptTime as interceptTime } from '../build/Engine/Physics/Collisions.js';
 import { Rng__NextFloat as nextFloat } from "../build/Engine/Rendering/ProceduralMeshes.js";
 import { Mission_stages as stages, Mission_resetPlayer as resetPlayer, Mission_applyUpgrade as applyUpgrade } from "../build/Game/Missions/Mission.js";
@@ -105,7 +106,8 @@ export function spawnAhead(sim, index, role, level = 0) {
   const angle = index * 2.39996 + range(-0.25, 0.25);
   const local = normalize(new Vec3(Math.sin(angle) * 0.9, range(-0.22, 0.22), -0.7 - Math.abs(Math.cos(angle)) * 0.5));
   const direction = rotate(world.Player.Rotation, local);
-  return spawn(sim, index, role, add(world.Player.Position, direction, range(320, 440)), level);
+  const place = add(world.Player.Position, direction, range(320, 440));
+  return spawn(sim, index, role, muster(world, i => sim.brains[i].Role, i => sim.brains[i].Order.Leader, role) ?? place, level);
 }
 
 function pilot(sim) {

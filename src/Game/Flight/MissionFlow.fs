@@ -114,6 +114,11 @@ let internal spawnEnemy (scene: Scene) (index: int) =
         placed <- isFreeSpace world.Asteroids position.X position.Y position.Z 30.0
         attempts <- attempts + 1
 
+    // In den Missionen tritt AETHER als Wand an. Der gewürfelte Platz oben bleibt der Ersatz.
+    if not scene.Trading then
+        match CombatDoctrine.muster world (fun i -> scene.Brains.[i].Role) (fun i -> scene.Brains.[i].Order.Leader) (encounterRoles scene).[index] with
+        | Some post when isFreeSpace world.Asteroids post.X post.Y post.Z 14.0 -> position <- post
+        | _ -> ()
     spawnEnemyAt scene index position
 
 /// Schließt einen laufenden Einsatz der Sektorlage ab: Prämie, Dank und Meldung.

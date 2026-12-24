@@ -136,6 +136,14 @@ module SectorFields =
     [<Literal>]
     let BertaRadius = 200.0
 
+    /// Trümmerfeld am Überfallpunkt: Anzahl, freie Mitte und Ausdehnung (m).
+    [<Literal>]
+    let DebrisCount = 54
+    [<Literal>]
+    let DebrisClear = 95.0
+    [<Literal>]
+    let DebrisReach = 460.0
+
     let private nest name center spread count ore =
         { Name = name; Center = center; Spread = spread; Count = count; OreChance = ore }
 
@@ -320,6 +328,22 @@ module SectorFields =
             field.Data.[k + 14] <- float32 (frost * 1.06)
             before
         else -1
+
+    /// Trümmer rund um einen Punkt im freien Raum, in alle Richtungen und mit freier Mitte. Einige sind
+    /// groß genug, um einen Jäger zu verdecken. Die ersten sechs stehen als weiter Ring um die Flugbahn
+    /// voraus: der Kessel der Nox. Eigener Zufall, damit der Zufall der Spielwelt gleich bleibt.
+    let debris (field: AsteroidField) (index: int) (center: Vec3) (heading: Quat) seed =
+        let rng = Rng(seed)
+        let sector, p = Universe.sectorByIndex index, planFor index
+        let turn = rng.Range(0.0, 1.0)
+        for i in 0 .. 5 do
+            let angle = (float i + turn + rng.Range(-0.2, 0.2)) * Math.PI / 3.0
+            let direction = Vec3.normalize (Vec3(cos angle, sin angle, rng.Range(-0.75, -0.45)))
+            rock field rng sector p (center + Quat.rotateVec3 heading direction * rng.Range(140.0, 185.0)) (rng.Range(22.0, 32.0)) 0.0
+        for i in 6 .. DebrisCount - 1 do
+            let radius = if i % 3 = 0 then rng.Range(20.0, 36.0) else rng.Range(5.0, 17.0)
+            let distance = rng.Range(DebrisClear + radius, DebrisReach)
+            rock field rng sector p (center + rng.UnitVector() * distance) radius 0.0
 
     /// Erzeugt die Landschaft des Sektors neu (nur beim Betreten oder Neustart).
     let generate (field: AsteroidField) (rng: Rng) (index: int) =

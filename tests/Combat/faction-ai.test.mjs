@@ -48,7 +48,8 @@ test('an attacking corvette and one escort fill the first line until a gap opens
   const rear = spawn(sim, 2, GUNSHIP, point(-280));
   advance(world, brains, 0.04);
   assert.deepEqual(brains.slice(0, 3).map(stateName), ['Attack', 'Attack', 'Chase']);
-  assert.ok(rear.Controls.Brake);
+  assert.equal(readout(sim, 2), 'RESERVE');
+  assert.ok(!rear.Controls.Fire);
   escort.Alive = false;
   advance(world, brains, 0.04);
   assert.equal(stateName(brains[2]), 'Attack');

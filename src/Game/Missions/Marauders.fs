@@ -18,10 +18,21 @@ module Marauders =
     let finish log = { log with Active = -1 }
 
     let private hide name center roles =
-        // Keine Paradeformation. Die Schiffe liegen versetzt ober- und unterhalb des Schrotts.
-        let offsets = [| Vec3(-69., 27., 36.); Vec3(54., -32., -51.); Vec3(33., 65., 42.) |]
-        { Name = name; Center = center; Roster = roles
-          Berths = Array.init roles.Length (fun i -> center + offsets.[i]) }
+        // Oben liegt der Blickfang, die Klammer oder sonst ein Maultier. Die anderen warten tief unter
+        // dem Schrott und kommen von dort hoch.
+        let bait =
+            match Array.tryFindIndex ((=) EnemyRole.Clamp) roles with
+            | Some i -> i
+            | None -> Array.findIndex ((=) EnemyRole.Mule) roles
+        let hidden = [| Vec3(-58., -62., 34.); Vec3(52., -70., -38.) |]
+        let mutable next = 0
+        let berths =
+            Array.init roles.Length (fun i ->
+                if i = bait then center + Vec3(18., 42., 20.)
+                else
+                    next <- next + 1
+                    center + hidden.[next - 1])
+        { Name = name; Center = center; Roster = roles; Berths = berths }
 
     let private groups =
         let fast, cargo, tug = EnemyRole.Splinter, EnemyRole.Mule, EnemyRole.Clamp

@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /// Was die Doktrin den Piloten aufträgt, nach AiManeuver.
-const duties = { Linie: 1, 'ohne Befehl': 13, Köder: 14, Umgehen: 15, Falle: 16, Deckung: 8 };
+const duties = { Linie: 1, 'ohne Befehl': 13, Köder: 14, Umgehen: 15, Falle: 16, Deckung: 8, Schleichen: 17, Abtauchen: 18 };
 const S = 1, G = 2, B = 3, X = 5, F = 6, M = 7, C = 8;
 export const scenarios = [
   ...[1, 2, 3, 4, 5, 6].map(wave => ({ faction: 'AETHER', name: `Mission ${wave}`, wave })),
@@ -26,9 +26,14 @@ async function fly({ scenario, seed }) {
   const { decide, create: createSquadron } = await import('../build/Game/Combat/Squadron.js');
   const { Salvage_create } = await import('../build/Game/Economy/Salvage.js');
   const { TradeSystem_createCargo: createCargo } = await import('../build/Game/Economy/TradeSystem.js');
+  const { sites } = await import('../build/Game/Missions/Marauders.js');
   const { Vec3, QuatModule_forward: forward, QuatModule_lookRotation: look } = await import('../build/Engine/Math/Math3D.js');
   const { ShipModule_reset: resetShip } = await import('../build/Engine/Physics/ShipState.js');
   const { AsteroidFieldModule_add: rock } = await import('../build/Engine/Physics/AsteroidField.js');
+  const { SectorFields_debris: debris } = await import('../build/Universe/Shared/SectorFields.js');
+  const { lair } = await import('../build/Game/Combat/CombatDoctrine.js');
+  const { Turret_clearShot: clearShot } = await import('../build/Game/Combat/Turret.js');
+  const { QuatModule_up: up } = await import('../build/Engine/Math/Math3D.js');
   const { vec, DT, stateName } = sims;
 
   const cargo = createCargo(24);
@@ -40,19 +45,31 @@ async function fly({ scenario, seed }) {
     : marauder ? (w, b, dt) => AI.AI_ambushArmed(w, b, undefined, dt) : AI.AI_update;
 
   // Messwerte
-  const m = { shots: 0, rear: 0, side: 0, front: 0, volleys: 0, joint: 0, range: 0, alive: 0, evade: 0, quiet: 0,
+  const m = { shots: 0, rear: 0, side: 0, front: 0, above: 0, below: 0, openings: 0, under: 0, ships: 0, hidden: 0, unseen: 0, volleys: 0, joint: 0, range: 0, alive: 0, evade: 0, quiet: 0,
     spread: 0, spreadN: 0, retreats: 0, surrendered: 0, pressure: 0, cover: 0, labels: {} };
   const lastShot = Array(16).fill(-9), lastState = Array(16).fill(''), history = [];
-  let shotsBefore = 0;
+  const covered = Array(16).fill(false), opened = Array(16).fill(false);
   function watch(sim) {
     const { world, brains } = sim, p = world.Player;
-    const nose = forward(p.Rotation);
+    const nose = forward(p.Rotation), top = up(p.Rotation);
+    const look = Math.round(sim.time / DT) % 12 === 0;
     let living = [];
+    if (look && world.Asteroids.Count) {
+      // Der Skript-Pilot jagt nur, was er sieht. Ist alles verdeckt, fliegt er geradeaus weiter.
+      const seen = world.Enemies.map((e, i) => e.Alive && clearShot(world, p.Position, e.Position) ? vec.len(vec.sub(e.Position, p.Position)) : Infinity);
+      const best = seen.indexOf(Math.min(...seen)), blind = seen[best] === Infinity;
+      if (!blind && sim.target >= 0 && seen[sim.target] === Infinity) sim.target = best;
+      sim.options.passive = blind;
+      if (blind) Object.assign(p.Controls, { Pitch: 0, Yaw: 0, Roll: 0, Throttle: 0.8, Boost: false });
+    }
     world.Enemies.forEach((e, i) => {
       if (!e.Alive) return;
       const to = vec.sub(e.Position, p.Position), d = vec.len(to);
       const bearing = vec.dot(nose, to) / Math.max(d, 1e-3);
       living.push(to);
+      const height = vec.dot(top, to) / Math.max(d, 1e-3);
+      if (look && world.Asteroids.Count) covered[i] = !clearShot(world, p.Position, e.Position);
+      if (covered[i]) m.hidden += DT;
       m.alive += DT; m.range += d * DT;
       const label = brains[i].Maneuver; m.labels[label] = (m.labels[label] ?? 0) + DT;
       const state = stateName(brains[i]);
@@ -60,6 +77,8 @@ async function fly({ scenario, seed }) {
       lastState[i] = state;
       const fired = e.FireCooldown > 0 && e.FireCooldown >= e.FireInterval - DT * 1.5;
       if (fired) {
+        if (!opened[i]) { opened[i] = true; m.openings++; if (height < -0.35) m.under++; }
+        if (height > 0.5) m.above++; if (height < -0.5) m.below++;
         m.shots++; m[bearing < -0.35 ? 'rear' : bearing < 0.5 ? 'side' : 'front']++;
         if (sim.time - lastShot[i] > 1.2) {
           m.volleys++;
@@ -92,19 +111,27 @@ async function fly({ scenario, seed }) {
     sim = sims.createSim({ seed, dodge: true, advance });
     const { world, brains } = sim;
     world.SectorIndex = seed % 9;
+    // Der Überfallpunkt liegt in einem Trümmerfeld.
+    if (nox) debris(world.Asteroids, seed % 9, world.Player.Position, world.Player.Rotation, 7000 + seed);
     if (marauder) {
+      // Der Spieler löst die Falle in 360 m Abstand aus und kann aus jeder Richtung kommen, auch etwas höher oder tiefer.
+      const kind = r => [...r].sort().join(), pool = Array.from({ length: 11 }, (_, k) => sites(k)).flat().filter(h => kind(h.Roster) === kind(scenario.roles));
+      const site = pool[seed % pool.length], yaw = seed * 2.39996, tilt = ((seed * 7) % 11 - 5) / 20;
+      scenario = { ...scenario, roles: site.Roster, berths: site.Berths.map(b => {
+        const o = vec.sub(b, site.Center);
+        return new Vec3(o.X * Math.cos(yaw) + o.Z * Math.sin(yaw), o.Y + Math.sin(tilt) * 359, o.Z * Math.cos(yaw) - o.X * Math.sin(yaw) - Math.cos(tilt) * 359);
+      }) };
       // Nur etwa jedes dritte echte Versteck liegt im Geröll, die anderen im freien Raum.
       for (let i = 0; i < (seed % 3 ? 0 : 9); i++) {
         const a = i * 2.4 + seed, r = 120 + 34 * i;
         rock(world.Asteroids, Math.sin(a) * r, ((i * 53 + seed * 17) % 120) - 60, -330 + Math.cos(a) * r, 0, 0, 0, 26 + (i * 7) % 18, 0, 1, 0, 0, 0, 0.5, 0.5, 0.5, i % 8);
       }
     }
-    const offsets = [[-69, 27, 36], [54, -32, -51], [33, 65, 42]];
     scenario.roles.forEach((role, i) => {
       const enemy = world.Enemies[i];
       const angle = i * 2.39996 + seed * 0.7;
-      const at = marauder ? new Vec3(offsets[i][0], offsets[i][1], -350 + offsets[i][2])
-        : vec.add(world.Player.Position, new Vec3(Math.sin(angle) * 0.9, ((seed * 7 + i * 3) % 9 - 4) / 20, -0.7 - Math.abs(Math.cos(angle)) * 0.5), 340);
+      const at = marauder ? vec.add(world.Player.Position, scenario.berths[i])
+        : lair?.(world, world.Player, Int32Array.from(scenario.roles), i) ?? vec.add(world.Player.Position, new Vec3(Math.sin(angle) * 0.9, ((seed * 7 + i * 3) % 9 - 4) / 20, -0.7 - Math.abs(Math.cos(angle)) * 0.5), 340);
       configure(enemy, role, seed % 4, false, nox);
       resetShip(enemy, at, look(vec.sub(world.Player.Position, at), new Vec3(0, 1, 0)));
       brains[i].Role = role;
@@ -115,6 +142,7 @@ async function fly({ scenario, seed }) {
     sims.run(sim, 150, s => !s.world.Player.Alive || s.world.Enemies.every(e => !e.Alive));
     result = sims.summary(sim);
   }
+  m.ships = scenario.wave ? 0 : scenario.roles.length;
   return { ...m, time: result.time, won: result.won, dead: result.playerDead, damage: result.damageTaken, hits: sim.stats.enemyHits, bolts: sim.stats.enemyShots };
 }
 
@@ -139,6 +167,10 @@ if (!isMainThread) {
       Dauer: +(sum(list, 'time') / list.length).toFixed(1), Schaden: +(sum(list, 'damage') / list.length).toFixed(0),
       'aus dem Heck': Math.round(100 * sum(list, 'rear') / shots) + ' %', Flanke: Math.round(100 * sum(list, 'side') / shots) + ' %',
       vorn: Math.round(100 * sum(list, 'front') / shots) + ' %',
+      oben: Math.round(100 * sum(list, 'above') / shots) + ' %', unten: Math.round(100 * sum(list, 'below') / shots) + ' %',
+      'kam zum Schuss': Math.round(100 * sum(list, 'openings') / (sum(list, 'ships') || Infinity)) + ' %',
+      'Auftakt unten': Math.round(100 * sum(list, 'under') / (sum(list, 'openings') || 1)) + ' %',
+      verdeckt: Math.round(100 * sum(list, 'hidden') / alive) + ' %',
       gemeinsam: Math.round(100 * sum(list, 'joint') / volleys) + ' %', Abstand: Math.round(sum(list, 'range') / alive),
       Streuung: Math.round(sum(list, 'spread') / Math.max(1e-3, sum(list, 'spreadN')) * 57.3) + '°',
       'Salven/min': +(60 * volleys / alive).toFixed(1), Absetzen: Math.round(100 * sum(list, 'evade') / alive) + ' %',
