@@ -190,19 +190,23 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
             let flash = enemy.HitFlash
             let brain = scene.Brains.[i]
             let profile = EnemyProfiles.profile brain.Role
-            let hull = EnemyProfiles.hull brain.Role
+            let corsair = if scene.Interception.IsSome then Some (EnemyProfiles.pirateShip brain.Role) else None
+            let hull, batch =
+                match corsair with
+                | Some ship -> ship.Hull, scene.Traffic.Hulls.[int ship.Class]
+                | None -> EnemyProfiles.hull brain.Role, scene.EnemyBatches.[int brain.Role]
             let size = scene.EnemyScale.X
             let at (point: Vec3) = position + Quat.rotateVec3 rotation (point * size)
             let training = FlightSchool.onRange scene.School.Step
             // Die Modelle tragen ihre Farben selbst; nur die Übungsdrohne bleibt ein Hologramm.
-            // Piraten im Handelsflug fliegen dieselben Rümpfe verwittert und uneinheitlich getönt.
+            // Bei lokalen Einsätzen tragen Piraten verwitterte Farben. Nox fliegt in Kartelllackierung.
             let pirate = pirateEncounter scene
             let marauder = EnemyProfiles.isMarauder brain.Role
-            let tint = if training then Vec3(0.48,1.48,1.20) elif pirate then Encounters.pirateTint i else Vec3.one
-            let light = if training then Vec3(0.3,1.3,1.0) elif pirate then Encounters.pirateLight i profile.Tint else profile.Tint
+            let tint = if training then Vec3(0.48,1.48,1.20) elif pirate && corsair.IsNone then Encounters.pirateTint i else Vec3.one
+            let light = if corsair.IsSome then Vec3(1.38,0.36,0.08) elif training then Vec3(0.3,1.3,1.0) elif pirate then Encounters.pirateLight i profile.Tint else profile.Tint
 
             InstanceBatch.push
-                scene.EnemyBatches.[int brain.Role]
+                batch
                 position
                 rotation
                 scene.EnemyScale

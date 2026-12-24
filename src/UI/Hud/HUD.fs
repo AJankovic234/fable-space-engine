@@ -143,6 +143,7 @@ module Hud =
           FreightGate = None
           CourseGate = None
           Trading = true
+          Intercepted = false
           Trips = 0
           TradeProfit = 0
           TurretCount = 0
@@ -1159,7 +1160,7 @@ module Hud =
         drawReticle hud input cameraMode opticsActive aimX aimY (aimVisible && player.Alive)
             (player.Overdrive > 0.0) hud.HitMarker hud.HitShield hud.KillMarker
 
-        let scanRange = if school = FlightSchool.Off && hud.DuelStatus = "" then RelicArchive.range world.Pilot + hud.ScanBonus else 0.0
+        let scanRange = if not hud.Intercepted && school = FlightSchool.Off && hud.DuelStatus = "" then RelicArchive.range world.Pilot + hud.ScanBonus else 0.0
         hud.LanceCharge <- if player.IsKhar then KharSystems.lanceCharge player.LanceSalvos else -1.0
         hud.HideLayers <- if player.IsKhar && world.Time < player.Hide.Until then player.Hide.Layers else 0
         hud.BladesHeld <- if Ship.throwsBlades player then Physics.heldBlades world player -1 else -1
@@ -1291,9 +1292,10 @@ module Hud =
         if hud.DuelStatus <> "" then
             drawObjective hud hud.StageName hud.Objective hud.DuelStatus hud.StageProgress false
         elif school = FlightSchool.Off then
-            let title = (if sortie then "KEPLER-FLUGDIENST  /  " elif hud.Trading then "HANDELSFLUG  /  " else "MORGENLICHT  /  ") + hud.StageName
+            let title = (if hud.Intercepted then "ÜBERFALL  /  " elif sortie then "KEPLER-FLUGDIENST  /  " elif hud.Trading then "HANDELSFLUG  /  " else "MORGENLICHT  /  ") + hud.StageName
             let status =
-                if sortie then "Abfangjäger im Feld · " + string enemiesAlive
+                if hud.Intercepted then "Piratenschiffe im Feld · " + string enemiesAlive
+                elif sortie then "Abfangjäger im Feld · " + string enemiesAlive
                 elif hud.Trading && hud.Salvaging then "↑ Schub · X Stopp · B Dock · Handelsziel: " + string hud.TradeProfit + " / 1.000 CR"
                 elif hud.Salvaging then "BERGUNG · Station anfliegen · [B] am Dock"
                 elif hud.Countdown > 0 then "Feindlicher Anflug in " + string hud.Countdown + " s"
@@ -1335,7 +1337,7 @@ module Hud =
                 | n -> sprintf "%d TÜRME · %d MIT ZIEL" n hud.TurretsTracking
             ctx.fillText (turret, w-28.0, walletY+43.0)
             fill ctx (if hud.CargoUsed >= hud.CargoCapacity then Amber else Cyan)
-            ctx.fillText ("FRACHT " + string hud.CargoUsed + "/" + string hud.CargoCapacity + " t" + (if hud.CargoUsed >= hud.CargoCapacity then " · VOLL → STATION" else " · KRYO-ERZ BERGEN"),w-28.0,walletY+67.0,200.0)
+            ctx.fillText ("FRACHT " + string hud.CargoUsed + "/" + string hud.CargoCapacity + " t" + (if hud.Intercepted then "" elif hud.CargoUsed >= hud.CargoCapacity then " · VOLL → STATION" else " · KRYO-ERZ BERGEN"),w-28.0,walletY+67.0,200.0)
             fill ctx (if hud.SaveFailed then Amber else TextDim)
             let saveStatus = if hud.SaveFailed then "Speicherhinweis · Details mit F8" else hud.SaveText
             ctx.fillText (saveStatus, w - 28.0, walletY + 90.0, 200.0)
@@ -1439,7 +1441,7 @@ module Hud =
                             (if focus.IsSome then 128.0 else 104.0)
             hud.Reserved.Add box
             let suffix = if world.Wingman.IsSome then " " + string (target+1) else ""
-            HudContacts.targetPanelWithId ctx box enemy brains.[target] distance closing (FlightSchool.onRange school) suffix (followsPilot target)
+            HudContacts.targetPanelWithId ctx box enemy brains.[target] distance closing (FlightSchool.onRange school) hud.Intercepted suffix (followsPilot target)
             focus |> Option.iter (HudContacts.subsystemRow ctx box enemy player.PiercingShots)
 
     /// Abgedunkelter Hintergrund fuer die Vollbild-Texte (Menue, Pause, Game Over).

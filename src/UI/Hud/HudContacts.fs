@@ -202,10 +202,11 @@ let drawTargetPanel (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (name:
     ctx.restore ()
     drawTargetState ctx box state urgent charge
 
-let targetPanelWithId (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Ship) (brain: AiBrain) distance closing training suffix followsPilot =
+let targetPanelWithId (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: Ship) (brain: AiBrain) distance closing training intercepted suffix followsPilot =
     // Asse unter den wendigen Jägern tragen ihren Rang im Namen.
     let name =
         if training then "Zieldrohne"
+        elif intercepted then "NOX · " + (EnemyProfiles.pirateShip brain.Role).Name
         elif AI.nimble brain.Role && brain.Skill >= AI.AceSkill then (EnemyProfiles.profile brain.Role).Name + " · ASS"
         else (EnemyProfiles.profile brain.Role).Name
     let charging = not training && brain.WeaponCharge > 0.0
@@ -276,4 +277,4 @@ let subsystemRow (ctx: CanvasRenderingContext2D) (box: HudLayout.Rect) (enemy: S
     ctx.restore ()
 
 let targetPanel ctx box enemy brain distance closing training =
-    targetPanelWithId ctx box enemy brain distance closing training "" true
+    targetPanelWithId ctx box enemy brain distance closing training false "" true

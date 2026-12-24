@@ -145,12 +145,13 @@ test('built transports and escorts serve their assigned port; Kepler can send ei
   assert.equal(act(kepler, reassign(1, helios)), true);
   travel(state, ports, kepler, drift);
   assert.equal(ports[drift].Entries[4].Stock, fuel + 3);
-  assert.equal(act(kepler, commission(2, 0)), false, 'there are no patrols at Kestrel');
+  assert.equal(act(kepler, commission(2, 0)), false, 'regular escort to Kestrel is already free');
   assert.equal(act(kepler, commission(2, helios)), true);
   travel(state, ports, kepler, helios);
   const protectedRoute = route(commonTerms, state.EscortPort, kepler, helios, true, 0);
   assert.equal(protectedRoute.Fee, 0);
-  assert.equal(protectedRoute.Patrol.length, 0);
+  assert.equal(protectedRoute.Escorted, true);
+  assert.equal(route(commonTerms, state.EscortPort, kepler, helios, false, 0).Escorted, false);
   assert.equal(route(commonTerms, state.EscortPort, kepler, drift, true, 0), undefined);
   assert.equal(route(commonTerms, state.EscortPort, drift, helios, true, 0), undefined);
   assert.equal(act(kepler, commission(2, drift)), false);

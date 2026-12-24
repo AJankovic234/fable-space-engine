@@ -217,6 +217,7 @@ type internal Scene =
       mutable TradeProfit: float
       mutable Trips: int
       mutable Patrol: EnemyRole[]
+      mutable Interception: RouteInterception option
       Upgrades: int[]
       /// Kamerawackeln nach Treffern und nahen Explosionen (klingt ab).
       mutable Shake: float

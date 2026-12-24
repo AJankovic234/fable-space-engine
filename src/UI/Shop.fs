@@ -358,7 +358,6 @@ module Shop =
                 let remaining = saleable + quote.VolumeDelta
                 let honorarium = match cargo.Freight with Some job when job.Destination = target -> job.Fee | _ -> 0
                 let fee = TradeRoutes.convoyFee terms escortPort target
-                let count = (TradeRoutes.patrol target).Length
                 let card = document.createElement "article"
                 card.className <- "route-card"
                 let courseLabel = if Some target = nextPort then "Gesetzter Kurs · " else ""
@@ -408,7 +407,7 @@ module Shop =
                         "<span>" + cargoIcon good.Id + good.Name + " <b>" + (if price = 0 then "VOLL" else string price + " CR") + "</b>" + trend + "</span>") |> String.concat ""
                 card.innerHTML <-
                     "<div class='port-portrait' data-port='" + sector.Id + "' aria-hidden='true'></div>" +
-                    "<p class='eyebrow'>" + courseLabel + freightLabel + manifestLabel + (if count = 0 then "GESICHERTER KORRIDOR" else string count + " PIRATEN BEI EIGENFLUG") + "</p><h2>" + sector.Outpost.Name + "</h2>" + fleetBadges + knowledge +
+                    "<p class='eyebrow'>" + courseLabel + freightLabel + manifestLabel + "PIRATEN AUF DER ROUTE</p><h2>" + sector.Outpost.Name + "</h2>" + fleetBadges + knowledge +
                     "<p class='route-value'>Erwarteter Erlös am Ziel<strong>" + string quote.CreditsDelta + " CR</strong><small>" +
                     (if used = 0 then "Frachtraum leer." elif saleable = 0 then "Nur versiegelte Auftragsfracht." elif remaining = 0 then "Eigene Ware vollständig verkäuflich." else string remaining + " t eigene Ware bleiben an Bord.") +
                     (if honorarium > 0 then sprintf " Zusätzlich %d CR bei Ablieferung." honorarium else "") + "</small></p>" +
@@ -428,9 +427,8 @@ module Shop =
                     button.disabled <- escorted && wallet.Credits < fee
                     button.addEventListener ("click", fun _ -> ui.TravelAction <- target * 2 + (if escorted then 1 else 0))
                     card.appendChild button |> ignore
-                if count > 0 then
-                    depart true (if escortPort = target then "EIGENE ESKORTE · KOSTENLOS" else "MIT GELEITSCHUTZ · " + string fee + " CR")
-                depart false (if count = 0 then "SICHER REISEN · KOSTENLOS" else sprintf "EIGENFLUG · 0 CR · PIRATEN IN %d S" (int (TradeRoutes.patrolDelay terms)))
+                depart true (if escortPort = target then "EIGENE ESKORTE · KOSTENLOS" elif fee = 0 then "MIT GELEITSCHUTZ · KOSTENLOS" else "MIT GELEITSCHUTZ · " + string fee + " CR")
+                depart false "EIGENFLUG · 0 CR"
                 cards.appendChild card |> ignore
 
     let refreshRepair (ui: ShopUi) terms (wallet: Wallet) (cargo: CargoHold) (ship: Ship) (outpost: Outpost) =

@@ -198,7 +198,10 @@ let private frame (timestamp: float) =
                 endSchool scene
                 Hud.notify scene.Hud "KESTREL · FREIER FLUG" "Am Handelsdock kannst du die Flugschule erneut starten." 3.0
             elif Input.wasPressed input GameAction.OpenShop && ship.Alive then
-                if scene.Sortie.Role <> 0 then
+                if scene.Interception.IsSome then
+                    if scene.PhaseTimer <= 0. then resumeTravel scene
+                    else Hud.notify scene.Hud "SPRUNG GESPERRT" "Aus dem Störfeld fliegen oder die Piraten ausschalten." 2.
+                elif scene.Sortie.Role <> 0 then
                     recoverSortie scene (if scene.Blockade.Lifted then "Orlov hat die erste Lieferung quittiert. Der Verkehr nach Helios läuft wieder." else "Zurück in Helios. Der Bomber wird neu bestückt. Bereits getroffene Ziele bleiben beschädigt.")
                 else openShop scene
             elif ship.Alive && Input.wasPressed input GameAction.GhostPulse && PilotSkills.pulse scene.Pilot then
@@ -569,8 +572,9 @@ let private frame (timestamp: float) =
                     // Gegnerzustände ohne Text: Mündungsglühen, Nachbrenner, Düsen, Schildschimmer, Heckwarnung.
                     CombatCues.update scene.Squadron.Cues world scene.Brains Array.empty
                     if CombatCues.takeTail scene.Squadron.Cues then Sound.tailWarning scene.Sound
-                updatePoiCrossing scene
-                updateGateCrossing scene
+                if scene.Interception.IsNone then
+                    updatePoiCrossing scene
+                    updateGateCrossing scene
                 if scene.State = Playing && scene.Sortie.Role <> CapitalFlight.Bomber then
                     let baseRadius = if PilotSkills.level scene.Pilot 0 >= 1 then 85.0 else Salvage.MagnetRadius
                     let radius =
@@ -603,17 +607,17 @@ let private frame (timestamp: float) =
             let from = if scene.Sector = startSector then flightStart else ship.Position
             if scene.State = Playing && scene.School.Step <> FlightSchool.Off then
                 if ship.Alive then advanceSchool scene
-            elif scene.State = Playing && not (tryRecoverWreck scene simulatedTime scan from) && not (tryScanPoi scene scan) then
+            elif scene.State = Playing && scene.Interception.IsNone && not (tryRecoverWreck scene simulatedTime scan from) && not (tryScanPoi scene scan) then
                 updateArchiveScan scene simulatedTime scan
 
-            if scene.State = Playing && ship.Alive && (scene.School.Step = FlightSchool.Off || scene.School.Step = FlightSchool.Dock) then
+            if scene.State = Playing && ship.Alive && scene.Interception.IsNone && (scene.School.Step = FlightSchool.Off || scene.School.Step = FlightSchool.Dock) then
                 let outpost = (currentSector scene).Outpost
                 match Universe.evaluateDocking outpost ship.Position (dockBlocked scene) with
                 | Approaching _ -> Sound.stationComm scene.Sound outpost.Id 0
                 | ReadyToDock _ -> Sound.stationComm scene.Sound outpost.Id 1
                 | BlockedByCombat _ -> Sound.stationComm scene.Sound outpost.Id 2
                 | TooFar _ -> Sound.resetStationComm scene.Sound outpost.Id
-            if scene.State = Playing && ship.Alive && scene.School.Step = FlightSchool.Off then
+            if scene.State = Playing && ship.Alive && scene.Interception.IsNone && scene.School.Step = FlightSchool.Off then
                 if scene.Trading && not scene.Hud.InCombat && scene.Hud.RadioTime <= 0.0 && List.isEmpty scene.RadioPending then
                     match Seizure.sites.[scene.Sector] with
                     | Some site ->

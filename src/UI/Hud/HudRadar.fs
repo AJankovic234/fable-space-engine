@@ -218,7 +218,7 @@ module internal HudRadar =
         let toLocal = Quat.conjugate playerRotation
         let contact = radarContact hud radarRange playerPosition toLocal
 
-        if not sortie && not hud.Silence && (school = FlightSchool.Off || school = FlightSchool.Dock) then
+        if not sortie && not hud.Intercepted && not hud.Silence && (school = FlightSchool.Off || school = FlightSchool.Dock) then
             contact sector.Outpost.Position Cyan HudContacts.Square 3.3 0.0
             if school = FlightSchool.Off then
                 for gate in sector.Gates do

@@ -65,6 +65,7 @@ type HudState =
       mutable FreightGate: string option
       mutable CourseGate: string option
       mutable Trading: bool
+      mutable Intercepted: bool
       mutable Trips: int
       mutable TradeProfit: int
       mutable TurretCount: int

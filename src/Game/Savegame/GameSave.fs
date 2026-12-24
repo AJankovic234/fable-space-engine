@@ -8,6 +8,7 @@ type SavedRecovery = { Latched: bool; Progress: float }
 type SavedRun =
     { Trading: bool; SectorId: string; Wave: int; Phase: int; PhaseTimer: float
       Spawned: int; SpawnTimer: float; Patrol: int[]; Score: int; Kills: int
+      Interception: RouteInterception option
       Profit: float; Trips: int; Docked: bool; Completed: bool; Combo: int; ComboTimer: float
       HeardContacts: int option; Recovery: SavedRecovery option; School: FlightSchoolState option
       Blockade: BlockadeState option; Sortie: CapitalFlightState option; Fleet: HangarFleet option
@@ -369,6 +370,14 @@ module GameSave =
             let sites = Marauders.sites (Universe.sectors |> Array.findIndex (fun s -> s.Id = sector.Id))
             (r.Trading || sector.Id = (Universe.sectorByIndex (max 0 (r.Wave-1))).Id)
             && (r.Trading || r.Marauders.IsNone)
+            && Option.forall (fun (leg: RouteInterception) ->
+                r.Trading && not r.Docked && not r.Completed && not (Marauders.engaged log)
+                && (r.Phase = 1 || r.Phase = 2) && r.Spawned = r.Patrol.Length && TradeRoutes.validPatrol r.Patrol
+                && bool leg.FromGate && (sector.Gates |> Array.exists (fun gate -> gate.TargetSectorId = leg.DestinationId))
+                && Option.forall (fun (f: CapitalFlightState) -> f.Role = 0) r.Sortie
+                && Option.forall (fun (f: OuterRoutes.FlightLog) -> not f.Engaged) r.OuterFlight
+                && Option.forall (fun (op: SavedOp) -> not op.Active) r.Operation
+                && Option.forall (fun (school: FlightSchoolState) -> school.Step = FlightSchool.Off) r.School) r.Interception
             && intRange 0 ((1 <<< sites.Length) - 1) log.Spent && intRange -1 (sites.Length - 1) log.Active
             && (if Marauders.engaged log then
                     (log.Spent &&& (1 <<< log.Active)) <> 0 && r.Phase = 1 && not r.Docked
@@ -514,7 +523,7 @@ module GameSave =
         let aether = not data.Run.Trading || (data.Run.Sortie |> Option.exists (fun f -> f.Role <> 0))
         for enemy in data.Enemies do
             let s, b = world.Enemies.[enemy.Index], brains.[enemy.Index]
-            EnemyProfiles.configureForFaction s (enum<EnemyRole> enemy.Role) level aether
+            EnemyProfiles.configureEncounter s (enum<EnemyRole> enemy.Role) level aether data.Run.Interception.IsSome
             restoreShip enemy.Ship s
             b.Role <- enum<EnemyRole> enemy.Role
             b.Jettisoned <- defaultArg enemy.Jettisoned false

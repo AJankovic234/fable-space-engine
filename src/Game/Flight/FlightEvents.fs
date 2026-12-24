@@ -269,6 +269,19 @@ let internal updateWaves (scene: Scene) (dt: float) =
                    scene.Brains.[i].WeaponCharge > 0.35 && scene.Brains.[i].WeaponCharge < 0.75 then
                     Sound.macroCharge scene.Sound
             match scene.Phase with
+            | _ when scene.Interception.IsSome &&
+                     Vec3.distance scene.World.Player.Position TradeRoutes.interceptionPoint >= TradeRoutes.breakoutDistance ->
+                resumeTravel scene
+            | Fighting when scene.Interception.IsSome ->
+                scene.PhaseTimer <- max 0. (scene.PhaseTimer - dt)
+                if alive = 0 then
+                    Squadron.reset scene.Squadron scene.World
+                    scene.SaveDirty <- true
+                    scene.Phase <- States.salvaging
+                    scene.PhaseTimer <- 0.
+                    Hud.notify scene.Hud "SPRUNG FREI" "Beute einsammeln oder mit B weiterfliegen." 4.
+                    Sound.sectorClear scene.Sound
+            | Salvaging when scene.Interception.IsSome -> ()
             | Intermission ->
                 scene.PhaseTimer <- scene.PhaseTimer - dt
 
@@ -373,6 +386,10 @@ let internal updateWaves (scene: Scene) (dt: float) =
             if head.Target >= 0 then hud.TurretsTracking <- hud.TurretsTracking + 1
     hud.Salvaging <- scene.Phase = Salvaging
     hud.Trading <- scene.Trading
+    hud.Intercepted <- scene.Interception.IsSome
+    // Wer hinter einem Brocken lauert, hat weder Marker noch Radarpunkt. Erst der Ausbruch verrät ihn.
+    if scene.Training.IsNone then
+        hud.MaskedContacts <- if hud.Intercepted then scene.Brains |> Array.map (fun brain -> CombatDoctrine.unseen brain.Order) else Array.empty
     hud.MissileReserve <- scene.Missiles.Reserve
     hud.FreightGate <-
         if scene.Trading && scene.Sortie.Role = 0 && scene.School.Step = FlightSchool.Off then
@@ -398,7 +415,17 @@ let internal updateWaves (scene: Scene) (dt: float) =
         hud.PendingEnemies <- 0
         hud.Countdown <- 0
 
-    if scene.Trading then
+    match scene.Interception with
+    | Some leg ->
+        let destination = Universe.tryFindSector leg.DestinationId |> Option.get
+        let remaining = max 0. (TradeRoutes.breakoutDistance - Vec3.distance scene.World.Player.Position TradeRoutes.interceptionPoint)
+        hud.StageName <- "Freier Raum → " + destination.Name
+        hud.StageProgress <- 1. - remaining / TradeRoutes.breakoutDistance
+        hud.Objective <-
+            if scene.Phase = Salvaging then "Route frei · Beute bergen oder [B] weiterfliegen"
+            elif scene.PhaseTimer <= 0. then "Antrieb bereit · [B] Sprung fortsetzen"
+            else sprintf "Durchbrechen · noch %d m   /   [B] Sprung in %d s" (int (ceil remaining)) (int (ceil scene.PhaseTimer))
+    | None when scene.Trading ->
         hud.StageName <- (currentSector scene).Name
         hud.StageProgress <- if scene.Sortie.Role <> 0 then float scene.Sortie.Hits / 2.0 else max 0.0 (min 1.0 (scene.TradeProfit / 1000.0))
         hud.Objective <-
@@ -437,3 +464,4 @@ let internal updateWaves (scene: Scene) (dt: float) =
                 | None when scene.Trips = 0 && TradeSystem.usedVolume scene.Cargo = 0 && PortWork.status scene.PortPackets scene.Sector = 0 -> "Seilwinde Vier zahlt 180 CR für die Schichtrollen. Weitere Frachtaufträge gibt es am Dock."
                 | None when scene.OuterFlight.Tracking -> "Außenband aktiv · der Peilung folgen und die Quelle mit G untersuchen."
                 | None -> "Handelsroute wählen oder mit G das Außenband nach unkartierten Signalen abhören."
+    | None -> ()

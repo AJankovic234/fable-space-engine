@@ -53,6 +53,27 @@ function fixture() {
 }
 function read(value) { const result=decode(typeof value==='string'?value:json(value));assert.equal(result.tag,0,result.fields[0]);return result.fields[0]; }
 
+test('route interception preserves the unfinished jump, pirate roster and lock across reloads',()=>{
+  const r=fixture();
+  const leg={DestinationId:'outer-belt',FromGate:true};
+  const state={...run(),Interception:leg,PhaseTimer:6.25,Patrol:[1,1]};
+  const data=read(snapshot(r,state));
+  assert.deepEqual(data.Run.Interception,leg);
+  assert.deepEqual(Array.from(data.Run.Patrol),[1,1]);
+  assert.equal(data.Run.PhaseTimer,6.25);
+  assert.equal(data.Enemies.length,1);
+  const dest=rig();
+  restore(data,dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  assert.equal(dest.w.Enemies[1].Beam,undefined);
+  assert.equal(dest.w.Enemies[1].GunRight.X,0.52);
+  for (const patch of [{Docked:true},{Patrol:[0,1]},{Phase:0},{Spawned:1},
+    {Interception:{...leg,DestinationId:state.SectorId}},{Interception:{...leg,FromGate:1}}]) {
+    assert.equal(decode(json({...data,Run:{...data.Run,...patch}})).tag,1);
+  }
+  const cleared=read({...data,Enemies:[],Run:{...data.Run,Phase:2,PhaseTimer:0}});
+  assert.equal(cleared.Run.Interception.DestinationId,leg.DestinationId);
+});
+
 test('a marauder ambush resumes with its surviving ship, independent of a pending sector offer',()=>{
   const r=rig(),dest=rig(),group=hideouts(1)[0],role=group.Roster[0];
   const enemy=r.w.Enemies[0],brain=r.brains[0];

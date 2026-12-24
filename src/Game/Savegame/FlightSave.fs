@@ -20,6 +20,7 @@ let internal snapshot (scene: Scene) =
           Phase = (match scene.Phase with Intermission -> 0 | Fighting -> 1 | Salvaging -> 2)
           PhaseTimer = scene.PhaseTimer; Spawned = scene.Spawned; SpawnTimer = scene.SpawnTimer
           Patrol = Array.map int scene.Patrol; Score = scene.Score; Kills = scene.Kills
+          Interception = scene.Interception
           Profit = scene.TradeProfit; Trips = scene.Trips; Docked = (scene.State = Refitting)
           Completed = (scene.State = Victory); Combo = scene.Hud.Combo; ComboTimer = scene.Hud.ComboTimer
           HeardContacts = Some (DockContact.heard scene.Contact)

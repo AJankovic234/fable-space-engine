@@ -305,8 +305,29 @@ module EnemyProfiles =
     let hitPadding (role: EnemyRole) : Vec3 =
         if role = EnemyRole.Scout then Vec3(0.3, 0.45, 0.0) else Vec3.zero
 
+    // Kampflogik und Spielstand verwenden weiterhin die Rollen. Am Rumpf hängen
+    // die tatsächlichen Abmessungen, Mündungen, Triebwerke und Lichter der Nox-Jäger.
+    type Corsair = { Class: Traffic.ShipClass; Name: string; Hull: EnemyHull }
+
+    let private corsair kind name center half gun muzzle =
+        let model = Traffic.models.[int kind]
+        { Class = kind; Name = name
+          Hull = EnemyMeshes.frame center half gun [||] muzzle model.Drives model.Lamps.[0] model.Lamps }
+
+    let private moskito = corsair Traffic.ShipClass.Moskito "Moskito" (Vec3(0.,0.60,-0.20)) (Vec3(3.66,1.10,4.51)) (Vec3(0.52,-0.22,-4.21)) 0.8
+    let private wespe = corsair Traffic.ShipClass.Wespe "Wespe" (Vec3(0.,0.78,-0.20)) (Vec3(4.68,1.61,6.01)) (Vec3(0.92,-0.22,-5.86)) 1.2
+    let private hornisse = corsair Traffic.ShipClass.Hornisse "Hornisse" (Vec3(0.,0.84,-0.30)) (Vec3(6.09,1.77,6.51)) (Vec3(2.15,-0.34,-5.11)) 1.5
+    let private zikade = corsair Traffic.ShipClass.Zikade "Zikade" (Vec3(0.,0.83,-0.10)) (Vec3(4.38,1.67,5.51)) (Vec3(0.82,-0.26,-5.26)) 1.0
+
+    let pirateShip = function
+        | EnemyRole.Scout -> moskito
+        | EnemyRole.Gunship -> wespe
+        | EnemyRole.Bomber -> hornisse
+        | EnemyRole.Blocker -> zikade
+        | _ -> invalidArg "role" "Keine Nox-Jägerrolle"
+
     /// Vor Ship.reset aufrufen. Wiederverwendung eines Slots skaliert nie kumulativ.
-    let configureForFaction (ship: Ship) (role: EnemyRole) (level: int) aether =
+    let configureEncounter (ship: Ship) (role: EnemyRole) (level: int) aether intercepted =
         let p = profile role
         ship.Beam <- if aether then Option.map Beam.create p.AetherBeam else None
         let progression = float (max 0 (min 12 (level - 1)))
@@ -322,7 +343,7 @@ module EnemyProfiles =
         ship.LaserDamage <- p.LaserDamage * (1.0 + progression * 0.015) * (if aether && not (isMarauder role) then AetherPower else 1.0)
         // Kollisionsform und Rohre stammen aus dem Rollenmodell (EnemyMeshes, in Metern),
         // damit Mesh, OBB und Waffen deckungsgleich bleiben.
-        let hull = hull role
+        let hull = if intercepted then (pirateShip role).Hull else hull role
         let scale = ShipHardpoints.interceptorScale
         let half = hull.ObbHalf + hitPadding role
         ship.Radius <- (Vec3.length hull.ObbCenter + Vec3.length half) * scale
@@ -330,6 +351,8 @@ module EnemyProfiles =
         ship.ObbHalf <- half * scale
         ship.GunLeft <- hull.GunLeft * scale
         ship.GunRight <- hull.GunRight * scale
+
+    let configureForFaction ship role level aether = configureEncounter ship role level aether false
 
     /// Übungsziele und Piraten haben nur die konventionelle Bewaffnung des Rumpfs.
     let configure ship role level = configureForFaction ship role level false

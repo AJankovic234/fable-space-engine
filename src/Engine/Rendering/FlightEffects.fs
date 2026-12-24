@@ -89,7 +89,10 @@ let internal pushLasers (scene: Scene) (backstep: float) mounts =
         for i in 0 .. scene.World.Enemies.Length-1 do
             let target = scene.World.Enemies.[i]
             if target.WeaponFx.Contacts.Count > 0 then
-                let mesh = scene.EnemySurfaces.[int scene.Brains.[i].Role]
+                let role = scene.Brains.[i].Role
+                let mesh =
+                    if scene.Interception.IsSome && target.Alive then Traffic.models.[int (EnemyProfiles.pirateShip role).Class].Mesh ()
+                    else scene.EnemySurfaces.[int role]
                 WeaponVisuals.contacts fx target alpha mesh scene.EnemyScale.X
     | None -> ()
 

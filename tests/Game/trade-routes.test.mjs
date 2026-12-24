@@ -1,13 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Universe_sectors as sectors } from '../../build/Universe/Shared/Universe.js';
+import { models, isNox } from '../../build/Universe/Shared/Traffic.js';
+import { EnemyProfiles_pirateShip as pirateShip } from '../../build/Game/Combat/EnemyProfiles.js';
 import { route as chartRoute, routeThrough, validStop, nextPort as courseGate } from '../../build/UI/StarMap.js';
 import {
   TradeRoutes_neighbors as neighbors, TradeRoutes_tryPlan as plan,
-  TradeRoutes_escortFee as fee, TradeRoutes_patrol as patrol,
+  TradeRoutes_escortFee as fee, TradeRoutes_piratePatrol as patrol,
+  TradeRoutes_validPatrol as validPatrol, TradeRoutes_interceptionPoint as ambush,
+  TradeRoutes_breakoutDistance as escape,
   TradeRoutes_quoteCargo as quote, TradeRoutes_quoteSaleFor as quoteSale,
   TradeRoutes_quoteCargoFor as pilotQuote, TradeRoutes_tryPlanFor as pilotPlan,
-  TradeRoutes_escortFeeFor as pilotFee, TradeRoutes_patrolDelay as delay,
+  TradeRoutes_escortFeeFor as pilotFee, TradeRoutes_jumpLock as lock,
   TradeRoutes_galacticAverageSell as avgSell, TradeRoutes_bestNeighborBid as bestBid,
 } from '../../build/Game/Economy/TradeRoutes.js';
 import {
@@ -30,19 +34,53 @@ test('routes follow the universe graph, allow returns and reject invalid destina
   }
 });
 
-test('escort requires the exact fee and prevents patrols; independent travel retains bounded risk', () => {
+test('every route distinguishes escort from independent flight even at zero fare, with no roster at booking', () => {
   for (let from=0; from<sectors.length; from++) {
     for (const to of neighbors(from)) {
       const price=fee(to), paid=plan(from,to,true,price), independent=plan(from,to,false,0);
       assert.equal(paid.Fee,price);
-      assert.equal(paid.Patrol.length,0);
+      assert.equal(paid.Escorted,true);
       if (price>0) assert.equal(plan(from,to,true,price-1),undefined);
       assert.equal(independent.Fee,0);
-      assert.deepEqual(independent.Patrol,patrol(to));
-      if(sectors[to].DangerLevel>1) assert.ok(independent.Patrol.length>=2 && independent.Patrol.length<=4);
-      else assert.equal(independent.Patrol.length,0);
-      assert.equal(independent.Patrol.includes(4),false,'commander stays in optional combat mission');
+      assert.equal(independent.Escorted,false);
+      assert.equal('Patrol' in independent,false);
     }
+  }
+});
+
+test('pirate contacts vary in size and composition without drones, bosses or Marauders', () => {
+  const groups = Array.from({length: 100}, (_, i) => Array.from(patrol(i/100)));
+  assert.deepEqual(new Set(groups.map(g => g.length)), new Set([2,3,4]));
+  assert.ok(new Set(groups.map(g => g.join())).size > 3);
+  for (const group of groups) {
+    assert.ok(group.every(role => [1,2,3,5].includes(role)));
+    assert.ok(validPatrol(group));
+  }
+  for (const sector of sectors) {
+    for (const site of [sector.Outpost,...sector.Gates]) {
+      const {X,Y,Z} = site.Position;
+      assert.ok(Math.hypot(X-ambush.X,Y-ambush.Y,Z-ambush.Z) > escape+2000, sector.Id);
+    }
+  }
+});
+
+test('all route attackers use Nox fighters with matching hulls and gun positions', () => {
+  for (const role of [1,2,3,5]) {
+    const {Class,Name,Hull} = pirateShip(role);
+    const model = models[Class];
+    assert.ok(isNox(model) && model.Name.includes(Name));
+    assert.deepEqual(Hull.Engines,model.Drives);
+    const vertices = model.Mesh().Vertices;
+    let nearest = Infinity, extent = 0;
+    for (let i=0; i<vertices.length; i+=10) {
+      const {X,Y,Z} = Hull.GunRight;
+      nearest = Math.min(nearest, Math.hypot(vertices[i]-X,vertices[i+1]-Y,vertices[i+2]-Z));
+      for (const [j,key] of ['X','Y','Z'].entries()) {
+        extent = Math.max(extent, Math.abs(vertices[i+j]-Hull.ObbCenter[key])/Hull.ObbHalf[key]);
+      }
+    }
+    assert.ok(extent <= 1, Name+' extends beyond the hit box');
+    assert.ok(nearest < 0.15, Name+' weapon is detached');
   }
 });
 
@@ -59,7 +97,6 @@ test('a chart course uses the first gate of each remaining leg and ends at its d
   assert.equal(courseGate(port('outer-belt'), 'missing'), undefined);
   assert.deepEqual(chartRoute(port(kaltstrom), port(wracksaum)),
     [port(kaltstrom), port('schleierpass'), port(wracksaum)]);
-  assert.deepEqual(Array.from(patrol(port('schleierpass'))), [5, 1, 5]);
 });
 
 test('a waypoint picks either route from Kestrel to Kepler and rejects backtracking', () => {
@@ -93,7 +130,7 @@ test('cargo destination quotes use marginal prices and capacity without mutating
   assert.equal(quoteSale({SignalLevel: 0, FixerLevel: 0},station,hold)[1], 0);
 });
 
-test('fixer fare, pirate countdown and shielded hold use the purchased ranks', () => {
+test('fixer fare, shorter jump lock and shielded hold use the purchased ranks', () => {
   const first = {SignalLevel: 0, FixerLevel: 1};
   const second = {...first, FixerLevel: 2};
   const to = neighbors(0).find(i => fee(i) > 0);
@@ -101,8 +138,8 @@ test('fixer fare, pirate countdown and shielded hold use the purchased ranks', (
   assert.equal(pilotFee(first, to), discounted);
   assert.equal(pilotPlan(first, 0, to, true, discounted).Fee, discounted);
   assert.equal(pilotPlan(first, 0, to, true, discounted - 1), undefined);
-  assert.equal(delay(first), 8);
-  assert.equal(delay(second), 20);
+  assert.equal(lock(first), 20);
+  assert.equal(lock(second), 8);
   const hold = cargo(24);
   for (const cost of [82, 150, 217]) {
     assert.equal(upgradePrice(second, hold), cost);

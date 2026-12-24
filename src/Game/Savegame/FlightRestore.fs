@@ -132,7 +132,7 @@ let internal loadFlight (scene: Scene) json =
         scene.Sector <- scene.World.SectorIndex
         holdGateFreighters scene true
         run.Operation |> Option.iter (SectorOps.restore sectorOps scene.Sector)
-        if scene.Trading && (SectorFields.planFor scene.Sector).Shape = Swept then scene.World.Asteroids.Count <- 0
+        if scene.Trading && run.Interception.IsNone && (SectorFields.planFor scene.Sector).Shape = Swept then scene.World.Asteroids.Count <- 0
         if scene.Trading && (Seizure.sites.[scene.Sector].IsSome || run.Watch.IsNone) then clearShippingLanes scene
         scene.CourseTarget <- run.CourseTarget
         scene.CourseVia <- if StarMap.validStop scene.Sector run.CourseTarget run.CourseVia then run.CourseVia else None
@@ -143,6 +143,7 @@ let internal loadFlight (scene: Scene) json =
         scene.Spawned <- run.Spawned
         scene.SpawnTimer <- run.SpawnTimer
         scene.Patrol <- run.Patrol |> Array.map enum<EnemyRole>
+        scene.Interception <- run.Interception
         scene.Score <- run.Score
         scene.Kills <- run.Kills
         scene.Trips <- run.Trips

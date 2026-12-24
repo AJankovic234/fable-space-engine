@@ -308,6 +308,7 @@ let internal createScene () : Scene =
           TradeProfit = 0.0
           Trips = 0
           Patrol = Array.empty
+          Interception = None
           Upgrades = Array.zeroCreate 3
           Shake = 0.0
           BoostReserve = 1.0

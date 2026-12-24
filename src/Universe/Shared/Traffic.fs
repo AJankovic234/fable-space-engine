@@ -184,6 +184,10 @@ module Traffic =
         else "AETHER"
 
     let models =
+        // Dieselbe Oberfläche dient beim Routenüberfall auch den Waffentreffern.
+        let cached mesh =
+            let surface = lazy (mesh ())
+            fun () -> surface.Value
         let combatant aether corsair stealth name role radius mesh drives lamps =
             { Name=name; Aether=aether; Corsair=corsair; Stealth=stealth; FleetRole=role; Radius=radius; Mesh=mesh; Drives=drives; Lamps=lamps }
         let warship = combatant true false false
@@ -253,13 +257,13 @@ module Traffic =
            raider "Kaper-Kanonenboot »Skarabäus«" "Feuerunterstützung" 18.4
                NoxFleetMeshes.skarabaeus NoxFleetMeshes.skarabaeusDrives NoxFleetMeshes.skarabaeusLights
            raider "Leichter Jäger »Hornisse«" "Abfangjäger" 7.9
-               NoxWingMeshes.hornisse NoxWingMeshes.hornisseDrives NoxWingMeshes.hornisseLights
+               (cached NoxWingMeshes.hornisse) NoxWingMeshes.hornisseDrives NoxWingMeshes.hornisseLights
            raider "Leichter Jäger »Wespe«" "Leichter Angriffsjäger" 6.6
-               NoxWingMeshes.wespe NoxWingMeshes.wespeDrives NoxWingMeshes.wespeLights
+               (cached NoxWingMeshes.wespe) NoxWingMeshes.wespeDrives NoxWingMeshes.wespeLights
            raider "Schwarmjäger »Zikade«" "Späh- und ECM-Jäger" 6.1
-               NoxWingMeshes.zikade NoxWingMeshes.zikadeDrives NoxWingMeshes.zikadeLights
+               (cached NoxWingMeshes.zikade) NoxWingMeshes.zikadeDrives NoxWingMeshes.zikadeLights
            raider "Leichter Jäger »Moskito«" "Schwarm-Abfangjäger" 5.1
-               NoxWingMeshes.moskito NoxWingMeshes.moskitoDrives NoxWingMeshes.moskitoLights
+               (cached NoxWingMeshes.moskito) NoxWingMeshes.moskitoDrives NoxWingMeshes.moskitoLights
            raider "Enterdrohne »Termite«" "Enter- und Schneiddrohne" 3.2
                NoxWingMeshes.termite NoxWingMeshes.termiteDrives NoxWingMeshes.termiteLights
            raider "Sabotagedrohne »Mücke«" "EMP-Sabotage und Spionage" 3.2
@@ -1219,6 +1223,7 @@ module Traffic =
     let create renderer =
         let hulls = models |> Array.mapi (fun i model ->
             let count = rosterLimits |> Array.map (Array.sumBy (fun kind -> if int kind = i then 1 else 0)) |> Array.max
+            let count = if i >= int ShipClass.Hornisse && i <= int ShipClass.Moskito then max 2 count else count
             if isStealth model then StealthSkin.batch renderer model.Drives model.Radius count (model.Mesh ())
             else
                 let batch = Renderer.createBatch renderer (Renderer.createMesh renderer (model.Mesh ())) count Opaque
@@ -1345,13 +1350,16 @@ module Traffic =
                 halo p q (IndustryMeshes.mantisProbe*k) (k*(0.39+0.29*pulse)) 0.14 0.66 1.28
             | NoSignal -> ()
 
-    let push fleet sector seed time player eye flame halo =
+    let clear fleet =
         for hull in fleet.Hulls do InstanceBatch.clear hull
         for batch in fleet.Gear do InstanceBatch.clear batch
         InstanceBatch.clear fleet.Bridge
         InstanceBatch.clear fleet.Optic
         InstanceBatch.clear fleet.Scan
         Array.fill fleet.Contacts 0 fleet.Contacts.Length None
+
+    let push fleet sector seed time player eye flame halo =
+        clear fleet
         if sector >= 0 then
             let flights = manifests.[sector]
             for i in 0..flights.Length-1 do

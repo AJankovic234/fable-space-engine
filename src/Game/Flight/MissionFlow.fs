@@ -6,7 +6,7 @@ open SpaceEngine.FlightState
 
 let internal applySectorAtmosphere (scene: Scene) =
     let sector = sectorIndex scene
-    scene.World.Customs <- if scene.Trading && sector = 1 && not scene.Blockade.Lifted then Some scene.Sortie else None
+    scene.World.Customs <- if scene.Trading && scene.Interception.IsNone && sector = 1 && not scene.Blockade.Lifted then Some scene.Sortie else None
     if scene.World.SectorIndex <> sector then
         scene.Pilot.PulseTime <- 0.0
         clearArchiveScan scene
@@ -82,7 +82,7 @@ let private spawnEnemyAt (scene: Scene) index position =
     let enemy, brain = world.Enemies.[index], scene.Brains.[index]
     let role = (encounterRoles scene).[index]
     let level = if scene.Trading then (currentSector scene).DangerLevel - 1 else scene.Wave - 1
-    EnemyProfiles.configureForFaction enemy role level (not scene.Trading || scene.Sortie.Role <> 0)
+    EnemyProfiles.configureEncounter enemy role level (not scene.Trading || scene.Sortie.Role <> 0) scene.Interception.IsSome
     brain.Role <- role
     Ship.reset enemy position (Quat.lookRotation (world.Player.Position - position) Vec3.unitY)
     AI.reset brain enemy world.Player.Position
@@ -98,6 +98,14 @@ let internal spawnEnemy (scene: Scene) (index: int) =
     let mutable position = player.Position
     let mutable attempts = 0
     let mutable placed = false
+
+    // Am Überfallpunkt liegen die Nox schon hinter den Trümmern, nur ihr Sprecher zeigt sich.
+    if scene.Interception.IsSome then
+        match CombatDoctrine.lair world player (encounterRoles scene) index with
+        | Some post ->
+            position <- post
+            placed <- true
+        | None -> ()
 
     while not placed && attempts < 12 do
         let angle = float index * 2.39996 + rng.Range(-0.25, 0.25)
@@ -115,7 +123,7 @@ let internal spawnEnemy (scene: Scene) (index: int) =
         attempts <- attempts + 1
 
     // In den Missionen tritt AETHER als Wand an. Der gewürfelte Platz oben bleibt der Ersatz.
-    if not scene.Trading then
+    if not scene.Trading && scene.Interception.IsNone then
         match CombatDoctrine.muster world (fun i -> scene.Brains.[i].Role) (fun i -> scene.Brains.[i].Order.Leader) (encounterRoles scene).[index] with
         | Some post when isFreeSpace world.Asteroids post.X post.Y post.Z 14.0 -> position <- post
         | _ -> ()

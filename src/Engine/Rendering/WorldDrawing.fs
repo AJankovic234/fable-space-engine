@@ -57,6 +57,10 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
     EngineTrails.beltDust scene.Trails scene.GpuParticles scene.World.Asteroids camera.Position
 
     // Instanzen schreiben
+    // Im freien Raum gehören die Nox-Instanzen den Kampfschiffen statt dem Sektorverkehr.
+    if scene.Interception.IsSome then
+        Traffic.clear scene.Traffic
+        InstanceBatch.clear scene.FreighterBatch
     pushShips scene position hull alpha
     let wingBatch = scene.Squadron.Wing |> Option.bind (fun wing -> pushWingman scene wing alpha)
     pushParticles scene backstep
@@ -65,7 +69,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
     pushEquipmentAndMinerals scene position hull alpha
     pushJumpGates scene position
     pushDust scene
-    pushFreighters scene
+    if scene.Interception.IsNone then pushFreighters scene
     pushApproachBuoys scene
     pushCustomsShips scene position hull
     pushCustomsGlow scene
@@ -356,7 +360,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
                 DuelUi.drawThreat scene.World weapons hud "1"
                 DuelUi.drawCompanion scene.World scene.Squadron.Wing hud renderer.ViewProj alpha
         if scene.World.Player.Alive then DuelUi.drawLock scene.Squadron.Weapons hud
-        if (scene.Sortie.Role = 0 || scene.Blockade.Lifted) && (scene.School.Step = FlightSchool.Off || scene.School.Step = FlightSchool.Dock) then
+        if scene.Interception.IsNone && (scene.Sortie.Role = 0 || scene.Blockade.Lifted) && (scene.School.Step = FlightSchool.Off || scene.School.Step = FlightSchool.Dock) then
             // Funkstille im Totfeld: keine Fernkontakte, auch nicht die Station.
             if not hud.Silence then Hud.drawStation hud renderer.ViewProj (Renderer.aspect renderer) (currentSector scene).Outpost position (dockBlocked scene)
             if scene.Trading && scene.School.Step = FlightSchool.Off && not hud.Silence then
@@ -369,7 +373,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
                 Hud.drawDrift hud renderer.ViewProj sector (if scene.Trading then DriftStream.orbit sector else None) driftPos position
                 if (Adventures.active scene.Poi sector).IsNone then
                     Hud.drawSpur hud renderer.ViewProj (Renderer.aspect renderer) sector driftPos position scene.Poi.SurveyPin
-        if scene.Trading && scene.Sector = Blockade.helios then
+        if scene.Interception.IsNone && scene.Trading && scene.Sector = Blockade.helios then
             let port = (currentSector scene).Outpost.Position
             let berth = port + Quat.rotateVec3 stationOrientation (Vec3(30.5,-12.0,14.7))
             Hud.drawCustoms hud renderer.ViewProj scene.Blockade scene.Sortie position (CapitalFlight.freightSix port berth scene.Sortie.Landing)
@@ -398,7 +402,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
             scene.School.Step
             sight
 
-        if (scene.Sortie.Role = 0 || scene.Blockade.Lifted) && (scene.School.Step = FlightSchool.Off || scene.School.Step = FlightSchool.Dock) then
+        if scene.Interception.IsNone && (scene.Sortie.Role = 0 || scene.Blockade.Lifted) && (scene.School.Step = FlightSchool.Off || scene.School.Step = FlightSchool.Dock) then
             // Funkstille im Totfeld: keine Fernkontakte, auch nicht die Station.
             if not hud.Silence then Hud.drawStation hud renderer.ViewProj (Renderer.aspect renderer) (currentSector scene).Outpost position (dockBlocked scene)
             if scene.Trading && scene.School.Step = FlightSchool.Off && not hud.Silence then
@@ -411,7 +415,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
                 Hud.drawDrift hud renderer.ViewProj sector (if scene.Trading then DriftStream.orbit sector else None) driftPos position
                 if (Adventures.active scene.Poi sector).IsNone then
                     Hud.drawSpur hud renderer.ViewProj (Renderer.aspect renderer) sector driftPos position scene.Poi.SurveyPin
-        if scene.Trading && scene.Sector = Blockade.helios then
+        if scene.Interception.IsNone && scene.Trading && scene.Sector = Blockade.helios then
             let port = (currentSector scene).Outpost.Position
             let berth = port + Quat.rotateVec3 stationOrientation (Vec3(30.5,-12.0,14.7))
             Hud.drawCustoms hud renderer.ViewProj scene.Blockade scene.Sortie position (CapitalFlight.freightSix port berth scene.Sortie.Landing)

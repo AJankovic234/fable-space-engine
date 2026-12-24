@@ -3,7 +3,10 @@ namespace SpaceEngine
 type TravelPlan =
     { Destination: int
       Fee: int
-      Patrol: EnemyRole[] }
+      Escorted: bool }
+
+/// During an interception the origin remains current until the jump resumes.
+type RouteInterception = { DestinationId: string; FromGate: bool }
 
 [<RequireQualifiedAccess>]
 module TradeRoutes =
@@ -37,17 +40,25 @@ module TradeRoutes =
 
     let escortFeeFor terms destination = TradeTerms.servicePrice terms (escortFee destination)
 
-    let patrolDelay terms = if terms.FixerLevel >= 2 then 20.0 else 8.0
+    // Außerhalb aller Hafenanlagen, Tore und Fundorte. Kein Marktwechsel vor dem Durchbruch.
+    let interceptionPoint = Vec3(0., 18000., 0.)
+    let breakoutDistance = 1500.
+    let jumpLock terms = if terms.FixerLevel >= 2 then 8. else 20.
 
-    let patrol destination =
-        let sector = Universe.sectorByIndex destination
-        match sector.Id, sector.DangerLevel with
-        | "wracksaum", _ -> [| EnemyRole.Scout; EnemyRole.Gunship; EnemyRole.Scout; EnemyRole.Gunship |]
-        | "schleierpass", _ -> [| EnemyRole.Blocker; EnemyRole.Scout; EnemyRole.Blocker |]
-        | _, danger when danger <= 1 -> Array.empty
-        | _, 2 -> [| EnemyRole.Drone; EnemyRole.Scout |]
-        | _, 3 -> [| EnemyRole.Drone; EnemyRole.Scout; EnemyRole.Gunship |]
-        | _ -> [| EnemyRole.Drone; EnemyRole.Scout; EnemyRole.Gunship; EnemyRole.Bomber |]
+    // Erst beim Abflug auswürfeln. Weder Ziel noch Geleitpreis verraten die Besetzung.
+    let private pirateGroups =
+        [| [| EnemyRole.Scout; EnemyRole.Scout |]
+           [| EnemyRole.Scout; EnemyRole.Gunship |]
+           [| EnemyRole.Blocker; EnemyRole.Scout |]
+           [| EnemyRole.Scout; EnemyRole.Scout; EnemyRole.Gunship |]
+           [| EnemyRole.Blocker; EnemyRole.Scout; EnemyRole.Bomber |]
+           [| EnemyRole.Scout; EnemyRole.Gunship; EnemyRole.Scout; EnemyRole.Gunship |] |]
+
+    let piratePatrol roll =
+        Array.copy pirateGroups.[int (roll * float pirateGroups.Length) |> min (pirateGroups.Length - 1)]
+
+    let validPatrol (roles: int[]) =
+        pirateGroups |> Array.exists (fun group -> Array.map int group = roles)
 
     /// Keine Abkürzung zu nicht verbundenen Märkten, kein unbezahlter Geleitschutz.
     let convoyFee terms escortPort destination =
@@ -58,7 +69,7 @@ module TradeRoutes =
         else
             let fee = if escorted then convoyFee terms escortPort destination else 0
             if credits < fee then None
-            else Some { Destination = destination; Fee = fee; Patrol = if escorted then Array.empty else patrol destination }
+            else Some { Destination = destination; Fee = fee; Escorted = escorted }
 
     let tryPlanFor terms origin destination escorted credits =
         tryPlanWithEscort terms -1 origin destination escorted credits

@@ -191,7 +191,18 @@ let internal updateSortie (scene: Scene) dt =
                 Hud.notify scene.Hud "HELIOS · DURCHFLUG FREI" "»Frachter Sechs an Hafenmeister. Wir kommen rein.«  B bringt dich zum Dock." 6.0
             else Sound.torpedoImpact scene.Sound
 
-let internal completeTravel (scene: Scene) terms (plan: TravelPlan) exitGate =
+let private clearJump (scene: Scene) =
+    clearScreen scene
+    scene.World.Particles.Count <- 0
+    scene.World.Breakups.Clear()
+    GpuParticles.clear scene.GpuParticles
+    scene.World.Events.Clear()
+    scene.Pickups.Clear()
+    scene.SaveDirty <- true
+
+// Erst bei der Ankunft zählen Reise und Marktwechsel.
+let private finishTravel (scene: Scene) (plan: TravelPlan) exitGate =
+    scene.Interception <- None
     scene.OuterFlight <- OuterRoutes.depart scene.OuterFlight
     scene.Marauders <- Marauders.empty
     scene.OuterCallHeard <- false
@@ -212,17 +223,11 @@ let internal completeTravel (scene: Scene) terms (plan: TravelPlan) exitGate =
     if scene.CourseTarget = Some (currentSector scene).Id then scene.CourseTarget <- None
     if not (StarMap.validStop scene.Sector scene.CourseTarget scene.CourseVia) then scene.CourseVia <- None
     scene.Trips <- scene.Trips + 1
-    clearScreen scene
-    scene.Patrol <- plan.Patrol
-    scene.World.Particles.Count <- 0
-    scene.World.Breakups.Clear()
-    GpuParticles.clear scene.GpuParticles
-    scene.World.Events.Clear()
-    scene.Pickups.Clear()
+    clearJump scene
     seedTradeBelt scene
     match exitGate with
     | None ->
-        departShop scene
+        if scene.State = Refitting then departShop scene
         Sound.jumpGate scene.Sound
         arrive scene 650.0
     | Some gate ->
@@ -252,13 +257,59 @@ let internal completeTravel (scene: Scene) terms (plan: TravelPlan) exitGate =
     if scene.Sector = Blockade.kepler then Sound.capitalComm scene.Sound 0
     elif scene.World.Customs.IsSome then
         Sound.capitalHornAt scene.Sound CapitalFlight.position
-    scene.Phase <- if plan.Patrol.Length = 0 then States.salvaging else States.intermission
-    scene.PhaseTimer <- TradeRoutes.patrolDelay terms
+    scene.PhaseTimer <- 0.
     let message =
-        if plan.Patrol.Length > 0 then sprintf "Piraten in %d Sekunden. Zur Station durchbrechen oder kämpfen." (int scene.PhaseTimer)
-        elif exitGate.IsSome then "Sprung abgeschlossen · Station anfliegen · [X] stoppt · [B] andocken"
+        if not plan.Escorted then "Sprung abgeschlossen · Station anfliegen · [X] stoppt · [B] andocken"
         else "Gesicherte Überfahrt · Station anfliegen · [X] stoppt · [B] andocken"
     Hud.notify scene.Hud (currentSector scene).Name message 5.0
+
+let internal completeTravel (scene: Scene) terms (plan: TravelPlan) exitGate =
+    if scene.Interception.IsNone then
+        if plan.Escorted then finishTravel scene plan exitGate
+        else
+            let destination = Universe.sectors.[plan.Destination]
+            scene.Interception <- Some { DestinationId = destination.Id; FromGate = exitGate.IsSome }
+            SectorOps.reset sectorOps
+            clearJump scene
+            Missiles.clear scene.Missiles
+            scene.World.Customs <- None
+            scene.PortLinkTime <- 0.
+            let ship = scene.World.Player
+            let point = TradeRoutes.interceptionPoint
+            ship.Position <- point
+            ship.PrevPosition <- point
+            ship.Velocity <- Vec3.zero
+            ship.Rotation <- Quat.identity
+            ship.PrevRotation <- ship.Rotation
+            ship.PitchRate <- 0.
+            ship.YawRate <- 0.
+            ship.RollRate <- 0.
+            scene.MatchSpeed <- false
+            scene.Hud.ManualLock <- false
+            snapPlayerCamera scene point ship.Rotation
+            if scene.State = Refitting then departShop scene
+            Sound.jumpGate scene.Sound
+            scene.Patrol <- TradeRoutes.piratePatrol (System.Random().NextDouble())
+            scene.Spawned <- scene.Patrol.Length
+            // Die Nox lauern in einem Trümmerfeld. finishTravel erzeugt danach die Landschaft des Ziels neu.
+            SectorFields.debris scene.World.Asteroids scene.Sector point ship.Rotation (System.Random().Next(1, 1000000))
+            for i in 0 .. scene.Spawned - 1 do spawnEnemy scene i
+            scene.EnemiesAlive <- scene.Spawned
+            scene.Phase <- States.fighting
+            scene.PhaseTimer <- TradeRoutes.jumpLock terms
+            Sound.pirateAmbush scene.Sound
+            Hud.notify scene.Hud "NOX-PIRATEN · SPRUNG UNTERBROCHEN" "»Antrieb aus. Fracht raus. Dann darfst du weiter.«" 4.
+
+let internal resumeTravel (scene: Scene) =
+    match scene.Interception with
+    | None -> ()
+    | Some leg ->
+        let destination = Universe.sectors |> Array.findIndex (fun sector -> sector.Id = leg.DestinationId)
+        let gate =
+            if leg.FromGate then
+                Universe.sectors.[destination].Gates |> Array.tryFind (fun g -> g.TargetSectorId = (currentSector scene).Id)
+            else None
+        finishTravel scene { Destination = destination; Fee = 0; Escorted = false } gate
 
 let internal travel (scene: Scene) action =
     if scene.Trading && scene.State = Refitting then
@@ -341,6 +392,7 @@ let internal startGame (scene: Scene) (trading: bool) fleet =
     scene.TradeProfit <- 0.0
     scene.Trips <- 0
     scene.Patrol <- Array.empty
+    scene.Interception <- None
     scene.Wallet.Credits <- ShipCatalog.startingCredits trading hull
     TradeSystem.resetCargo scene.Cargo hull.Hold
     for i in 0 .. scene.Markets.Length - 1 do

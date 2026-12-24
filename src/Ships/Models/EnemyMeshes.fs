@@ -125,7 +125,7 @@ module EnemyMeshes =
 
     let private mirrored (p: Vec3) = [| Vec3(-p.X, p.Y, p.Z); p |]
 
-    let private frame center half (gun: Vec3) batteries muzzle engines beacon strobes =
+    let internal frame center half (gun: Vec3) batteries muzzle engines beacon strobes =
         { Radius = Vec3.length center + Vec3.length half
           ObbCenter = center
           ObbHalf = half
