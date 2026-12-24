@@ -124,6 +124,9 @@ class Wiring:
             socket.default_value = value
 
     def where(self, kind="Object"):
+        """Coordinates for a pattern. "Rest" is where the point was before the bones moved it, see follow()."""
+        if kind == "Rest":
+            return self.attribute("rest", "Vector")
         return self.nodes.new("ShaderNodeTexCoord").outputs[kind]
 
     def noise(self, vector, scale, detail=4, rough=0.55, stretch=None):
@@ -235,6 +238,9 @@ def bones_for(body):
         for finger, sets in FINGERS.items():
             a, b, c = sets[k]
             root, mid, tip = (seam(mesh, ids, HAND[k], a), seam(mesh, ids, a, b), seam(mesh, ids, b, c))
+            if finger != "thumb":
+                # A finger bends at its knuckle, not where it leaves the hand.
+                root = root - (mid - root).normalized() * 0.017
             end = tip + (tip - mid).normalized() * 0.024
             joints[f"{finger}1.{side}"] = (root, mid, f"hand.{side}")
             joints[f"{finger}2.{side}"] = (mid, tip, f"{finger}1.{side}")
@@ -266,6 +272,14 @@ def bones_for(body):
         if group.name != "head":
             group.remove(list(skull))
     head.add(list(skull), 1.0, "REPLACE")
+    # A finger listens to its own bones only, or it would pull at its neighbours.
+    for k, side in enumerate(SIDES):
+        for finger, sets in FINGERS.items():
+            own = {f"hand.{side}", *(f"{finger}{n}.{side}" for n in (1, 2, 3))}
+            flesh = list({i for p in mesh.polygons if ids[p.index] in (*sets[k], sets[k][2] + 1) for i in p.vertices})
+            for group in body.vertex_groups:
+                if group.name not in own:
+                    group.remove(flesh)
     return rig
 
 
@@ -297,6 +311,9 @@ def follow(obj, rig, bone=None):
     if bone:
         obj.vertex_groups.clear()
         obj.vertex_groups.new(name=bone).add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
+    # Without it pores and stains would stand still while the hand moves on under them.
+    if "rest" not in obj.data.attributes:
+        obj.data.attributes.new("rest", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", points_of(obj.data).ravel())
     modifier = obj.modifiers.new("bones", "ARMATURE")
     modifier.object = rig
     return obj
@@ -415,7 +432,7 @@ def skin():
     mat = material("skin", (0.40, 0.23, 0.16), 0.48, Subsurface_Weight=0.16, Subsurface_Scale=0.006)
     mat.node_tree.nodes["Principled BSDF"].inputs["Subsurface Radius"].default_value = (1.0, 0.32, 0.18)
     w = Wiring(mat)
-    where = w.where()
+    where = w.where("Rest")
     blotch = w.ramp(w.noise(where, 38, 6), 0.35, 0.70)
     tone = w.blend(blotch, (0.33, 0.185, 0.125), (0.47, 0.285, 0.205))
     tone = w.blend(w.calc("MULTIPLY", w.attribute("red"), 0.55), tone, (0.46, 0.150, 0.105))
@@ -674,7 +691,7 @@ def ribbon(points, outs, width, thick, mat, name="strap"):
 def rubber(name, color, scratch=0.5):
     mat = material(name, color, 0.55)
     w = Wiring(mat)
-    where = w.where()
+    where = w.where("Rest")
     dust = w.calc("MULTIPLY", w.ramp(w.noise(where, 34, 9, 0.7), 0.46, 0.74), scratch)
     w.put(w.shader.inputs["Base Color"], w.blend(dust, color, (0.20, 0.155, 0.105)))
     w.put(w.shader.inputs["Roughness"], w.ramp(w.noise(where, 80, 6), 0.3, 0.7, 0.38, 0.74))
@@ -687,7 +704,7 @@ def respirator(head):
     black = rubber("mask", (0.030, 0.032, 0.031))
     metal = material("filter", (0.23, 0.21, 0.18), 0.42, 0.9)
     w = Wiring(metal)
-    where = w.where()
+    where = w.where("Rest")
     worn = w.ramp(w.noise(where, 90, 8, 0.7), 0.42, 0.62)
     w.put(w.shader.inputs["Base Color"], w.blend(worn, (0.055, 0.050, 0.042), (0.30, 0.27, 0.22)))
     w.put(w.shader.inputs["Roughness"], w.ramp(w.noise(where, 60, 6), 0.3, 0.7, 0.30, 0.65))
@@ -852,7 +869,7 @@ def canvas(name, color, stain=(0.045, 0.036, 0.026), weave=1900):
     """Work cloth: woven, washed out at the folds, oil and dust in it."""
     mat = material(name, color, 0.86, Specular_IOR_Level=0.25, Sheen_Weight=0.12)
     w = Wiring(mat)
-    where = w.where()
+    where = w.where("Rest")
     faded = w.blend(w.ramp(w.noise(where, 5.5, 7, 0.65), 0.35, 0.70), tuple(c * 0.62 for c in color),
                     tuple(min(1, c * 1.45) for c in color))
     spots = w.ramp(w.noise(where, 9, 9, 0.72), 0.52, 0.66, 0, 0.85)
@@ -868,7 +885,7 @@ def canvas(name, color, stain=(0.045, 0.036, 0.026), weave=1900):
 def leather(name, color):
     mat = material(name, color, 0.58)
     w = Wiring(mat)
-    where = w.where()
+    where = w.where("Rest")
     worn = w.ramp(w.noise(where, 24, 9, 0.7), 0.44, 0.66)
     tone = w.blend(worn, tuple(c * 0.45 for c in color), tuple(min(1, c * 1.5) for c in color))
     oil = w.ramp(w.noise(where, 13, 7, 0.7), 0.52, 0.64, 0, 0.8)
@@ -1204,63 +1221,204 @@ def hand_axes(rig, side):
     return along, palm, across
 
 
-def dipped(color):
-    """A work glove: knitted back, palm and fingers dipped in black rubber that has gone grey at the tips."""
-    mat = material("glove", color, 0.8, Sheen_Weight=0.15)
+def finger_part(k, finger, *joints):
+    """Face sets of a finger on side k; joint 3 is the nail."""
+    sets = FINGERS[finger][k]
+    return {sets[2] + 1 if n == 3 else sets[n] for n in joints}
+
+
+def old_skin():
+    """The hands of a man who has repaired ships for forty years: knuckles, folds, oil that no soap reaches."""
+    mat = material("hand", (0.36, 0.20, 0.135), 0.5, Subsurface_Weight=0.10, Subsurface_Scale=0.004)
+    mat.node_tree.nodes["Principled BSDF"].inputs["Subsurface Radius"].default_value = (1.0, 0.32, 0.18)
     w = Wiring(mat)
-    where = w.where()
-    dip = w.attribute("dip")
-    knit = w.calc("ADD", w.noise(where, 1500, 2, 0.5, (1, 1, 0.15)), w.noise(where, 1500, 2, 0.5, (0.15, 0.15, 1)))
-    cloth = w.blend(w.ramp(w.noise(where, 16, 8, 0.7), 0.42, 0.66), color, tuple(c * 0.40 for c in color))
-    worn = w.ramp(w.noise(where, 34, 9, 0.72), 0.52, 0.72)
-    black = w.blend(w.calc("MULTIPLY", worn, 0.7), (0.012, 0.012, 0.012), (0.090, 0.076, 0.060))
-    w.put(w.shader.inputs["Base Color"], w.blend(dip, cloth, black))
-    w.put(w.shader.inputs["Roughness"], w.calc("SUBTRACT", 0.88, w.calc("MULTIPLY", dip, w.ramp(worn, 0, 1, 0.50, 0.26))))
-    crinkle = w.calc("MULTIPLY", w.noise(where, 150, 7, 0.65), dip)
-    folds = w.bump(crinkle, 0.60, 0.0012, w.bump(w.calc("MULTIPLY", knit, w.calc("SUBTRACT", 1.0, dip)), 0.6, 0.0008))
-    # The edge of the dip is a small step.
-    w.put(w.shader.inputs["Normal"], w.bump(dip, 0.5, 0.0009, folds))
+    where, nail, fold = w.where("Rest"), w.attribute("nail"), w.attribute("fold")
+    tone = w.blend(w.ramp(w.noise(where, 46, 6), 0.35, 0.70), (0.27, 0.145, 0.095), (0.42, 0.245, 0.170))
+    tone = w.blend(w.calc("MULTIPLY", w.attribute("red"), 0.60), tone, (0.40, 0.135, 0.090))
+    tone = w.blend(w.calc("MULTIPLY", w.ramp(w.noise(where, 150, 3), 0.62, 0.70), 0.40), tone, (0.17, 0.085, 0.055))
+    # Fine lines that hold the dirt, deeper over the joints.
+    ripple = w.calc("SINE", w.calc("ADD", w.calc("MULTIPLY", w.attribute("along"), 3300.0),
+                                   w.calc("MULTIPLY", w.noise(where, 210, 4), 15.0)))
+    grooves = w.calc("MULTIPLY", w.ramp(ripple, 0.25, 1.0), w.calc("MULTIPLY", fold, w.ramp(w.noise(where, 170, 4), 0.34, 0.62)))
+    grid = w.ramp(w.cells(where, 640, "DISTANCE_TO_EDGE"), 0.0, 0.10, 1.0, 0.0)
+    grime = w.calc("MAXIMUM", w.calc("MULTIPLY", w.ramp(w.noise(where, 42, 9, 0.70), 0.44, 0.68), 0.62),
+                   w.calc("MAXIMUM", w.calc("MULTIPLY", grooves, 0.60), w.calc("MULTIPLY", w.attribute("dark"), 0.80)))
+    grime = w.calc("MAXIMUM", grime, w.calc("MULTIPLY", grid, w.ramp(w.noise(where, 27, 6), 0.42, 0.62, 0.03, 0.34)))
+    tone = w.blend(grime, tone, (0.040, 0.027, 0.020))
+    horn = w.blend(w.ramp(w.noise(where, 210, 5, 0.6, (1, 1, 0.15)), 0.35, 0.7), (0.33, 0.190, 0.125), (0.43, 0.275, 0.190))
+    horn = w.blend(w.calc("MULTIPLY", w.attribute("dark"), 0.95), horn, (0.030, 0.021, 0.016))
+    w.put(w.shader.inputs["Base Color"], w.blend(nail, tone, horn))
+    w.put(w.shader.inputs["Roughness"], w.calc("SUBTRACT", w.ramp(w.noise(where, 70, 5), 0.3, 0.7, 0.40, 0.66), w.calc("MULTIPLY", nail, 0.22)))
+    lines = w.bump(w.calc("MULTIPLY", grid, w.calc("SUBTRACT", 1.0, nail)), 0.30, -0.0004)
+    w.put(w.shader.inputs["Normal"], w.bump(w.calc("MULTIPLY", grooves, w.calc("SUBTRACT", 1.0, nail)), 0.60, -0.0007, lines))
     return mat
 
 
-def gloves(body, rig, mat):
+def bare_hand(body, rig, k, side):
+    """The sculpted hand with its nails. What the glove covers is left out."""
+    fingers = {part for finger in FINGERS for part in finger_part(k, finger, 0, 1, 2, 3)}
+    hand = cut_out(body, {HAND[k]} | fingers, 3, f"hand.{side}")
+    mesh, bones = hand.data, rig.data.bones
+    points, normals, ids = points_of(mesh), normals_of(mesh), part_ids(mesh)
+    _, palm, _ = (np.array(axis) for axis in hand_axes(rig, side))
+    # A nail is its own face set. Its edge is where the dirt sits.
+    nails = {part for finger in FINGERS for part in finger_part(k, finger, 3)}
+    faces, hits = np.zeros(len(points)), np.zeros(len(points))
+    for polygon in mesh.polygons:
+        for i in polygon.vertices:
+            faces[i] += 1
+            hits[i] += ids[polygon.index] in nails
+    nail = hits / np.maximum(faces, 1)
+    dirt = np.where((nail > 0) & (nail < 1), 0.30, 0.0)
+    for finger in FINGERS:
+        bone = bones[f"{finger}3.{side}"]
+        way = np.array((bone.tail_local - bone.head_local).normalized())
+        mine = (nail > 0) & (np.linalg.norm(points - np.array(bone.tail_local), axis=1) < 0.022)
+        reach = points[mine] @ way
+        dirt[mine] = np.maximum(dirt[mine], soft(reach, reach.max() - 0.0022, reach.max() - 0.0006))
+    edges = np.empty(len(mesh.edges) * 2, dtype=np.int64)
+    mesh.edges.foreach_get("vertices", edges)
+    a, b = edges.reshape(-1, 2).T
+    for _ in range(2):
+        spread = dirt.copy()
+        np.maximum.at(spread, a, dirt[b] * 0.45)
+        np.maximum.at(spread, b, dirt[a] * 0.45)
+        dirt = spread
+    fold, along, red = np.zeros(len(points)), np.zeros(len(points)), np.zeros(len(points))
+    back = soft(-(normals @ palm), -0.35, 0.35)
+    for finger, sets in FINGERS.items():
+        own = np.zeros(len(points), dtype=bool)
+        for polygon in mesh.polygons:
+            if ids[polygon.index] in {*sets[k], sets[k][2] + 1}:
+                own[list(polygon.vertices)] = True
+        for n, reach in ((2, 0.0058), (3, 0.0034)):
+            bone = bones[f"{finger}{n}.{side}"]
+            way = np.array((bone.tail_local - bone.head_local).normalized())
+            s = (points - np.array(bone.head_local)) @ way
+            near = np.exp(-(s / reach) ** 2) * own
+            closer = near * (0.15 + 0.85 * back) > fold
+            fold[closer], along[closer] = (near * (0.15 + 0.85 * back))[closer], s[closer]
+            red = np.maximum(red, near * back)
+        knuckle = np.array(bones[f"{finger}1.{side}"].head_local) - palm * 0.010
+        red = np.maximum(red, 0.8 * back * np.exp(-(np.linalg.norm(points - knuckle, axis=1) / 0.011) ** 2))
+    # Joints of an old hand are thicker than the bones between them.
+    write_points(mesh, points + normals * (0.0009 * fold * (1 - np.minimum(1, 3 * nail)))[:, None])
+    for name, values in (("nail", soft(nail, 0.2, 0.9)), ("dark", dirt), ("fold", fold), ("along", along), ("red", red)):
+        mesh.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", values)
+    covered = glove_reach(rig, k, side)
+    trim(hand, lambda c: covered(np.array(c)) < -0.007)
+    return hand
+
+
+def glove_reach(rig, k, side):
+    """How far a place is beyond the edge of the fingerless glove, in metres; inside it is negative."""
+    bones, cuts = rig.data.bones, []
+    for finger, share in (("thumb", 0.30), ("index", 0.70), ("middle", 0.66), ("ring", 0.68), ("little", 0.72)):
+        bone = bones[f"{finger}{2 if finger == 'thumb' else 1}.{side}"]
+        a, b = np.array(bone.head_local), np.array(bone.tail_local)
+        way = (b - a) / np.linalg.norm(b - a)
+        cuts.append((a + (b - a) * share, way, a))
+
+    def beyond(p):
+        # The nearest finger decides.
+        best, far = 9.0, 0.0
+        for at, way, root in cuts:
+            s = (p - root) @ way
+            d = np.linalg.norm(p - root - way * np.clip(s, -0.01, 0.12))
+            if d < best:
+                best, far = d, (p - at) @ way
+        return far
+    return beyond
+
+
+def gloves(body, rig):
+    """Fingerless gloves of thick leather, resewn more than once, and the leather cuff over the sleeve."""
+    hide = leather("glove", (0.115, 0.062, 0.030))
+    w = Wiring(hide)
+    # Dark sweat at the edges, a row of stitches behind every hem.
+    old = w.shader.inputs["Base Color"].links[0].from_socket
+    hem, across = w.attribute("hem"), w.attribute("turn")
+    row = w.calc("MULTIPLY", w.ramp(w.calc("ABSOLUTE", w.calc("SUBTRACT", hem, 0.0042)), 0.0003, 0.0007, 1.0, 0.0),
+                 w.ramp(w.calc("SINE", w.calc("MULTIPLY", across, 2700.0)), -0.15, 0.25))
+    tone = w.blend(w.ramp(hem, 0.0, 0.0030, 0.80, 0.0), old, (0.028, 0.017, 0.010))
+    tone = w.blend(w.calc("MULTIPLY", w.attribute("pad"), 0.55), tone, (0.040, 0.026, 0.017))
+    w.put(w.shader.inputs["Base Color"], w.blend(w.calc("MULTIPLY", row, 0.85), tone, (0.33, 0.235, 0.120)))
+    w.put(w.shader.inputs["Normal"], w.bump(row, 0.7, 0.0006, w.shader.inputs["Normal"].links[0].from_socket))
+    steel = material("glove buckle", (0.34, 0.31, 0.26), 0.36, 0.95)
+    band = leather("glove strap", (0.070, 0.040, 0.022))
     pair = []
-    knitted = dipped((0.150, 0.098, 0.040))
     for k, side in enumerate(SIDES):
-        parts = {HAND[k]} | {part for sets in FINGERS.values() for part in sets[k]} | \
-                {part for sets in FINGERS.values() for part in (sets[k][2] + 1,)}
-        glove = cut_out(body, parts, 2, f"glove.{side}")
-        relax(glove, 26, rim(glove.data))
-        write_points(glove.data, points_of(glove.data) + normals_of(glove.data) * 0.0036)
-        glove.data.materials.append(knitted)
+        parts = {HAND[k], LOWER_ARM[k]} | {part for finger in FINGERS for part in finger_part(k, finger, 0, 1 if finger == "thumb" else 0)}
+        glove = cut_out(body, parts, 3, f"glove.{side}")
+        beyond = glove_reach(rig, k, side)
+        arm = rig.data.bones[f"lower.{side}"]
+        up = (arm.head_local - arm.tail_local).normalized()
+        start = arm.tail_local.copy()
+        trim(glove, lambda c: (c - start).dot(up) > 0.075 or beyond(np.array(c)) > 0)
+        mesh, bones = glove.data, rig.data.bones
+        edge = rim(mesh)
+        relax(glove, 10, edge)
+        relax(glove, 3)
+        points, normals = points_of(mesh), normals_of(mesh)
         along, palm, across = (np.array(axis) for axis in hand_axes(rig, side))
-        rel = points_of(glove.data) - np.array(rig.data.bones[f"hand.{side}"].head_local)
-        reach, inward, wide = rel @ along, normals_of(glove.data) @ palm, rel @ across
-        edge = 0.074 + 0.005 * np.sin(wide * 160) + 0.003 * np.sin(wide * 410 + 1)
-        dip = np.maximum(soft(reach, edge - 0.0015, edge + 0.0015), soft(inward, 0.12, 0.30) * soft(reach, 0.012, 0.020))
-        # The thumb is dipped up to its root.
-        thumb = rig.data.bones[f"thumb2.{side}"]
-        way = np.array((thumb.tail_local - thumb.head_local).normalized())
-        out = points_of(glove.data) - np.array(thumb.head_local)
-        near = np.linalg.norm(out - (out @ way)[:, None] * way, axis=1) < 0.024
-        dip = np.maximum(dip, soft(out @ way, -0.006, -0.002) * near)
-        glove.data.attributes.new("dip", "FLOAT", "POINT").data.foreach_set("value", dip)
-        # The cuff goes over the sleeve.
-        wrist = rig.data.bones[f"hand.{side}"].head_local
-        up = (rig.data.bones[f"lower.{side}"].head_local - wrist).normalized()
-        cuff = disc(wrist - up * 0.018, up, [(0.0, 0.0335), (0.020, 0.0370), (0.055, 0.0440), (0.090, 0.0500),
-                                             (0.093, 0.0510), (0.094, 0.0480), (0.060, 0.0410), (0.030, 0.0350)],
-                    mat, sides=48, name=f"cuff.{side}")
-        follow(cuff, rig, f"lower.{side}")
+        wrist = np.array(start)
+        rel = points - wrist
+        height = rel @ np.array(up)
+        finder, hems = KDTree(int(edge.sum())), np.nonzero(edge)[0]
+        for i in hems:
+            finder.insert(points[i], int(i))
+        finder.balance()
+        far = np.array([finder.find(p)[2] for p in points])
+        back = soft(-(normals @ palm), 0.0, 0.5)
+        pad = np.zeros(len(points))
+        for finger in ("index", "middle", "ring", "little"):
+            d = points - np.array(bones[f"{finger}1.{side}"].head_local)
+            d = d - palm * (d @ palm)[:, None]
+            pad = np.maximum(pad, back * soft(0.0098 - np.linalg.norm(d, axis=1), 0.0, 0.0022))
+        # Thick leather: it does not follow every tendon, the hem is folded over, pads sit on the knuckles.
+        lift = 0.0018 + 0.0010 * np.exp(-((far - 0.0016) / 0.0016) ** 2) + 0.0017 * pad + 0.0022 * soft(height, 0.0, 0.06) \
+            - 0.0012 * np.exp(-((height - 0.012) / 0.011) ** 2)
+        write_points(mesh, points + normals * lift[:, None])
+        for name, values in (("hem", far), ("pad", pad), ("turn", rel @ across + 0.6 * (rel @ palm))):
+            mesh.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", values)
+        mesh.materials.append(hide)
+        # A strap holds it together at the wrist.
+        tree = BVHTree.FromPolygons([tuple(p) for p in points_of(mesh)], [tuple(p.vertices) for p in mesh.polygons])
+        middle = Vector(wrist) + up * 0.012
+        ring, outs = [], []
+        for a in np.linspace(0, math.tau, 61):
+            way = Vector(across * math.cos(a) - palm * math.sin(a))
+            way = (way - up * way.dot(up)).normalized()
+            hit = tree.ray_cast(middle, way)[0]
+            ring.append(hit + way * 0.0006)
+            outs.append(way)
         follow(glove, rig)
-        pair += [glove, cuff]
+        wall = glove.modifiers.new("wall", "SOLIDIFY")
+        wall.thickness, wall.offset = 0.0016, -1
+        strap = ribbon(evened(ring), outs, 0.020, 0.0024, band, "strap")
+        top = [i for i in range(61) if 11 <= i <= 19]
+        clasp = ribbon([ring[i] + outs[i] * 0.0016 for i in top], [outs[i] for i in top], 0.027, 0.0026, steel, "clasp")
+        for piece in (strap, clasp):
+            follow(piece, rig, f"lower.{side}")
+        pair += [glove, strap, clasp]
     return pair
+
+
+def hands(body, rig):
+    flesh = old_skin()
+    for k, side in enumerate(SIDES):
+        hand = bare_hand(body, rig, k, side)
+        hand.data.materials.append(flesh)
+        follow(hand, rig)
+    gloves(body, rig)
+    for obj in bpy.context.scene.collection.objects:
+        if obj.name.startswith(("hand.", "glove.")):
+            obj.modifiers["bones"].use_deform_preserve_volume = True
 
 
 def dress(body, rig, pose, level=2, legs=False):
     """Jacket, collar, gloves and, for wide shots, trousers and boots, draped for one pose."""
     olive, ochre = canvas("jacket", (0.040, 0.041, 0.032)), canvas("trim", (0.34, 0.180, 0.040))
-    hide = leather("glove", (0.095, 0.064, 0.040))
     ease = lambda p: 0.017 + 0.013 * soft(1.30 - p[:, 2], 0, 0.25)
     jacket = garment(body, {TORSO, BELLY, HIPS, *UPPER_ARM, *LOWER_ARM}, level,
                      lambda c: (c.z > 1.36 and (c.x / 0.088) ** 2 + ((c.y - 0.016) / 0.096) ** 2 < 1)
@@ -1279,7 +1437,7 @@ def dress(body, rig, pose, level=2, legs=False):
     collar(rig, olive, ochre)
     fittings(jacket, rig, olive, ochre)
     scarf(body, rig)
-    gloves(body, rig, hide)
+    hands(body, rig)
     if legs:
         boots(body, rig)
     return jacket
@@ -1331,7 +1489,7 @@ class Actor:
         self.eyes = sorted((p for p in parts if p.name in ("eye.R", "eye.L")), key=lambda p: p.name)
         self.lashes = next(p for p in parts if p.name.startswith("lashes"))
         self.mask = next(p for p in parts if p.name.startswith("mask"))
-        self.turns = {}
+        self.turns, self.lid = {}, {}
         self.rest = {b.name: b.matrix_local.copy() for b in rig.data.bones}
         self.hold = {side: hand_axes(rig, side) for side in SIDES}
 
@@ -1375,7 +1533,18 @@ class Actor:
                 turn.make_compatible(ball.rotation_quaternion)
                 ball.rotation_quaternion = turn
                 ball.keyframe_insert("rotation_quaternion", frame=frame)
+            # The upper lid follows the eye down, or white would show above it.
+            down = math.degrees(math.asin(max(-1.0, min(1.0, -(target - Vector((0, EYE[1], EYE[2]))).normalized().z))))
+            self.lid[frame] = float(0.46 * soft(down, 3.0, 30.0))
+            self._lids(frame, self.lid[frame])
         return basis
+
+    def _lids(self, frame, shut):
+        key = self.head.data.shape_keys.key_blocks["blink"]
+        key.value = shut
+        key.keyframe_insert("value", frame=frame)
+        self.lashes.location = (0, 0.0015 * shut, -0.0085 * shut)
+        self.lashes.keyframe_insert("location", frame=frame)
 
     def _reach(self, side, basis, wrist, fingers, palm, elbow=None):
         way = -1 if side == "R" else 1
@@ -1470,19 +1639,30 @@ class Actor:
         a, b, c = self.fingertip(side, grip, finger)
         return (*(Vector(point) - fingers * a - palm * b - third * c), *fingers, *palm)
 
-    def _grip(self, side, basis, close, thumb, index=None):
+    def _grip(self, side, basis, close, thumb, index=None, over=0.0, spread=None):
+        """`over` lays the thumb across the palm, `spread` is 1 for the open hand as it was sculpted, 0 for closed ranks."""
         along, palm, across = self.hold[side]
         axis = across if across.cross(along).dot(palm) > 0 else -across
+        bone = self.rig.data.bones
+        fan = 1 - 0.85 * min(1.0, 1.6 * close) if spread is None else spread
+        flat = lambda way: (way - palm * way.dot(palm)).normalized()
+        lead = flat(bone[f"middle1.{side}"].tail_local - bone[f"middle1.{side}"].head_local)
         for finger, more in (("index", 0.92), ("middle", 1.0), ("ring", 1.04), ("little", 1.08)):
             bent = index if finger == "index" and index is not None else close
-            for k, reach in ((1, 58), (2, 82), (3, 48)):
+            for k, reach in ((1, 66), (2, 84), (3, 46)):
                 basis[f"{finger}{k}.{side}"] = self._about(f"{finger}{k}.{side}", axis, reach * bent * more)
-        bone = self.rig.data.bones
+            # Closing fingers move together: before it bends, the finger turns towards the middle one.
+            way = flat(bone[f"{finger}1.{side}"].tail_local - bone[f"{finger}1.{side}"].head_local)
+            aside = math.degrees(math.atan2(way.cross(lead).dot(palm), way.dot(lead))) * (1 - fan) * 0.8
+            basis[f"{finger}1.{side}"] = basis[f"{finger}1.{side}"] @ self._about(f"{finger}1.{side}", palm, aside)
         way = (bone[f"thumb2.{side}"].head_local - bone[f"thumb1.{side}"].head_local).normalized()
         toward = bone[f"middle1.{side}"].head_local + palm * 0.035 - bone[f"thumb1.{side}"].head_local
         axis = way.cross(toward).normalized()
         for k, reach in ((1, 34), (2, 30), (3, 38)):
             basis[f"thumb{k}.{side}"] = self._about(f"thumb{k}.{side}", axis, reach * thumb)
+        if over:
+            turn = along if across.cross(along).dot(palm) > 0 else -along
+            basis[f"thumb1.{side}"] = self._about(f"thumb1.{side}", turn, 42 * over) @ basis[f"thumb1.{side}"]
 
     def _about(self, name, axis, degrees):
         rest = self.rest[name].to_3x3()
@@ -1490,12 +1670,10 @@ class Actor:
 
     def blink(self, frame, shut=2, hold=1, wide=0.0):
         """One blink; `wide` is how far the lids stay down in between (0 open, 1 closed)."""
-        key = self.head.data.shape_keys.key_blocks["blink"]
-        for f, u in ((frame - shut, wide), (frame, 1.0), (frame + hold, 1.0), (frame + hold + shut + 2, wide)):
-            key.value = u
-            key.keyframe_insert("value", frame=f)
-            self.lashes.location = (0, 0.0015 * u, -0.0085 * u)
-            self.lashes.keyframe_insert("location", frame=f)
+        wide = max(wide, self.lid.get(frame, 0.0))
+        for f, u in ((frame - shut, wide), (frame - 1, max(wide, 0.55)), *((frame + k, 1.0) for k in range(hold + 1)), (frame + hold + 1, max(wide, 0.62)),
+                     (frame + hold + 2, max(wide, 0.28)), (frame + hold + shut + 2, wide)):
+            self._lids(f, float(u))
 
     def speak(self, frames):
         """The mask moves with the jaw under it: {frame: loudness 0 to 1}."""

@@ -6,6 +6,7 @@ import math
 
 import dock_kit as dock
 import schleier_kit as kit
+import tag_kit as tags
 import voss
 
 FRAMES = 210
@@ -33,6 +34,8 @@ def build(film):
     film.haze((0.085, 0.044, 0.018), 2.2, 40, 0.38)
     dock.hall(film, FRAMES)
     dock.nest(film)["lamps"] = 0.002
+    # The outlet that kestrel-luft shuts. Here it still blows.
+    tags.air(film, FRAMES, lambda f: 1.0, lambda f: 8)
     claw = dock.claw(film)
     for f in range(0, FRAMES + 1, 6):
         film.place(claw, f, (2.7 + 0.004 * f, 5.4, -5.8), (22 + 3 * math.sin(f * 0.03), 0, 1.4 * math.sin(f * 0.1)))

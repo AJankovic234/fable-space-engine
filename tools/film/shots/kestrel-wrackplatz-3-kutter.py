@@ -1,19 +1,19 @@
-"""Film frames 186 to 377: along the cutter that could fly again one day. It has no engines and stands on trestles.
+"""The end of film D: along the cutter that could fly again one day. It has no engines and stands on trestles.
 
-Line 6 starts on frame 1. The engine fades to black from frame 158 on, so the end is calm.
+Line 6 is still running for the first second. The engine fades to black from frame 122 on, so the end is calm.
 """
 import math
 
 import dock_kit as dock
 import schleier_kit as kit
 
-FRAMES = 192
+FRAMES = 156
 SAMPLES = 28
-SOUND = [(1, "public/assets/sfx/kestrel_wake_06_voss.mp3", 0)]
+SOUND = []
 SIZE, HERE, YAW = 2.4, (0.6, 1.72, -34.0), 128
 
 
-def standing(x, y, z):
+def standing(x, y, z, _=0):
     """The gutted cutter: no engines, no port boom tip, open flank."""
     x = -x
     if z > 1.02 and abs(x) > 0.34:
@@ -29,7 +29,7 @@ def standing(x, y, z):
 
 
 def sight(f):
-    u = f / 191
+    u = f / (FRAMES - 1)
     eye = kit.mix((-7.0, 1.20, -23.2), (-1.8, 1.60, -21.6), 0.5 * u + 0.5 * kit.smooth(u))
     aim = kit.mix((-1.8, 2.30, -34.0), (0.8, 2.75, -34.5), kit.smooth(u))
     return kit.add(eye, (0, 0.008 * math.sin(f * 0.05), 0)), aim, 0.4 * math.sin(f * 0.021)
@@ -39,7 +39,7 @@ def build(film):
     film.sky((0, 0, 0), (0, 0, 0), stars=0, ambient=0.022)
     film.haze((0.105, 0.072, 0.044), 9.0, 110, 0.62)
     dock.yard(film, without=("bomber", "hauler", "clamp", "beryllium"))
-    cutter = dock.wreck(film, dock.SHIPS["cutter"], HERE, (YAW, -1.0, 2.0), SIZE, standing)
+    cutter = dock.wreck(film, dock.SHIPS["cutter"], HERE, (YAW, -1.0, 2.0), SIZE, standing, 0.9)
     dock.ribs(film, cutter, [(-1.30, 0.57, 0.0, 0.26), (-1.05, 0.58, 0.0, 0.27), (-0.80, 0.59, 0.0, 0.28), (-0.55, 0.60, 0.0, 0.28), (-0.30, 0.60, 0.0, 0.28), (0.10, 0.52, 0.03, 0.27), (0.38, 0.34, 0.02, 0.25), (0.66, 0.30, 0.02, 0.24), (0.94, 0.29, 0.01, 0.22), (1.25, 0.28, 0.02, 0.20)])
     # What is left where the engines were: a ring, struts, loose cables.
     mounts, loose = dock.Pile(), dock.Pile()
@@ -92,9 +92,9 @@ def build(film):
     pole.build(film, dock.steel((0.055, 0.050, 0.045), 0.35, 0.6, 0.6))
     dock.panel(film, (6.5, 7.5, -40.0), (0, 2.0, -33.0), 900, dock.SODIUM, (2.0, 2.0))
     wx, wz = turned(-0.62, 0.55)
-    dock.welding(film, (wx, 1.95, wz), (0, 172), watts=420, towards=(-0.5, 0.3, 0.9), seed=1, rate=5.0)
+    dock.welding(film, (wx, 1.95, wz), (0, 140), watts=420, towards=(-0.5, 0.3, 0.9), seed=1, rate=5.0)
     dock.welding(film, (12.2, 2.6, -44.0), (0, FRAMES - 1), watts=900, towards=(-0.6, 0.2, 0.7), seed=5, rate=1.5)
     dock.motes(film, (-5.5, 1.8, -26.5), (2.4, 1.0, 1.6), 100, FRAMES, size=(0.0014, 0.0040))
 
     eye = film.camera(sight, lens=29)
-    dock.pull(film, eye, {0: 10.5, 191: 10.8}, {0: 2.0, 191: 2.0})
+    dock.pull(film, eye, {0: 10.5, FRAMES: 10.8}, {0: 2.0})

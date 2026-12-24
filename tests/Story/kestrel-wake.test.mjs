@@ -25,8 +25,8 @@ test('the scene runs from the closed hatch through every sentence to black', () 
     assert.ok(starts[i] >= starts[i - 1] + lineLength(lines[i - 1]), `line ${i} starts after line ${i - 1} ends`);
   }
   assert.ok(stampAt > starts[stampLine] + lineLength(lines[stampLine]));
-  assert.ok(stampAt < starts[stampLine + 1], 'the stamp lands before Voss sends you to the dock');
-  assert.ok(duration > endAt && duration < 70, `scene stays short (${duration.toFixed(1)} s)`);
+  assert.ok(stampAt < starts[stampLine + 1], 'the stamp lands before Voss tells the pilot to breathe');
+  assert.ok(duration > endAt && duration < 90, `scene stays short (${duration.toFixed(1)} s)`);
 
   const s = create('3 ABSCHÜSSE');
   assert.equal(light(0), 0);
@@ -38,9 +38,11 @@ test('the scene runs from the closed hatch through every sentence to black', () 
   assert.equal(light(voiceAt), 1);
   assert.equal(scanCount(voiceAt), 3);
   assert.deepEqual(cues.filter(c => c.startsWith('line:')), lines.map((_, i) => `line:${i}`));
-  assert.deepEqual(cues.filter(c => !c.startsWith('line:')), ['pulse', 'pulse', 'hatch', 'scan', 'scan', 'glitch', 'scan', 'locker', 'stamp', 'yard']);
-  assert.ok(cues.indexOf('locker') > cues.indexOf('line:2'));
-  assert.ok(cues.indexOf('yard') > cues.indexOf('line:4') && cues.indexOf('yard') < cues.indexOf('line:5'));
+  assert.deepEqual(cues.filter(c => !c.startsWith('line:')), ['pulse', 'pulse', 'hatch', 'scan', 'scan', 'glitch', 'scan',
+    'louvre', 'knock', 'locker', 'chain', 'stamp', 'air', 'yard']);
+  const order = ['line:1', 'louvre', 'line:2', 'knock', 'line:3', 'locker', 'line:4', 'chain', 'line:5',
+    'line:7', 'stamp', 'air', 'line:8', 'line:9', 'yard', 'line:10'].map(c => cues.indexOf(c));
+  assert.deepEqual(order, order.toSorted((a, b) => a - b), 'the sounds fall between the sentences they belong to');
 });
 
 test('space jumps to the next stop and keeps the cue it lands on', () => {
@@ -56,6 +58,15 @@ test('space jumps to the next stop and keeps the cue it lands on', () => {
   while (!isDone(s) && presses < 20) { advance(s); presses++; run(s, s.Time + 0.02); }
   assert.ok(isDone(s));
   assert.equal(presses, stops.length - 2 + 1, 'one press per remaining stop, one to leave the fade');
+});
+
+test('skipping into a new film lands on its cut, so its first sound still plays', () => {
+  for (const [film, sound, line] of [[1, 'louvre', 2], [2, 'chain', 5]]) {
+    const s = create('');
+    while (s.Time < videoClips[film][0] - 0.01) advance(s);
+    assert.ok(Math.abs(s.Time - videoClips[film][0]) < 0.01);
+    assert.deepEqual(run(s, starts[line] + 0.05), [sound, `line:${line}`]);
+  }
 });
 
 test('K goes straight into the fade', () => {
@@ -106,8 +117,8 @@ function mp3Seconds(buf) {
 }
 
 test('every recorded sentence fits its recording', () => {
-  assert.equal(lines.length, 6);
-  assert.ok(lines.every(l => l.Recorded), 'all six Voss lines are recorded');
+  assert.equal(lines.length, 11);
+  assert.ok(lines.every(l => l.Recorded), 'all eleven Voss lines are recorded');
   for (const line of lines.filter(l => l.Recorded)) {
     const seconds = mp3Seconds(readFileSync(new URL('../../public/assets/sfx/' + line.Id + '.mp3', import.meta.url)));
     assert.ok(Math.abs(line.Voice - seconds) < 0.06, `${line.Id}: Voice ${line.Voice} s, Datei ${seconds.toFixed(2)} s`);
@@ -118,22 +129,30 @@ test('every recorded sentence fits its recording', () => {
 test('Voss waits for an answer and the subtitles follow his pauses', () => {
   assert.ok(starts[1] - starts[0] - lines[0].Voice >= 1.4);
   lines.forEach((line, i) => {
-    const first = captionAt(i, starts[i]);
-    const last = captionAt(i, starts[i] + line.Voice);
-    assert.equal(first === last ? first : first + ' ' + last, line.Text);
+    const shown = [];
+    for (let t = 0; t <= line.Voice; t += 0.02) {
+      const text = captionAt(i, starts[i] + t);
+      if (shown.at(-1) !== text) shown.push(text);
+    }
+    assert.equal(shown.join(' '), line.Text);
   });
-  assert.equal(captionAt(3, starts[3] + 3), 'Kestrel vier. Die hat ’nem Kurier gehört.');
-  assert.equal(captionAt(3, starts[3] + 4), 'Bei dem war ich zu spät.');
+  assert.equal(captionAt(5, starts[5] + 3), 'Kestrel vier. Die hat ’nem Kurier gehört.');
+  assert.equal(captionAt(5, starts[5] + 4), 'Bei dem war ich zu spät.');
+  assert.equal(captionAt(6, starts[6] + 4), 'Und AETHERs Drohnen lassen dich in Ruhe.');
+  assert.equal(captionAt(6, starts[6] + 6), 'Meistens.');
 });
 
-test('transition video timeline switches across films A, C, and D', () => {
+test('transition video timeline switches across films A to D', () => {
   assert.equal(activeVideo(0), undefined);
   assert.equal(activeVideo(hatchAt - 0.1), undefined);
   assert.deepEqual(activeVideo(hatchAt), ['/assets/intro/kestrel-erwachen.mp4', 0]);
-  const [cFile, cOff] = activeVideo(starts[2]);
-  assert.equal(cFile, '/assets/intro/kestrel-kennung.mp4');
-  assert.ok(Math.abs(cOff) < 1e-9);
-  const [dFile, dOff] = activeVideo(starts[4] + 2.5);
+  const [bFile, bOff] = activeVideo(starts[2]);
+  assert.equal(bFile, '/assets/intro/kestrel-luft.mp4');
+  assert.ok(Math.abs(bOff - 26 / 24) < 1e-9);
+  const [cFile, cOff] = activeVideo(starts[5]);
+  assert.equal(cFile, '/assets/intro/kestrel-plakete.mp4');
+  assert.ok(Math.abs(cOff - 14 / 24) < 1e-9);
+  const [dFile, dOff] = activeVideo(starts[9] + 2.5);
   assert.equal(dFile, '/assets/intro/kestrel-wrackplatz.mp4');
   assert.ok(Math.abs(dOff - 2.5) < 1e-9);
 });
@@ -156,18 +175,17 @@ test('wake clips play continuously to the next line or fade without frozen frame
     const stop = videoClips[i + 1]?.[0] ?? duration;
     assert.ok(seconds >= 15.5 && stop - preloadLead > startAt);
     const rate = clipRate(i, seconds);
-    assert.ok(rate > 0.85 && rate < 1.1);
+    assert.ok(Math.abs(rate - 1) < 0.001, file + ' plays at its own speed');
     assert.ok(Math.abs(startAt + seconds / rate - stop) < 0.01);
     // The flashlight close-up and reader lamp have fixed positions in the edits.
     if (i === 0) assert.ok(Math.abs(startAt + 7 / rate - voiceAt) < 0.08);
-    if (i === 1) assert.ok(Math.abs(startAt + 13.70 / rate - stampAt) < 0.08);
+    if (i === 2) assert.ok(Math.abs(startAt + 516 / 24 / rate - stampAt) < 0.02);
   }
-  assert.ok(duration < 54);
 });
 
-test('the overlays clear once the wreck yard starts, after the stamp has been read', () => {
-  const dFilm = videoClips[videoClips.length - 1][0];
-  assert.equal(clearAt, dFilm);
+test('the stamp has been read before Voss speaks again and before the wreck yard', () => {
+  assert.equal(clearAt, starts[stampLine + 1]);
+  assert.ok(clearAt < videoClips.at(-1)[0]);
   assert.ok(clearAt - stampAt >= 2, 'stamp stays readable for at least two seconds');
   assert.ok(clearAt < endAt);
 });

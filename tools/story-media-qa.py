@@ -45,7 +45,8 @@ SR = 48000
 
 TRANSITION_VIDEOS: list[tuple[str, bool, str]] = [
     ("public/assets/intro/kestrel-erwachen.mp4", False, "Film A · Aufwachen an Dock zwei"),
-    ("public/assets/intro/kestrel-kennung.mp4", False, "Film C · Kennung Kestrel-04"),
+    ("public/assets/intro/kestrel-luft.mp4", False, "Film B · Die Station sperrt die Luft"),
+    ("public/assets/intro/kestrel-plakete.mp4", False, "Film C · Die Marke Kestrel-04"),
     ("public/assets/intro/kestrel-wrackplatz.mp4", False, "Film D · Wrackplatz hinter Dock zwei"),
     ("public/assets/intro/prolog-schleier.mp4", False, "Schleier-0 · Sprung, Versiegelung und Auswurf"),
 ]
@@ -56,10 +57,19 @@ TRANSITION_AUDIOS: list[tuple[str, str, str]] = [
     ("public/assets/sfx/kestrel_sfx_scan_line.mp3", "ui", "T3 · Scanner-Zeile"),
     ("public/assets/sfx/kestrel_sfx_stamp.mp3", "foley", "T4 · Kennungsstempel"),
     ("public/assets/sfx/prolog_sfx_seal.mp3", "foley", "T5 · Stack-Erinnerungsfetzen"),
+    ("public/assets/sfx/kestrel_sfx_klappe.mp3", "foley", "T6 · Lamellen schlagen zu"),
+    ("public/assets/sfx/kestrel_sfx_klopfen.mp3", "foley", "T7 · Klopfen an der Luftanzeige"),
+    ("public/assets/sfx/kestrel_sfx_kette.mp3", "foley", "T8 · Marke an der Kette"),
+    ("public/assets/sfx/kestrel_sfx_luft.mp3", "foley", "T9 · Die Luft kommt zurück"),
     ("public/assets/sfx/kestrel_wake_01_voss.mp3", "voice", "Voss Satz 1"),
     ("public/assets/sfx/kestrel_wake_02_voss.mp3", "voice", "Voss Satz 2"),
     ("public/assets/sfx/kestrel_wake_03_voss.mp3", "voice", "Voss Satz 3"),
+    ("public/assets/sfx/kestrel_wake_03b_voss.mp3", "voice", "Voss Satz 3b"),
+    ("public/assets/sfx/kestrel_wake_03c_voss.mp3", "voice", "Voss Satz 3c"),
     ("public/assets/sfx/kestrel_wake_04_voss.mp3", "voice", "Voss Satz 4"),
+    ("public/assets/sfx/kestrel_wake_04b_voss.mp3", "voice", "Voss Satz 4b"),
+    ("public/assets/sfx/kestrel_wake_04c_voss.mp3", "voice", "Voss Satz 4c"),
+    ("public/assets/sfx/kestrel_wake_04d_voss.mp3", "voice", "Voss Satz 4d"),
     ("public/assets/sfx/kestrel_wake_05_voss.mp3", "voice", "Voss Satz 5"),
     ("public/assets/sfx/kestrel_wake_06_voss.mp3", "voice", "Voss Satz 6"),
 ]

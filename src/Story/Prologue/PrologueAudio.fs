@@ -157,6 +157,10 @@ module internal PrologueAudio =
             wakeScan: "/assets/sfx/kestrel_sfx_scan_line.mp3",
             wakeStamp: "/assets/sfx/kestrel_sfx_stamp.mp3",
             wakeLocker: "/assets/sfx/kestrel_sfx_locker.mp3",
+            wakeLouvre: "/assets/sfx/kestrel_sfx_klappe.mp3",
+            wakeKnock: "/assets/sfx/kestrel_sfx_klopfen.mp3",
+            wakeChain: "/assets/sfx/kestrel_sfx_kette.mp3",
+            wakeAir: "/assets/sfx/kestrel_sfx_luft.mp3",
             wakeYard: "/assets/sfx/kestrel_sfx_yard.mp3",
             wakeDockAmb: "/assets/sfx/kestrel_amb_dock2.mp3",
             radioSquelch: "/assets/sfx/radio_squelch.ogg"
@@ -383,6 +387,26 @@ module internal PrologueAudio =
                 const v = getVol("sfx") * 0.42;
                 if (v <= 0.001) return;
                 playBuf("wakeLocker", v);
+            },
+            wakeLouvre() {
+                const v = getVol("sfx") * 0.55;
+                if (v <= 0.001) return;
+                playBuf("wakeLouvre", v);
+            },
+            wakeKnock() {
+                const v = getVol("sfx") * 0.35;
+                if (v <= 0.001) return;
+                playBuf("wakeKnock", v);
+            },
+            wakeChain() {
+                const v = getVol("sfx") * 0.40;
+                if (v <= 0.001) return;
+                playBuf("wakeChain", v);
+            },
+            wakeAir() {
+                const v = getVol("sfx") * 0.50;
+                if (v <= 0.001) return;
+                playBuf("wakeAir", v);
             },
             wakeYard() {
                 const v = getVol("sfx") * 0.42;

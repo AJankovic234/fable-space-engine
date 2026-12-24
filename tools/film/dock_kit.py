@@ -1089,8 +1089,35 @@ def torn(cut, wave=0.35, seed=0.0):
     return lambda x, y, z, _: a * x + b * y + c * z + d + wave * math.sin(5.1 * x + seed) * math.sin(4.3 * y + 2 * seed) + 0.5 * wave * math.sin(9.7 * z + seed) > 0
 
 
-def wreck(film, model, at, turn, size, part=None):
+def neglect(ship, much=1.0):
+    """Years in a yard: faded paint, rust that runs down, dust on everything that looks up. The colours of the ship stay
+    readable, so that the pilot knows it again in the hangar."""
+    ship.data = ship.data.copy()
+    for k, mat in enumerate(ship.data.materials):
+        mat = ship.data.materials[k] = mat.copy()
+        w = Wiring(mat)
+        paint, rough = w.shader.inputs["Base Color"], w.shader.inputs["Roughness"]
+        old = paint.links[0].from_socket if paint.is_linked else tuple(paint.default_value)[:3]
+        was = rough.links[0].from_socket if rough.is_linked else rough.default_value
+        where = w.where()
+        up = w.nodes.new("ShaderNodeSeparateXYZ")
+        w.links.new(w.nodes.new("ShaderNodeNewGeometry").outputs["Normal"], up.inputs[0])
+        broad, fine = w.noise(where, 1.7, 9, 0.70), w.noise(where, 13, 8, 0.70)
+        spots = w.ramp(w.calc("ADD", w.calc("MULTIPLY", broad, 0.62), w.calc("MULTIPLY", fine, 0.38)), 0.535 - 0.02 * much, 0.585)
+        runs = w.calc("MULTIPLY", w.ramp(w.noise(where, 7.5, 6, 0.6, (1, 1, 0.10)), 0.52, 0.74), 0.55 * much)
+        dust = w.calc("MULTIPLY", w.ramp(up.outputs[2], 0.10, 0.85), w.ramp(w.noise(where, 3.4, 9, 0.72), 0.28, 0.62, 0.30, 0.86 * much))
+        tone = w.blend(0.34 * much, old, (0.105, 0.088, 0.066))
+        tone = w.blend(runs, tone, (0.060, 0.030, 0.014))
+        tone = w.blend(w.calc("MULTIPLY", spots, 0.90), tone, w.blend(w.ramp(fine, 0.35, 0.68), (0.050, 0.020, 0.009), (0.20, 0.075, 0.024)))
+        w.put(paint, w.blend(dust, tone, (0.170, 0.132, 0.090)))
+        w.put(rough, w.calc("MAXIMUM", was, w.calc("ADD", 0.50, w.calc("MULTIPLY", w.calc("MAXIMUM", dust, spots), 0.40))))
+        w.shader.inputs["Coat Weight"].default_value = 0.0
+
+
+def wreck(film, model, at, turn, size, part=None, neglected=0.0):
     ship = film.model(*model, part=part)
+    if neglected:
+        neglect(ship, neglected)
     film.place(ship, 0, at, turn, size)
     film.key(0, 0.0, lamps=ship)
     return ship

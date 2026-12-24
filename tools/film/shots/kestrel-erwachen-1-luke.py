@@ -7,6 +7,7 @@ import math
 
 import dock_kit as dock
 import schleier_kit as kit
+import tag_kit as tags
 import voss
 
 FRAMES = 168
@@ -34,6 +35,8 @@ def build(film):
     lamps = dock.hall(film, FRAMES)
     dock.switch(film, lamps["far right"], {0: 1, 57: 1, 59: 0.25, 61: 0.9, 63: 0.15, 66: 0.8, 70: 1, 118: 1, 120: 0.4, 122: 1})
     dock.nest(film)
+    # The outlet that kestrel-luft shuts. Here it still blows.
+    tags.air(film, FRAMES, lambda f: 1.0, lambda f: 8)
     seam = next(o for o in film.scene.collection.objects if o.name.startswith("seam"))
     cyan = film.lamp((0.10, 0.80, 1.0), 0.05)
     film.place(cyan, 0, dock.hatch_point(0, -0.24, -0.13))

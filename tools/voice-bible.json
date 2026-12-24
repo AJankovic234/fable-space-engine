@@ -508,10 +508,28 @@
       "id": "kestrel_wake_03_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Ohne Kennung drehen sie dir hier sogar die Luft ab. Wart mal, ich hab da was.",
-      "voxtral_input": "[emotion=calm][pace=moderate] Ohne Kennung drehen sie dir hier sogar die Luft ab. Wart mal, ich hab da was.",
-      "expressiveness": 2.3,
-      "notes": "Am offenen Spind kommt ihm eine Idee."
+      "text": "Hörst du das? Die drehen dir die Luft ab. Ohne Kennung bist du hier kein Mensch, nur Fracht. Und Fracht atmet nicht.",
+      "voxtral_input": "[emotion=serious][pace=fast] Hörst du das? Die drehen dir die Luft ab. Ohne Kennung bist du hier kein Mensch, nur Fracht. Und Fracht atmet nicht.",
+      "expressiveness": 2.45,
+      "notes": "Die Lamellen sind gerade zugefallen. Er erklärt es knapp und ohne Mitleid."
+    },
+    {
+      "id": "kestrel_wake_03b_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Warte, ich hab da was.",
+      "voxtral_input": "[emotion=calm][pace=moderate] Warte, ich hab da was.",
+      "expressiveness": 2.45,
+      "notes": "Auf dem Weg zum Spind, halb zu sich selbst."
+    },
+    {
+      "id": "kestrel_wake_03c_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Die Leute dazu kommen nicht mehr zurück.",
+      "voxtral_input": "[emotion=somber][pace=moderate] Die Leute dazu kommen nicht mehr zurück.",
+      "expressiveness": 2.45,
+      "notes": "Vor der Reihe mit den Marken der Toten."
     },
     {
       "id": "kestrel_wake_04_voss",
@@ -521,6 +539,34 @@
       "voxtral_input": "[emotion=calm][pace=moderate] Kestrel vier. Die hat ’nem Kurier gehört. Bei dem war ich zu spät.",
       "expressiveness": 2.1,
       "notes": "Die Kennung zeigen. Vor dem letzten Satz stockt er kurz."
+    },
+    {
+      "id": "kestrel_wake_04b_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Damit kriegst du Luft, Sprit und ’nen Platz am Dock. Und AETHERs Drohnen lassen dich in Ruhe. Meistens.",
+      "phonetic_text": "Damit kriegst du Luft, Sprit und ’nen Platz am Dock. Und Äthers Drohnen lassen dich in Ruhe. Meistens.",
+      "voxtral_input": "[emotion=calm][pace=fast] Damit kriegst du Luft, Sprit und ’nen Platz am Dock. Und Äthers Drohnen lassen dich in Ruhe. Meistens.",
+      "expressiveness": 2.45,
+      "notes": "Er zählt auf, was die Marke wert ist. AETHER als Äther sprechen."
+    },
+    {
+      "id": "kestrel_wake_04c_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Geschenkt ist die nicht, die arbeitest du ab. Los, schieb sie rein.",
+      "voxtral_input": "[emotion=determined][pace=moderate] Geschenkt ist die nicht, die arbeitest du ab. Los, schieb sie rein.",
+      "expressiveness": 2.45,
+      "notes": "Er hält die Kette fest, bis der Preis klar ist."
+    },
+    {
+      "id": "kestrel_wake_04d_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Na also. Und jetzt atme, Kestrel vier.",
+      "voxtral_input": "[emotion=relieved][pace=fast] Na also. Und jetzt atme, Kestrel vier.",
+      "expressiveness": 2.45,
+      "notes": "Die Luft ist zurück. Er nennt den Piloten zum ersten Mal bei der Kennung."
     },
     {
       "id": "kestrel_wake_05_voss",

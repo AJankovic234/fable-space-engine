@@ -58,7 +58,11 @@ SPEC: dict[str, tuple[float, float, int, str]] = {
     "kestrel_sfx_scan_line.mp3":     (-19.0, 0.45, 25, "Analoger Stationsscanner je Zeile"),
     "kestrel_sfx_stamp.mp3":         (-16.0, 0.65, 35, "Mechanischer Transponder-Verschluss Kestrel-04"),
     "prolog_sfx_stack_memory.mp3":   (-18.5, 0.45, 40, "Erinnerungsfetzen unter WRAITH-Stimme, < 1,5 kHz"),
-    "kestrel_sfx_locker.mp3":        (-18.0, 0.42, 40, "Rostiger Wandspind öffnet sich in Film C"),
+    "kestrel_sfx_locker.mp3":        (-18.0, 0.42, 40, "Rostiger Wandspind öffnet sich (Film B)"),
+    "kestrel_sfx_klappe.mp3":        (-17.0, 0.55, 60, "Lamellen schlagen zu, der Luftstrom stirbt (Film B)"),
+    "kestrel_sfx_klopfen.mp3":       (-20.0, 0.35, 25, "Voss klopft an die Luftanzeige (Film B)"),
+    "kestrel_sfx_kette.mp3":         (-20.0, 0.40, 40, "Die Marke fällt in ihre Kette (Film C)"),
+    "kestrel_sfx_luft.mp3":          (-18.0, 0.50, 250, "Die Luft kommt zurück (Film C)"),
     "kestrel_sfx_yard.mp3":          (-19.0, 0.42, 80, "Weite der Wrackplatz-Halle + fernes Schweißer-Prasseln in Film D"),
 }
 
