@@ -18,7 +18,7 @@ module StartHangar =
         let code = get "start-code" :?> HTMLInputElement
         let button = get "start-launch" :?> HTMLButtonElement
         let status = get "start-code-status"
-        (get "start-lineup").textContent <- if trading then "Schwierigkeit im Handelsflug" else "Operation Morgenlicht · Schiffstypen"
+        (get "start-lineup").textContent <- if fromWake then "Notruf · Rettungsflug nach dem Prolog" elif trading then "Schwierigkeit im Handelsflug" else "Operation Morgenlicht · Schiffstypen"
         let mutable selected = 0
         let checkCode () =
             button.disabled <- (ShipCatalog.startFleet selected code.value).IsNone

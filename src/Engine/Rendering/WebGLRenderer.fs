@@ -180,7 +180,7 @@ type InstanceBatch =
       mutable Shininess: float
       /// Staerke des Glanzlichts (0 = matt).
       mutable Specular: float
-      /// -(4 + Tafelmaß) = Tarnhaut der Geheimflotte (StealthSkin), -4 = Werftblech der Serienschiffe, -2 = Anlagenplatten, -1 = transparente Kuppel, 0 = Standard, 1 = Gestein, 2 = Eis, 3 = Meteoreisen.
+      /// -(4 + Tafelmaß) = Tarnhaut der Geheimflotte (StealthSkin), -4 = Werftblech der Serienschiffe, -2.25 = altes Dockblech, -2 = Anlagenplatten, -1 = transparente Kuppel, 0 = Standard, 1 = Gestein, 2 = Eis, 3 = Meteoreisen, 4 = Hangarfels.
       mutable Material: float }
 
 /// Lichtzustand der Szene; wird in beginFrame als Uniforms hochgeladen.
@@ -583,6 +583,27 @@ void main() {
             albedo *= mix(vec3(1.0), iron ? vec3(1.21, 1.22, 1.25) : vec3(1.09, 0.96, 0.88), exposed);
             // The height gradient follows the rotating surface in world space.
             float height = grain(mid * (iron ? 5.0 : 12.0)) * vScale / sqrt(growth);
+            if (uMaterial > 3.5) {
+                // Hangar 04: schräg gebrochene Schichten mit schmalen Erzgängen.
+                // Dieselben Volumenkoordinaten auf allen Facetten und im Stollen.
+                vec3 p = vLocalPos * vScale;
+                float ridge = grain(p*0.39 + 9.0);
+                float chips = grain(p*1.63 + 13.0);
+                float layer = dot(p,vec3(0.33,1.0,-0.13)) + 8.0*(strata-0.5)
+                            + 1.9*(ridge-0.5) + 0.62*(chips-0.5);
+                float beds = grain(vec3(layer*0.39,p.xz*0.066));
+                float seamDist = min(abs(layer-17.5), abs(layer+24.0+3.8*strata));
+                float width = clamp(fwidth(layer),0.05,1.6);
+                float ore = (1.0-smoothstep(0.24,0.65+0.5*width,seamDist))*smoothstep(0.21,0.56,ridge);
+                float oxide = 1.0-smoothstep(0.0,3.8,seamDist);
+                float split = 1.0-smoothstep(0.0,0.028+0.035*width,abs(beds-0.29));
+                float grainFade = 1.0-smoothstep(0.3,1.5,length(fwidth(p)));
+                albedo *= mix(vec3(0.43,0.54,0.69),vec3(1.46,1.35,1.23),beds);
+                albedo *= 1.0 + grainFade*((chips-0.5)*0.63 - 0.51*split);
+                albedo = mix(albedo,vec3(0.34,0.135,0.044)*(0.6+ridge),oxide*0.75);
+                albedo = mix(albedo,vec3(0.86,0.53,0.21)*(0.5+chips),ore*0.94);
+                height += 4.3*beds + 2.4*ridge + 0.88*chips*grainFade + 0.58*ore;
+            }
             vec3 dx = dFdx(vWorldPos), dy = dFdy(vWorldPos);
             vec3 tx = cross(dy, N), ty = cross(N, dx);
             float det = dot(dx, tx);
@@ -786,9 +807,12 @@ void main() {
         vec2 uv = axis.x > max(axis.y,axis.z) ? vLocalPos.zy :
                   (axis.z > axis.y ? vLocalPos.xy : vLocalPos.xz);
         float footprint = max(0.001, length(fwidth(uv)));
-        vec2 sheet = (uv+vec2(2.43,0.87))/vec2(9.6,4.8);
+        bool dock = uMaterial < -2.125;
+        vec2 pitch = dock ? vec2(3.9,2.4) : vec2(9.6,4.8);
+        vec2 sheet = (uv+vec2(2.43,0.87))/pitch;
+        if (dock) sheet.x += 0.5*mod(floor(sheet.y),2.0);
         vec2 cell = floor(sheet);
-        vec2 edge = (0.5-abs(fract(sheet)-0.5))*vec2(9.6,4.8);
+        vec2 edge = (0.5-abs(fract(sheet)-0.5))*pitch;
         float dist = min(edge.x,edge.y);
         float fade = 1.0-smoothstep(0.8,3.8,footprint);
         float fine = 1.0-smoothstep(0.25,1.3,footprint);
@@ -800,6 +824,22 @@ void main() {
         float scuff = grain(vLocalPos*vec3(0.46,0.98,0.62));
         float wear = (1.0-smoothstep(0.25,0.64,scuff+0.12*age))*fine;
         float coated = 1.0-smoothstep(0.08,0.45,vColor.a);
+        if (dock) {
+            // Stöße und Nieten im Nahbereich. Der Lack platzt zuerst an den Kanten ab.
+            float detail = 1.0-smoothstep(0.045,0.28,footprint);
+            float flakes = grain(vLocalPos*9.7);
+            float streak = grain(vLocalPos*vec3(4.2,0.34,4.6));
+            float mottled = 0.41*flakes + 0.23*scuff + 0.36*streak;
+            seam = (1.0-smoothstep(0.008,0.026+footprint*0.4,dist))*detail;
+            lip = (1.0-smoothstep(0.01,0.05+footprint*0.38,abs(dist-0.085)))*detail;
+            bolt = (1.0-smoothstep(0.036,0.07+footprint*0.34,length(edge-0.16)))*detail;
+            wear = (1.0-smoothstep(0.14,0.30,mottled-0.21*exp(-dist*8.0)))*detail;
+            coated *= (metal || rubber || glass) ? 0.0 : 1.0;
+            float grime = smoothstep(0.52,0.84,streak*0.65+age*0.35)*fine;
+            albedo *= mix(vec3(1.0), vec3(0.59,0.47,0.39), grime*coated);
+            albedo = mix(albedo, vec3(0.115,0.091,0.065), wear*coated*0.68);
+            albedo *= 1.0+coated*detail*(flakes-0.5)*0.32;
+        }
         float tone = mix(0.60,1.12,age) * mix(1.0,0.80+0.36*batch,fade);
         tone *= 1.0-0.48*seam+0.20*lip-0.38*bolt-0.26*wear;
         albedo *= mix(1.0,tone,coated);

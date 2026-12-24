@@ -103,6 +103,7 @@ type internal Scene =
       Shop: ShopUi
       Skills: SkillUi
       ResearchUi: ResearchUi
+      CrewUi: CrewUi.State
       Research: ResearchState
       Yard: BlockadeUi
       mutable Blockade: BlockadeState
@@ -115,6 +116,12 @@ type internal Scene =
       mutable Prologue: PrologueState option
       /// Aufwach-Szene auf Kestrel zwischen Prolog und Schiffswahl.
       mutable Wake: WakeState option
+      mutable Rescue: SilexRescue.State option
+      RescueTransport: Lazy<InstanceBatch>
+      Ocelot: Lazy<InstanceBatch>
+      OcelotStand: Lazy<InstanceBatch>
+      RescueSuit: Lazy<InstanceBatch>
+      RescueReader: Lazy<RescueConsole.Batches>
       /// Gefechtsbilanz des Prologs bis zum Start des neuen Flugs.
       mutable PendingOrigin: string option
       Training: Duel.State option
@@ -138,6 +145,8 @@ type internal Scene =
       /// Schwerpunkt des Wanderfelds im laufenden Bild (Leitfeuer und HUD-Peilung).
       mutable DriftCentre: Vec3 option
       mutable Poi: SectorPoi.Log
+      mutable Crew: Crew.State
+      mutable Dialogue: DockDialogue.State
       mutable OuterCallHeard: bool
       mutable Watch: Attendance.Log
       mutable PortLinkTime: float
@@ -166,6 +175,7 @@ type internal Scene =
       EnemySurfaces: MeshData[]
       CrystalBatch: InstanceBatch
       StationBatches: Lazy<InstanceBatch>[]
+      TrainingHangar: Lazy<InstanceBatch[]>
       CivilStations: (CivilStations.Site * Lazy<CivilStations.View>)[][]
       RelicBatches: Lazy<InstanceBatch>[]
       OuterModels: Lazy<OuterSiteMeshes.Models>

@@ -11,6 +11,7 @@ type SavedRun =
       Interception: RouteInterception option
       Profit: float; Trips: int; Docked: bool; Completed: bool; Combo: int; ComboTimer: float
       HeardContacts: int option; Recovery: SavedRecovery option; School: FlightSchoolState option
+      Dialogue: DockDialogue.State option
       Blockade: BlockadeState option; Sortie: CapitalFlightState option; Fleet: HangarFleet option
       /// Lieferketten (WIRTSCHAFT_2601AE.md); ältere Stände beginnen ohne Nachkommastellen.
       Economy: EconomyState option
@@ -28,6 +29,7 @@ type SavedRun =
       /// Gefechtsbilanz des Prologs, wenn der Flug auf Kestrel nach „NULL-SIGNATUR“ begann
       /// (leer, wenn der Prolog vor dem Gefecht übersprungen wurde).
       Origin: string option
+      Crew: Crew.State option
       /// Erkundungsstufen der Orte als "Kennung:Stufe" (Discovery); leer, solange alles unbekannt ist.
       Discovery: string[] option }
 
@@ -242,6 +244,34 @@ module GameSave =
         Option.forall (fun id ->
             validPath id && (Adventures.ending log (Adventures.sectorOf id)).IsNone) log.Adventure
 
+    let private validCrew (r: SavedRun) (crew: Crew.State) =
+        let validBerth (p: Crew.Berth) =
+            not (isNull (box p)) && intRange -1 Crew.maxXP p.XP &&
+            intRange 0 2 p.Skill && intRange 0 3 p.Job && intRange 0 2 p.Choice && bool p.Visited &&
+            intRange 0 (if p.Job = 0 then 0 else Crew.duration p.Job) p.Left &&
+            (p.Job <> 3 || p.Left > 0) &&
+            (p.Skill = 0 || Crew.level p >= 2) &&
+            (p.Choice = 0 || (p.Visited && p.XP >= 30)) &&
+            (not p.Visited || p.XP >= 10) &&
+            (p.XP >= 0 || p.Job = 0)
+        r.Trading && intRange -1 (Crew.pilots.Length-1) crew.Wing &&
+        Option.forall (fun id -> text (box id) && (Universe.tryFindSector id).IsSome) crew.Home &&
+        items Crew.pilots.Length validBerth crew.Members && crew.Members.Length = Crew.pilots.Length &&
+        Option.forall (fun n -> intRange 1 3 n && crew.Home.IsSome && crew.Members.[0].Choice > 0) crew.Signal &&
+        (Crew.assigned crew |> Option.forall (fun p -> p.XP >= 0 && p.Job = 0)) &&
+        match crew.Rescued with
+        | Some rescued -> bool rescued && rescued && crew.Home.IsSome && crew.Members.[0].XP >= 0
+        | None -> crew.Members.[0].XP < 0 || Crew.available r.Origin (defaultArg r.Poi SectorPoi.empty) 0
+
+    let private validMate (r: SavedRun) mate =
+        if not r.Trading then r.Phase = 1 && ship 100.0 50.0 mate
+        else
+            not r.Docked && Option.forall (fun (s: CapitalFlightState) -> s.Role = 0) r.Sortie &&
+            (r.Crew |> Option.exists (fun crew ->
+                Crew.assigned crew |> Option.exists (fun p ->
+                    let hull, shield = Crew.limits crew.Wing p
+                    ship hull shield mate)))
+
     /// Alle untrusted JSON-Felder prüfen, bevor irgendein Live-Zustand geändert wird.
     let private valid (s: SaveData) =
         let r = s.Run
@@ -253,6 +283,8 @@ module GameSave =
         && range -1e9 1e9 r.Profit && intRange 0 10000000 r.Trips && bool r.Docked && bool r.Completed
         && intRange 1 4 r.Combo && range 0.0 8.01 r.ComboTimer
         && Option.forall (intRange 0 StoryRadio.heardMask) r.HeardContacts
+        && Option.forall (fun state ->
+            r.Trading && DockDialogue.valid state && (r.Crew |> Option.exists (fun c -> c.Rescued = Some true))) r.Dialogue
         && Option.forall (fun id -> r.Trading && not r.Completed && text (box id) && (Universe.tryFindSector id |> Option.isSome)) r.CourseTarget
         && Option.forall (fun id ->
             r.CourseTarget.IsSome && Some id <> r.CourseTarget && id <> r.SectorId &&
@@ -339,7 +371,8 @@ module GameSave =
         && Option.forall (fun value -> bool value && value) s.HullProfiles
         && Option.forall (fun value -> bool value && value) s.ModuleShares && validProtection s
         && validMarkets r.SectorId s.Markets
-        && Option.forall (fun mate -> not r.Trading && r.Phase = 1 && ship 100.0 50.0 mate && s.WingLost <> Some true) s.Wing
+        && Option.forall (validCrew r) r.Crew
+        && Option.forall (fun mate -> s.WingLost <> Some true && validMate r mate) s.Wing
         && Option.forall bool s.WingLost && (s.WingLost <> Some true || (not r.Trading && r.Phase = 1))
         && items 16 (fun e ->
             intRange 0 15 e.Index && intRange 0 (int EnemyRole.Clamp) e.Role &&
@@ -522,12 +555,19 @@ module GameSave =
         if inBomber data then Mission.configureBomber world.Player
         restoreShip data.Player world.Player
         world.Player.Vrak |> Option.iter (fun hunter -> VrakSystems.restore hunter (defaultArg data.Pods Array.empty))
-        if data.Wing.IsSome || data.WingLost = Some true then
-            let wing = Wingman.createEscort world.Player
+        // Frühe Crew-Spielstände können einen Wingman ohne Basis enthalten.
+        // Die Personalakte bleibt erhalten, die Eskorte ruht bis zum Kauf.
+        let canFly = not data.Run.Trading || Option.exists (fun (c: Crew.State) -> c.Home.IsSome) data.Run.Crew
+        if canFly && (data.Wing.IsSome || data.WingLost = Some true) then
+            let wing =
+                match data.Run.Crew with
+                | Some crew -> Crew.escort crew world.Player
+                | None -> Wingman.createEscort world.Player
             match data.Wing with
             | Some saved -> restoreShip saved wing
             | None -> wing.Alive <- false
             world.Wingman <- Some wing
+        else world.Wingman <- None
         let level = if data.Run.Trading then sector.DangerLevel-1 else data.Run.Wave-1
         let aether = not data.Run.Trading || (data.Run.Sortie |> Option.exists (fun f -> f.Role <> 0))
         for enemy in data.Enemies do

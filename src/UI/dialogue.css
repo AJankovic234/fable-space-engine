@@ -1,0 +1,80 @@
+/* Gespräch am Dock. Der Einstieg steht unter dem Namen der Station. */
+#dialogue-start, #station-dialogue {
+  --person: url('/assets/portraits/voss.jpg');
+  --amber: #ffba71;
+  --mono-talk: Consolas, 'Courier New', monospace;
+}
+:is(#dialogue-start,#station-dialogue)[data-portrait="silex"] {
+  --person: url('/assets/crew/silex-hangar.png');
+  --amber: #87e2cc;
+}
+#hangar #dialogue-start:not([hidden]) {
+  display: flex; align-items: center; gap: 10px; width: fit-content;
+  margin-top: 12px; max-width: 100%; padding: 5px 12px 5px 6px;
+  background: #10191df5; border: 1px solid #b18050; border-left: 3px solid var(--amber);
+  color: #fff2dd; text-align: left; font: 600 15px/1.2 'Segoe UI', sans-serif;
+  letter-spacing: 0; text-transform: none; cursor: pointer; border-radius: 2px;
+}
+#dialogue-start .dialogue-thumb {
+  background: var(--person) center 25% / cover; width: 35px; height: 35px; flex: none;
+}
+#dialogue-start span:last-child { color: var(--amber); font-size: 21px; }
+#station-dialogue {
+  box-sizing: border-box; padding: 0; margin: auto;
+  width: min(940px,94vw); max-width: none; max-height: 92dvh;
+  background: #111b20; border: 1px solid #53656a; color: #faf4e9;
+  box-shadow: 0 24px 80px #000b; font: 17px/1.45 'Segoe UI', sans-serif;
+  text-align: left; overflow-y: auto; overscroll-behavior: contain;
+}
+#station-dialogue::backdrop { background: #01070bc9; backdrop-filter: blur(5px); }
+.dialogue-layout { display: grid; grid-template-columns: 35% minmax(0,1fr); }
+.dialogue-portrait {
+  background: linear-gradient(transparent 65%,#081118aa), var(--person) center 27% / cover no-repeat;
+}
+.dialogue-copy {
+  padding: clamp(20px,3vw,38px); display: flex; flex-direction: column; min-height: min(50vh,420px);
+}
+.dialogue-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+#dialogue-channel, #dialogue-lines b {
+  margin: 0; color: var(--amber); font: bold 13px/1.5 var(--mono-talk); text-transform: uppercase; letter-spacing: .08em;
+}
+#dialogue-speaker { outline: none; font-size: 32px; line-height: 1.15; margin: 5px 0 20px; }
+#dialogue-lines { flex: 1; }
+#dialogue-lines p { margin: 0 0 13px; }
+#dialogue-lines p:not(.dialogue-note) { display: grid; grid-template-columns: 94px 1fr; gap: 6px; }
+#dialogue-lines b { padding-top: 3px; }
+#dialogue-lines .dialogue-player b { color: #88ded4; }
+.dialogue-note { font-size: 16px; color: #b6c6c8; }
+#station-dialogue button {
+  font: inherit; color: inherit; text-align: left; display: flex; align-items: center;
+  cursor: pointer; border: 1px solid #40565e; background: #19292f;
+  border-radius: 2px; padding: 12px 14px; gap: 13px; line-height: 1.35;
+}
+#station-dialogue #dialogue-later { padding: 5px 7px; color: #c4d2d6; font-size: 14px; gap: 6px; }
+#dialogue-replies { display: grid; gap: 8px; margin-top: 14px; }
+#station-dialogue kbd {
+  font: 14px/1.25 var(--mono-talk); padding: 2px 6px; border: 1px solid #60747b; color: #bdd9d9;
+}
+#hangar #dialogue-start:not([hidden]):is(:hover,:focus-visible),
+#station-dialogue button:is(:hover,:focus-visible) {
+  color: white; border-color: var(--amber); background: #382a1e;
+}
+#station-dialogue button:focus-visible, #dialogue-start:focus-visible { outline: 2px solid #ffbc73; outline-offset: 2px; }
+@media (max-width: 900px), (max-height: 700px) {
+  #hangar #dialogue-start:not([hidden]) { align-self: center; font-size: 13px; padding: 4px 8px; gap: 7px; }
+  #dialogue-start .dialogue-thumb { width: 28px; height: 28px; }
+}
+@media (max-width: 660px) {
+  #hangar #dialogue-start:not([hidden]) { max-width: 43%; font-size: 12px; }
+  #dialogue-start span:last-child, #station-dialogue #dialogue-later kbd { display: none; }
+  .dialogue-layout { display: block; position: relative; }
+  .dialogue-portrait { position: absolute; width: 54px; height: 60px; top: 16px; left: 16px; }
+  .dialogue-copy { padding: 16px; }
+  .dialogue-heading { padding-left: 66px; min-height: 76px; gap: 4px; }
+  #dialogue-speaker { font-size: 23px; margin-bottom: 15px; }
+  #dialogue-channel { font-size: 10px; }
+  #dialogue-lines p:not(.dialogue-note) { display: block; }
+  #dialogue-lines b { display: block; padding: 0; font-size: 12px; }
+  #station-dialogue { font-size: 16px; }
+  #station-dialogue button { padding: 10px; gap: 9px; }
+}

@@ -32,6 +32,7 @@ let internal initializeFlight () : Scene option =
             if document.activeElement.tagName = "BUTTON" && (key.key = "Enter" || key.code = "Space") then e.stopPropagation())
         (document.getElementById "menu-launch").addEventListener ("click", fun _ -> scene.Input.Clicked <- true)
         (document.getElementById "menu-new-game").addEventListener ("click", fun _ -> handleSaveAction scene "newgame" "" false)
+        (document.getElementById "menu-rescue").addEventListener ("click", fun _ -> handleSaveAction scene "rescue" "" false)
         // Ein Klick irgendwo in die Szene (auch auf „Weiter“) springt zum nächsten Satz.
         (document.getElementById "kestrel-wake").addEventListener ("click", fun _ ->
             scene.Wake |> Option.iter KestrelWake.advance)
@@ -120,7 +121,10 @@ let internal initializeFlight () : Scene option =
                 DockContact.leave scene.Contact
                 flush ()
             elif scene.State = Refitting && not scene.Saves.Visible && not (StarMap.visible ()) then
-                DockContact.dock scene.Contact (currentSector scene).Outpost.Id scene.Pilot (if scene.Trading then Some scene.OuterFlight.Finds else None))
+                DockContact.dock scene.Contact (currentSector scene).Outpost.Id scene.Pilot (if scene.Trading then Some scene.OuterFlight.Finds else None)
+                if DialogueUi.visible () then DockContact.pauseForDialogue scene.Contact)
+        if window.location.search = "?silex" then
+            handleSaveAction scene "rescue" "" false
         Some scene
     with ex ->
         // Klartext statt schwarzem Bildschirm, falls WebGL2 fehlt oder ein Shader bricht.

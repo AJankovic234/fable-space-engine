@@ -9,7 +9,7 @@ open SpaceEngine.FlightState
 open SpaceEngine.MissionFlow
 
 let internal clearScreen (scene: Scene) =
-    Squadron.reset scene.Squadron scene.World
+    CrewFlight.clearEncounter scene
     scene.OuterFlight <- { scene.OuterFlight with Engaged = false }
     scene.Marauders <- Marauders.finish scene.Marauders
     scene.Lookout <- -1
@@ -27,10 +27,21 @@ let internal endSchool (scene: Scene) =
         clearScreen scene
         scene.Hud.ManualLock <- false
     scene.School.Step <- FlightSchool.Off
+    CrewFlight.launch scene
     scene.SaveDirty <- true
     Hud.showSchool FlightSchool.Off
 
+let rec private refreshDialogue (scene: Scene) =
+    let page =
+        if scene.Trading then DockDialogue.current (scene.Sector = 0) scene.Dialogue else None
+    let select (reply: DockDialogue.Reply) =
+        scene.Dialogue <- reply.Next
+        scene.SaveDirty <- true
+        refreshDialogue scene
+    DialogueUi.refresh page (fun () -> DockContact.pauseForDialogue scene.Contact) select
+
 let internal refreshShop (scene: Scene) =
+    refreshDialogue scene
     // Marktwissen: Am Dock hält der Spieler die Kurse fest, auch nach jedem eigenen Handel, und liest den Kursaushang.
     if scene.Trading && scene.State = Refitting then Situations.learn scene.Economy scene.Markets (sectorIndex scene)
     let training = document.getElementById "school-replay"
@@ -55,9 +66,33 @@ let internal refreshShop (scene: Scene) =
     let nextPort = StarMap.nextPort origin scene.CourseTarget scene.CourseVia
     Shop.refreshRoutes scene.Shop terms scene.Wallet scene.Cargo scene.Markets origin scene.Trading scene.TradeProfit scene.Blockade nextPort scene.Economy
     BlockadeUi.refresh scene.Yard scene.Blockade scene.Trading origin scene.Wallet scene.Cargo scene.Markets
+    CrewUi.refresh scene.CrewUi scene.Crew scene.Trading origin scene.Wallet.Credits (KestrelWake.current ()) scene.Poi scene.Blockade.Lifted
+
+let internal handleCrew (scene: Scene) request =
+    if scene.Trading && scene.State = Refitting then
+        let result =
+            match request with
+            | CrewUi.BuyBase port when port = scene.Sector -> Crew.buyBase scene.Crew port scene.Wallet.Credits
+            | CrewUi.BuyBase _ -> None
+            | CrewUi.Manage (id,action) ->
+                Crew.act scene.Crew (KestrelWake.current ()) scene.Poi scene.Sector scene.Wallet.Credits id action
+        match result with
+        | None ->
+            scene.CrewUi.Notice <- "Diese Aktion ist gerade nicht möglich."
+            Sound.uiError scene.Sound
+        | Some (amount, message) ->
+            if amount > 0 then Economy.earn scene.Wallet amount false
+            elif amount < 0 then scene.Wallet.Credits <- scene.Wallet.Credits + amount
+            scene.CrewUi.Notice <- message
+            scene.SaveDirty <- true
+            Sound.uiClick scene.Sound
+        refreshShop scene
+        match request,result with
+        | CrewUi.BuyBase _,Some _ -> (document.getElementById "tab-crew").click ()
+        | _ -> ()
 
 let internal openStarMap (scene: Scene) skills =
-    if (scene.Trading || (skills && scene.State = Refitting)) && scene.World.Player.Alive && not scene.Saves.Visible && not (StarMap.visible ())
+    if scene.Rescue.IsNone && (scene.Trading || (skills && scene.State = Refitting)) && scene.World.Player.Alive && not scene.Saves.Visible && not (StarMap.visible ())
        && (scene.State = Playing || scene.State = Paused || scene.State = Refitting) then
         let docked = scene.State = Refitting
         let dockPort = if docked then Some (currentSector scene).Outpost.Id else None
@@ -136,6 +171,7 @@ let private inspectShadow (scene: Scene) =
 
 let internal showDock (scene: Scene) arrived =
     Adventures.reset ()
+    CrewUi.reset scene.CrewUi
     let ship = scene.World.Player
     let repaired =
         if arrived && scene.Trading then Adventures.repair scene.Poi scene.Sector ship.Hull ship.MaxHull else 0.
@@ -152,6 +188,7 @@ let internal showDock (scene: Scene) arrived =
     Missiles.reload scene.Missiles
     let graduated = scene.School.Step = FlightSchool.Dock
     if scene.School.Step <> FlightSchool.Off then endSchool scene
+    if scene.Trading then CrewFlight.standDown scene
     let sector = currentSector scene
     scene.Input.UiMode <- true
     Shop.show scene.Shop sector.Outpost
@@ -163,7 +200,9 @@ let internal showDock (scene: Scene) arrived =
     let route = document.getElementById "route-hint"
     route.textContent <-
         if scene.Trading then
-            if scene.Trips = 0 then "Helios kauft Kryo-Erz. Für einen Transport ohne Wareneinkauf wählst du unten an der Frachtbörse einen Auftrag."
+            if scene.Dialogue.Page = "silex" && scene.Sector = 0 then
+                "Claire sitzt unter ihrem Jäger. Über „Mit Claire sprechen“ erreichst du sie in Hangar 04."
+            elif scene.Trips = 0 then "Helios kauft Kryo-Erz. Für einen Transport ohne Wareneinkauf wählst du unten an der Frachtbörse einen Auftrag."
             else "Vergleiche unter Routen & Kurse die Nachbarstationen. Der Warenwert berücksichtigt deren freie Lager; Geleitschutz geht extra vom Guthaben ab."
         elif canAdvance scene then
             "Nächster Halt: " + next.Outpost.Name + " · Kryo-Erz-Ankauf dort aktuell " + string (TradeSystem.pilotSellPrice (tradeTerms scene) scene.Markets.[scene.Wave] scene.Cargo CommodityId.CryoOre) + " CR. Fracht mitnehmen oder hier verkaufen."

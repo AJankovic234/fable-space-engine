@@ -7,9 +7,11 @@
     <meta name="description" content="Berge Erz, handle zwischen sechs Raumstationen und baue dein Schiff aus. Wähle bezahlten Geleitschutz oder riskiere einen Eigenflug durch Piratengebiete." />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="stylesheet" href="/src/UI/hangar.css" />
+    <link rel="stylesheet" href="/src/UI/crew.css" />
     <link rel="stylesheet" href="/src/UI/chart.css" />
     <link rel="stylesheet" href="/src/UI/talents.css" />
     <link rel="stylesheet" href="/src/UI/lab.css" />
+    <link rel="stylesheet" href="/src/UI/dialogue.css" />
     <style>
       html,
       body {
@@ -374,6 +376,7 @@
           <button id="menu-new-game" class="menu-launch" type="button">Neues Spiel – Prolog<kbd id="menu-new-key">Enter ↵</kbd></button>
         </div>
         <div class="menu-actions">
+          <button id="menu-rescue" type="button">Silex · Direkt zur Rettung</button>
           <button id="menu-duel" type="button">Jägertraining</button>
           <button id="menu-lab" type="button">Gefechtslabor <kbd>KI</kbd></button>
           <button id="menu-combat" type="button">Kampfmission <kbd>F2</kbd></button>
@@ -652,10 +655,31 @@
         <div id="save-confirm" hidden role="alertdialog" aria-modal="true" aria-labelledby="save-confirm-text"><div><p id="save-confirm-text"></p><button id="save-confirm-no" type="button">ABBRECHEN</button><button id="save-confirm-yes" type="button">BESTÄTIGEN</button></div></div>
       </div>
     </section>
+    <dialog id="station-dialogue" aria-labelledby="dialogue-speaker" aria-describedby="dialogue-channel">
+      <div class="dialogue-layout">
+        <div class="dialogue-portrait" aria-hidden="true"></div>
+        <div class="dialogue-copy">
+          <div class="dialogue-heading">
+            <div>
+              <p id="dialogue-channel"></p>
+              <h2 id="dialogue-speaker" tabindex="-1" autofocus></h2>
+            </div>
+            <button type="button" id="dialogue-later" title="Gespräch später fortsetzen (Esc)">Später <kbd>Esc</kbd></button>
+          </div>
+          <div id="dialogue-lines" aria-live="polite" aria-atomic="true"></div>
+          <div id="dialogue-replies" role="group" aria-label="Deine Antwort"></div>
+        </div>
+      </div>
+    </dialog>
     <section id="hangar" hidden aria-label="Handelsstation und Ausrüstung">
       <div class="hangar-shell">
         <header class="hangar-header">
-          <div class="port-title"><h1 id="shop-heading">Stationsmarkt</h1><p id="port-bulletin"></p></div>
+          <div class="port-title"><h1 id="shop-heading">Stationsmarkt</h1><p id="port-bulletin"></p>
+            <button id="dialogue-start" type="button" aria-haspopup="dialog" aria-controls="station-dialogue" hidden>
+              <span class="dialogue-thumb" aria-hidden="true"></span>
+              <span id="dialogue-label"></span><span aria-hidden="true">›</span>
+            </button>
+          </div>
           <div class="wallet"><span>GUTHABEN</span><strong id="shop-credits">0 CR</strong></div>
         </header>
         <section id="dock-contact" hidden aria-labelledby="contact-name">
@@ -677,9 +701,25 @@
         <section id="dock-letter" hidden aria-label="Aufzeichnungen am Dock">
           <div id="letter-text"></div>
         </section>
-        <nav class="station-tabs" aria-label="Stationsbereiche"><button id="tab-market" type="button" aria-pressed="true" aria-controls="market-panel">HANDELSMARKT</button><button id="tab-routes" type="button" aria-pressed="false" aria-controls="routes-panel">ROUTEN &amp; KURSE</button><button id="tab-ships" type="button" aria-pressed="false" aria-controls="ships-panel">SCHIFFE</button><button id="tab-blockade" type="button" aria-pressed="false" aria-controls="blockade-panel" hidden>WERFT &amp; AUFTRÄGE</button><button id="tab-equipment" type="button" aria-pressed="false" aria-controls="equipment-panel">AUSRÜSTUNG <span>1–4</span></button><button id="tab-research" type="button" aria-pressed="false" aria-controls="research-panel" hidden>FORSCHUNG <span id="research-balance"></span></button><button id="tab-skills" type="button" aria-haspopup="dialog" aria-controls="star-map">PILOTEN-STACK <span id="skills-balance"></span></button></nav>
+        <nav class="station-tabs" aria-label="Stationsbereiche"><button id="tab-market" type="button" aria-pressed="true" aria-controls="market-panel">HANDELSMARKT</button><button id="tab-routes" type="button" aria-pressed="false" aria-controls="routes-panel">ROUTEN &amp; KURSE</button><button id="tab-ships" type="button" aria-pressed="false" aria-controls="ships-panel">SCHIFFE</button><button id="tab-blockade" type="button" aria-pressed="false" aria-controls="blockade-panel" hidden>WERFT &amp; AUFTRÄGE</button><button id="tab-crew" type="button" aria-pressed="false" aria-controls="crew-panel" hidden>BASIS <span id="crew-balance"></span></button><button id="tab-equipment" type="button" aria-pressed="false" aria-controls="equipment-panel">AUSRÜSTUNG <span>1–4</span></button><button id="tab-research" type="button" aria-pressed="false" aria-controls="research-panel" hidden>FORSCHUNG <span id="research-balance"></span></button><button id="tab-skills" type="button" aria-haspopup="dialog" aria-controls="star-map">PILOTEN-STACK <span id="skills-balance"></span></button></nav>
+        <section id="crew-panel" hidden aria-labelledby="crew-title">
+          <header class="crew-room">
+            <div id="crew-berth" hidden></div>
+            <small id="crew-channel"></small>
+            <h2 id="crew-title">Zuhause</h2>
+            <p id="crew-table"></p>
+            <span id="crew-occupancy"></span>
+          </header>
+          <div class="crew-layout">
+            <nav id="crew-roster" aria-label="Crew und Kontakte"></nav>
+            <article id="crew-detail" aria-live="polite"></article>
+          </div>
+          <p id="crew-notice" role="status"></p>
+        </section>
         <section id="ships-panel" hidden aria-labelledby="hangar-hulls-heading">
           <h2 id="hangar-hulls-heading">Schiffshangar</h2>
+          <div id="base-offer" hidden></div>
+          <div id="wing-berth" hidden></div>
           <p class="yard-caption">Die Werte enthalten deine Module und Forschung. Beim Wechsel ziehen Ladung und Ausrüstung mit. Hülle und Schild behalten ihren Füllstand in Prozent. Eigene Schiffe wechselst du an Ausrüstungshäfen kostenlos.</p>
           <div id="hull-cards"></div>
           <div id="ship-kit-stock">

@@ -27,6 +27,7 @@ import { Universe_sectors as sectors } from '../../build/Universe/Shared/Univers
 import { forSector, move } from '../../build/Universe/Shared/StationCollision.js';
 import { createEscort } from '../../build/Game/Combat/Wingman.js';
 import { captives } from '../../build/Ships/Equipment/VrakSystems.js';
+import { create as makeCrew, escort as crewEscort } from '../../build/Game/Progression/Crew.js';
 import { sites as hideouts, empty as unspent, engage as ambush } from '../../build/Game/Missions/Marauders.js';
 
 // The same typed-array conversion used by GameSave.encode's emitted JSON serializer.
@@ -96,6 +97,71 @@ test('a marauder ambush resumes with its surviving ship, independent of a pendin
     {Patrol:[role,1]},{Spawned:1},{Phase:0},{Operation:{...state.Operation,Active:true}}]) {
     assert.equal(decode(json({...data,Run:{...data.Run,...patch}})).tag,1);
   }
+});
+
+test('rescuing Silex resolves a missing pilot without rewriting the prologue or finishing a side quest',()=>{
+  const c=makeCrew(),r=rig();
+  c.Home='outer-belt';
+  c.Wing=0;
+  c.Members[0].XP=0;
+  const origin='KRANICH GERETTET · SILEX VERMISST';
+  const saved=()=>snapshot(r,{...run(),Origin:origin,Crew:c});
+  assert.equal(decode(json(saved())).tag,1);
+  c.Rescued=true;
+  const result=read(saved()).Run;
+  assert.equal(result.Origin,origin);
+  assert.equal(result.Crew.Wing,0);
+  assert.equal(result.Crew.Rescued,true);
+  assert.equal(result.Poi,undefined);
+  const dialogue={Page:'silex-hand',Contact:'vier'};
+  const withDialogue=snapshot(r,{...run(),Origin:origin,Crew:c,Dialogue:dialogue});
+  assert.deepEqual(read(withDialogue).Run.Dialogue,dialogue);
+  assert.equal(decode(json(snapshot(r,{...run(),Dialogue:dialogue}))).tag,1);
+  for (const bad of [{Rescued:'yes'},{Home:undefined},{Wing:-1,Members:makeCrew().Members}]) {
+    const invalid=snapshot(r,{...run(),Origin:origin,Crew:{...c,...bad}});
+    assert.equal(decode(json(invalid)).tag,1);
+  }
+});
+
+test('a trade save restores the hired pilot and independent job, without granting a free or duplicate wing',()=>{
+  const c=makeCrew(),r=rig(),dest=rig();
+  c.Home='slag-refinery';
+  c.Wing=1;
+  Object.assign(c.Members[1],{XP:55,Skill:2});
+  Object.assign(c.Members[2],{XP:0,Job:2,Left:1});
+  r.w.Wingman=crewEscort(c,r.w.Player);
+  r.w.Wingman.Hull=46;
+  const save=JSON.parse(json(snapshot(r,{...run(),Crew:c})));
+  const parsed=read(save);
+  restore(parsed,dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  assert.equal(dest.w.Wingman.Hull,46);
+  assert.equal(dest.w.Wingman.MaxShield,91);
+  assert.equal(parsed.Run.Crew.Home,'slag-refinery');
+  assert.equal(parsed.Run.Crew.Members[2].Left,1);
+  const invalid=crew=>assert.equal(decode(json({...save,Run:{...save.Run,Crew:crew}})).tag,1);
+  invalid({...c,Home:'unknown-sector'});
+  invalid({...c,Home:1});
+  invalid({...c,Signal:1});
+  const followup=structuredClone(save);
+  Object.assign(followup.Run.Crew.Members[0],{XP:55,Visited:true,Choice:2});
+  followup.Run.Crew.Signal=3;
+  assert.equal(read(followup).Run.Crew.Signal,3);
+  invalid({...followup.Run.Crew,Signal:4});
+  const legacy=structuredClone(save);
+  delete legacy.Run.Crew.Home;
+  const old=read(legacy);
+  restore(old,dest.w,dest.brains,dest.wallet,dest.cargo,dest.markets,dest.levels,dest.turret,dest.pickups);
+  assert.equal(dest.w.Wingman,undefined);
+  assert.equal(old.Run.Crew.Members[1].XP,55);
+  for(const bad of [undefined,{},false,{...c,Wing:-1},{...c,Wing:0},{...c,Wing:2},{...c,Wing:3},{...c,Members:[]}])invalid(bad);
+  for(const bad of [{XP:141},{XP:0,Skill:2},{Job:1,Left:1},{Choice:2},{Visited:1},{Left:-1},{Skill:3}]){
+    const changed=structuredClone(save.Run.Crew);
+    Object.assign(changed.Members[1],bad);
+    invalid(changed);
+  }
+  const boosted=structuredClone(save);
+  boosted.Wing.Status[1]=92;
+  assert.equal(decode(json(boosted)).tag,1);
 });
 
 test('combat faults, energy, wing and allied bolts survive a mission save and malformed fields are rejected',()=>{
@@ -716,6 +782,25 @@ test('the trade campaign accepts legacy saves and restores a launched torpedo wi
   }
   const combat=structuredClone(saved);combat.Run.Trading=false;
   assert.equal(decode(json(combat)).tag,1);
+});
+
+test('the talk with Claire is optional and rejects unknown pages, impossible contacts or a pilot who was never rescued',()=>{
+  const data=JSON.parse(json(snapshot(fixture())));
+  assert.equal(read(data).Run.Dialogue,undefined);
+  const crew=makeCrew();
+  Object.assign(crew,{Home:'outer-belt',Rescued:true});
+  crew.Members[0].XP=0;
+  data.Run.Crew=JSON.parse(JSON.stringify(crew));
+  data.Run.Dialogue={Page:'silex',Contact:'cut'};
+  assert.deepEqual(read(data).Run.Dialogue,data.Run.Dialogue);
+  for (const bad of [{Page:'silex',Contact:'voss'}, {Page:'silex',Contact:''}, {Page:'unknown',Contact:'claire'},
+    {Page:'silex',Contact:5}, {}, 1]){
+    data.Run.Dialogue=bad;
+    assert.equal(decode(json(data)).tag,1);
+  }
+  data.Run.Dialogue={Page:'silex',Contact:'cut'};
+  delete data.Run.Crew.Rescued;
+  assert.equal(decode(json(data)).tag,1);
 });
 
 test('dock contact history survives a round trip and is optional for older flights',()=>{

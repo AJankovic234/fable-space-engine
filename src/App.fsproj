@@ -94,6 +94,8 @@
     <Compile Include="Universe/Shared/LandmarkMeshes.fs" />
     <Compile Include="Game/Economy/PortWork.fs" />
     <Compile Include="Universe/Shared/StationMeshes.fs" />
+    <Compile Include="Universe/Shared/Hangar04.fs" />
+    <Compile Include="Universe/Shared/Hangar04Rock.fs" />
     <Compile Include="Universe/Shared/WreckFields.fs" />
     <Compile Include="Universe/Shared/StationCollision.fs" />
     <Compile Include="Ships/Models/EnemyMeshes.fs" />
@@ -241,6 +243,8 @@
     <Compile Include="Universe/Bielefehlt/BielefehltFlight.fs" />
     <Compile Include="Story/StoryRadio.fs" />
     <Compile Include="Story/KestrelWake.fs" />
+    <Compile Include="Story/DockDialogue.fs" />
+    <Compile Include="Game/Progression/Crew.fs" />
     <Compile Include="Universe/Shared/DockContact.fs" />
     <Compile Include="Game/Savegame/GameSave.fs" />
     <Compile Include="Game/Savegame/SaveStore.fs" />
@@ -264,6 +268,8 @@
     <Compile Include="UI/StarMap.fs" />
     <Compile Include="UI/SkillUi.fs" />
     <Compile Include="UI/ResearchUi.fs" />
+    <Compile Include="UI/CrewUi.fs" />
+    <Compile Include="UI/DialogueUi.fs" />
     <Compile Include="UI/BlockadeUi.fs" />
     <Compile Include="Tools/Bench.fs" />
     <Compile Include="Game/Training/DuelFlight.fs" />
@@ -292,13 +298,19 @@
     <Compile Include="Game/Combat/Squadron.fs" />
     <Compile Include="Game/Training/CombatLab.fs" />
     <Compile Include="UI/CombatLabView.fs" />
+    <Compile Include="Story/SilexRescue.fs" />
+    <Compile Include="Story/RescueModels.fs" />
+    <Compile Include="Story/RescueConsole.fs" />
     <Compile Include="Game/Flight/SceneState.fs" />
+    <Compile Include="Engine/Rendering/HangarLighting.fs" />
+    <Compile Include="Game/Flight/CrewFlight.fs" />
     <Compile Include="Game/Flight/SceneFactory.fs" />
     <Compile Include="Game/Flight/FlightState.fs" />
     <Compile Include="Universe/Shared/SystemModels.fs" />
     <Compile Include="Game/Savegame/FlightSave.fs" />
     <Compile Include="Game/Flight/MissionFlow.fs" />
     <Compile Include="Game/Flight/DockSession.fs" />
+    <Compile Include="Game/Flight/RescueFlight.fs" />
     <Compile Include="Game/Flight/SurveyFlight.fs" />
     <Compile Include="Universe/Guetsel/GuetselFlight.fs" />
     <Compile Include="Universe/Ofenhausen/OfenhausenFlight.fs" />
@@ -314,6 +326,8 @@
     <Compile Include="Universe/Docksburg/DocksburgDrawing.fs" />
     <Compile Include="Universe/Nordermuend/NordermuendDrawing.fs" />
     <Compile Include="Universe/Muensterwall/MuensterwallDrawing.fs" />
+    <Compile Include="Story/RescueView.fs" />
+    <Compile Include="Engine/Rendering/CrewHangar.fs" />
     <Compile Include="Engine/Rendering/WorldDrawing.fs" />
     <Compile Include="Game/Training/TrainingSession.fs" />
     <Compile Include="Game/Flight/FlightStart.fs" />

@@ -149,10 +149,17 @@ let private frame (timestamp: float) =
         | Playing ->
             if ship.Alive then
                 let tactical = tacticalFlight scene
-                if tactical then
-                    let reply = Squadron.capture scene.Squadron world input (not scene.Trading && scene.Phase = Fighting) scene.Hud.Target
+                if tactical && not (scene.Rescue |> Option.exists SilexRescue.anchored) then
+                    let wingOrders = if scene.Trading then scene.Squadron.Wing.IsSome else scene.Phase = Fighting
+                    let reply = Squadron.capture scene.Squadron world input wingOrders scene.Hud.Target
                     if reply <> "" then
-                        Hud.notify scene.Hud "FALKE 2" reply 2.2
+                        let caller = scene.Squadron.Wing |> Option.map (fun w -> w.Callsign) |> Option.defaultValue "FALKE 2"
+                        let signal =
+                            match scene.Squadron.Wing with
+                            | Some wing when scene.Trading && wing.Ship.Alive && wing.Order = Wingman.Order.FormUp && Input.wasPressed input GameAction.WingRecall ->
+                                Crew.formation scene.Crew scene.Sector
+                            | _ -> None
+                        Hud.notify scene.Hud caller (defaultArg signal reply) (if signal.IsSome then 5.0 else 2.2)
                         scene.SaveDirty <- true
                 let wheel = Input.takeWheelThrottle input
                 if wheel <> 0.0 then
@@ -194,6 +201,8 @@ let private frame (timestamp: float) =
                 scene.SaveDirty <- true
                 Sound.uiClick scene.Sound
                 setState scene States.paused
+            elif scene.Rescue.IsSome then
+                RescueFlight.input scene scene.Rescue.Value
             elif scene.School.Step <> FlightSchool.Off && Input.wasPressed input GameAction.LeaveSchool then
                 endSchool scene
                 Hud.notify scene.Hud "KESTREL · FREIER FLUG" "Am Handelsdock kannst du die Flugschule erneut starten." 3.0
@@ -217,6 +226,11 @@ let private frame (timestamp: float) =
             if scene.Shop.TabChanged then
                 scene.Shop.TabChanged <- false
                 Sound.uiClick scene.Sound
+            match scene.CrewUi.Request with
+            | Some request ->
+                scene.CrewUi.Request <- None
+                handleCrew scene request
+            | None -> ()
             match scene.Shop.FreightDesk.Request with
             | Some action ->
                 scene.Shop.FreightDesk.Request <- None
@@ -350,7 +364,7 @@ let private frame (timestamp: float) =
 
         let curSector = currentSector scene
         let mutable gateProx = 0.0
-        if engineActive && scene.Trading && scene.School.Step = FlightSchool.Off then
+        if engineActive && scene.Trading && scene.Rescue.IsNone && scene.School.Step = FlightSchool.Off then
             for gate in curSector.Gates do
                 gateProx <- max gateProx (Universe.gateProximity gate ship.Position)
             if gateProx <= 0.3 then scene.JumpNotifiedSector <- -1
@@ -433,7 +447,8 @@ let private frame (timestamp: float) =
         if simulate then
             // Bei reduziertem Tempo kann ein Bild ohne Physikschritt vergehen.
             // Den einzelnen Tastendruck vor Input.endFrame genau einmal verarbeiten.
-            if scene.State = Playing && not (FlightSchool.onRange scene.School.Step) then
+            let restrained = scene.Rescue |> Option.exists SilexRescue.anchored
+            if scene.State = Playing && not restrained && not (FlightSchool.onRange scene.School.Step) then
                 syncMissileRack scene
                 // Gestartet wird im nächsten Physikschritt, nach derselben Aufschaltung wie im Jägertraining.
                 if scene.Sortie.Role <> CapitalFlight.Bomber && scene.School.Step = FlightSchool.Off && Input.wasPressed input GameAction.LaunchTorpedo then
@@ -449,14 +464,16 @@ let private frame (timestamp: float) =
                 scene.Time <- scene.Time + PhysicsStep
                 match scene.State with
                 | Playing ->
-                    if ship.Alive then
+                    if ship.Alive && not restrained then
                         applyPlayerInput scene input ship PhysicsStep
                         // Am Dock und in der Pause steht die Uhr der Lieferketten.
-                        if scene.Trading then
+                        if scene.Trading && scene.Rescue.IsNone then
                             Situations.advance scene.Economy (heliosBlockaded scene) scene.Markets PhysicsStep |> announceEconomy scene
                 | _ -> ()
 
-                if FlightSchool.onRange scene.School.Step then
+                if scene.Rescue.IsSome then
+                    RescueFlight.beforeStep scene scene.Rescue.Value PhysicsStep
+                elif FlightSchool.onRange scene.School.Step then
                     FlightSchool.guideTarget scene.School.Step world.Time world.Enemies.[0]
                 elif Marauders.engaged scene.Marauders then
                     AI.ambushArmed world scene.Brains scene.Missiles PhysicsStep
@@ -464,10 +481,10 @@ let private frame (timestamp: float) =
                     AI.raidArmed world scene.Brains scene.Cargo scene.Missiles PhysicsStep
                     if scene.State = Playing then FleetDefense.update world scene.Brains scene.Defense
                 else AI.updateArmed world scene.Brains scene.Missiles PhysicsStep
-                let combatActive = scene.State = Playing && not (FlightSchool.onRange scene.School.Step)
+                let combatActive = scene.State = Playing && not restrained && not (FlightSchool.onRange scene.School.Step)
                 let tactical = combatActive && tacticalFlight scene
                 ship.Systems.Enabled <- tactical
-                if tactical && scene.Phase = Fighting then
+                if tactical && scene.Phase = Fighting && scene.Rescue.IsNone then
                     for e in world.Enemies do
                         if e.Alive then e.Systems.Enabled <- true
                     let pirates = pirateEncounter scene && not sectorOps.Active && not scene.OuterFlight.Engaged
@@ -477,9 +494,8 @@ let private frame (timestamp: float) =
                     if message <> "" then
                         Hud.notify scene.Hud (if call then "VERSTÄRKUNG IM ANFLUG" else "GEFECHTSFUNK") message 2.8
                         scene.SaveDirty <- true
-                    match scene.Squadron.Wing with
-                    | Some wing -> Wingman.update world wing scene.Hud.Target PhysicsStep
-                    | _ -> ()
+                if tactical && (scene.Trading || scene.Phase = Fighting) then
+                    scene.Squadron.Wing |> Option.iter (fun wing -> Wingman.update world wing scene.Hud.Target PhysicsStep)
                 if combatActive then
                     Turret.update world scene.Turret (scene.Wallet.TurretOwned && scene.Sortie.Role <> CapitalFlight.Bomber) PhysicsStep
                     if scene.DaaTurrets.Length > 0 then Turret.updateBattery world scene.DaaTurrets PhysicsStep
@@ -579,7 +595,9 @@ let private frame (timestamp: float) =
                     // Gegnerzustände ohne Text: Mündungsglühen, Nachbrenner, Düsen, Schildschimmer, Heckwarnung.
                     CombatCues.update scene.Squadron.Cues world scene.Brains Array.empty
                     if CombatCues.takeTail scene.Squadron.Cues then Sound.tailWarning scene.Sound
-                if scene.Interception.IsNone then
+                if scene.Rescue.IsSome then
+                    RescueFlight.afterStep world scene.Rescue.Value
+                elif scene.Interception.IsNone then
                     updatePoiCrossing scene
                     updateGateCrossing scene
                 if scene.State = Playing && scene.Sortie.Role <> CapitalFlight.Bomber then
@@ -609,22 +627,26 @@ let private frame (timestamp: float) =
             // ---- 3. + 4. Ereignisse und Wave-System ----
             let simulatedTime = float steps * PhysicsStep
             processEvents scene
-            updateWaves scene simulatedTime
-            if scene.State = Playing then updateSortie scene simulatedTime
+            match scene.Rescue with
+            | Some mission -> RescueFlight.update scene mission (if restrained then min 0.25 elapsed else simulatedTime)
+            | None ->
+                updateWaves scene simulatedTime
+                if scene.State = Playing then updateSortie scene simulatedTime
             let from = if scene.Sector = startSector then flightStart else ship.Position
-            if scene.State = Playing && scene.School.Step <> FlightSchool.Off then
+            if scene.Rescue.IsSome then ()
+            elif scene.State = Playing && scene.School.Step <> FlightSchool.Off then
                 if ship.Alive then advanceSchool scene
             elif scene.State = Playing && scene.Interception.IsNone && not (tryRecoverWreck scene simulatedTime scan from) && not (tryScanPoi scene scan) then
                 updateArchiveScan scene simulatedTime scan
 
-            if scene.State = Playing && ship.Alive && scene.Interception.IsNone && (scene.School.Step = FlightSchool.Off || scene.School.Step = FlightSchool.Dock) then
+            if scene.Rescue.IsNone && scene.State = Playing && ship.Alive && scene.Interception.IsNone && (scene.School.Step = FlightSchool.Off || scene.School.Step = FlightSchool.Dock) then
                 let outpost = (currentSector scene).Outpost
                 match Universe.evaluateDocking outpost ship.Position (dockBlocked scene) with
                 | Approaching _ -> Sound.stationComm scene.Sound outpost.Id 0
                 | ReadyToDock _ -> Sound.stationComm scene.Sound outpost.Id 1
                 | BlockedByCombat _ -> Sound.stationComm scene.Sound outpost.Id 2
                 | TooFar _ -> Sound.resetStationComm scene.Sound outpost.Id
-            if scene.State = Playing && ship.Alive && scene.Interception.IsNone && scene.School.Step = FlightSchool.Off then
+            if scene.Rescue.IsNone && scene.State = Playing && ship.Alive && scene.Interception.IsNone && scene.School.Step = FlightSchool.Off then
                 if scene.Trading && not scene.Hud.InCombat && scene.Hud.RadioTime <= 0.0 && List.isEmpty scene.RadioPending then
                     match Seizure.sites.[scene.Sector] with
                     | Some site ->

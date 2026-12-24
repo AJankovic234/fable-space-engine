@@ -42,13 +42,16 @@ let internal openSaves (scene: Scene) =
         Input.reset scene.Input
         SaveUi.show scene.Saves
         Sound.uiClick scene.Sound
-        scene.Saves.Status.textContent <- scene.Hud.SaveText
+        scene.Saves.Status.textContent <-
+            if scene.Rescue.IsSome then "Der Rettungsflug wird bei der Rückkehr am Kestrel-Dock gespeichert."
+            else scene.Hud.SaveText
         refreshSaveSlots scene
 
 let internal loadFlight (scene: Scene) json =
     match GameSave.decode json with
     | Error error -> saveNotice scene true error
     | Ok data ->
+        scene.Rescue <- None
         scene.SovereignWarningArmed <- false
         closeSaves scene
         scene.Skills.Request <- None
@@ -60,7 +63,6 @@ let internal loadFlight (scene: Scene) json =
         document.exitPointerLock()
         Squadron.reset scene.Squadron scene.World
         GameSave.restore data scene.World scene.Brains scene.Wallet scene.Cargo scene.Markets scene.Upgrades scene.Turret scene.Pickups
-        Squadron.attach scene.Squadron scene.World
         AI.resync scene.World scene.Brains
         let run = data.Run
         scene.Defense <- FleetDefense.create run.Defense
@@ -129,6 +131,9 @@ let internal loadFlight (scene: Scene) json =
         if run.Trading then Blockade.beginRun scene.Blockade scene.Markets |> ignore
         DockContact.restore scene.Contact (defaultArg run.HeardContacts 0)
         scene.Trading <- run.Trading
+        scene.Crew <- defaultArg run.Crew (Crew.create ())
+        scene.Dialogue <- defaultArg run.Dialogue DockDialogue.start
+        CrewFlight.restore scene
         scene.Sector <- scene.World.SectorIndex
         holdGateFreighters scene true
         run.Operation |> Option.iter (SectorOps.restore sectorOps scene.Sector)
@@ -200,7 +205,7 @@ let private chooseStartShipAt (scene: Scene) trading fromWake =
     (document.getElementById "start-save-note").hidden <- scene.State <> Menu || scene.ResumeJson.IsNone || scene.Saves.Visible
     StartHangar.show trading fromWake (fun fleet ->
         closeSaves scene
-        startGame scene trading fleet)
+        startGame scene trading fleet false)
 
 let internal chooseStartShip (scene: Scene) trading =
     scene.PendingOrigin <- None
@@ -208,6 +213,7 @@ let internal chooseStartShip (scene: Scene) trading =
 
 /// Der Prolog eröffnet einen neuen Flug und führt über Kestrel in die Schiffswahl.
 let private startPrologue (scene: Scene) =
+    scene.Rescue <- None
     Hud.resetImpacts scene.Hud
     closeSaves scene
     scene.Wake <- None
@@ -258,10 +264,18 @@ let internal handleSaveAction (scene: Scene) action slot confirmed =
             openSaves scene
             ask action "" "Neuen Flug starten? Der automatische Spielstand wird ersetzt. Deine manuellen Speicherplätze bleiben erhalten."
         else chooseStartShip scene (action = "newtrade")
+    | "rescue" ->
+        if not confirmed && (scene.ResumeJson.IsSome || canSave scene) then
+            openSaves scene
+            ask action "" "Direkt mit dem Bergungskutter zum Notruf? Bei der Rückkehr wird der automatische Spielstand ersetzt. Manuelle Spielstände bleiben erhalten."
+        else
+            closeSaves scene
+            scene.PendingOrigin <- None
+            startGame scene true (ShipCatalog.create ()) true
     | "newgame" ->
         if not confirmed && (scene.ResumeJson.IsSome || canSave scene) then
             openSaves scene
-            ask action "" "Neues Spiel mit dem Prolog beginnen? Erst beim Start mit deinem Schiff auf Kestrel wird der automatische Spielstand ersetzt. Deine manuellen Speicherplätze bleiben erhalten."
+            ask action "" "Neues Spiel mit Prolog und Rettungsflug beginnen? Bei der Rückkehr nach Kestrel wird der automatische Spielstand ersetzt. Deine manuellen Speicherplätze bleiben erhalten."
         else startPrologue scene
     | "save" when canSave scene && Array.contains slot SaveStore.slots ->
         let existing = readSlot slot

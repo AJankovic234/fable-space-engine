@@ -61,7 +61,7 @@ let internal processEvents (scene: Scene) =
             else clearScreen scene
             Hud.showSchool scene.School.Step
             scene.SaveDirty <- true
-        | ShipDestroyed(victim, position, slot) when scene.Training.IsSome ->
+        | ShipDestroyed(victim, position, slot) when scene.Training.IsSome || scene.Rescue.IsSome ->
             if not (hollow victim slot) then Sound.explosionAt scene.Sound 1.5 position
             if victim = Team.Enemy then Hud.confirmKill scene.Hud
         | ShipDestroyed(victim, position, slot) ->
@@ -85,6 +85,13 @@ let internal processEvents (scene: Scene) =
                         scene.Sortie.Defeated <- scene.Sortie.Defeated ||| (1 <<< slot)
                         scene.SaveDirty <- true
                     scene.Kills <- scene.Kills + 1
+                    if scene.Trading && scene.Phase = Fighting && scene.Sortie.Role = 0 then
+                        match scene.Squadron.Wing, Crew.active scene.Crew with
+                        | Some wing, Some memberState when wing.Ship.Alive ->
+                            Crew.victory scene.Crew
+                            Crew.equip scene.Crew.Wing memberState wing.Ship
+                            scene.SaveDirty <- true
+                        | _ -> ()
                     Economy.earn scene.Wallet 100 false
                     let mutable salvageHint = ""
                     if slot >= 0 then
@@ -128,8 +135,18 @@ let internal processEvents (scene: Scene) =
                 // Nahe Explosionen ruetteln an der Kamera, grosse Schiffe staerker und weiter
                 let radius = if slot >= 0 && slot < scene.World.Enemies.Length then scene.World.Enemies.[slot].Radius else 4.0
                 if not hollow then scene.Shake <- scene.Shake + CombatVfx.shake radius distance
+            elif victim = Team.Wingman && playing && scene.Rescue.IsSome then
+                // Die Rettung setzt beide Schiffe am letzten Kontrollpunkt
+                // zurück. Hier keinen mehrtägigen Crew-Ausfall eintragen.
+                ()
             elif victim = Team.Wingman && playing then
-                Hud.notify scene.Hud "FALKE 2 AUSGEFALLEN" "Bis zum nächsten Abschnitt fliegst du allein." 3.0
+                if scene.Trading && scene.Crew.Wing >= 0 then
+                    let call = Crew.pilots.[scene.Crew.Wing].Call
+                    Crew.eject scene.Crew
+                    CrewFlight.standDown scene
+                    scene.SaveDirty <- true
+                    Hud.notify scene.Hud (call + " · KAPSEL GEBORGEN") "Nach zwei Sprüngen wieder einsatzbereit." 4.0
+                else Hud.notify scene.Hud "FALKE 2 AUSGEFALLEN" "Bis zum nächsten Abschnitt fliegst du allein." 3.0
             elif playing then
                 scene.DeathTimer <- DeathDelay
                 scene.Shake <- scene.Shake + 1.5
@@ -349,7 +366,7 @@ let internal updateWaves (scene: Scene) (dt: float) =
             | Fighting when scene.Interception.IsSome ->
                 scene.PhaseTimer <- max 0. (scene.PhaseTimer - dt)
                 if alive = 0 then
-                    Squadron.reset scene.Squadron scene.World
+                    CrewFlight.clearEncounter scene
                     scene.SaveDirty <- true
                     scene.Phase <- States.salvaging
                     scene.PhaseTimer <- 0.
@@ -405,7 +422,7 @@ let internal updateWaves (scene: Scene) (dt: float) =
                         scene.SpawnTimer <- if scene.Trading then 8.0 else 5.0
                 elif alive = 0 then
                     if scene.Trading then
-                        Squadron.reset scene.Squadron scene.World
+                        CrewFlight.clearEncounter scene
                         scene.SaveDirty <- true
                         scene.Phase <- States.salvaging
                         if scene.Sortie.Role <> 0 then

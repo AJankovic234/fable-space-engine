@@ -248,6 +248,14 @@ module DockContact =
 
     let heard ui = ui.Heard
 
+    // Ein persönliches Gespräch unterbricht auch eine noch anlaufende Aufnahme.
+    // Die Aufnahme bleibt im Stationsfunk manuell abrufbar.
+    let pauseForDialogue ui =
+        ui.Requested <- None
+        if ui.Phase = OnAir || ui.Phase = Tuning then
+            stop ui
+            setPhase ui OnFile
+
     /// Keine automatische Begrüßung im Bordcomputer. Am Dock bleibt der lokale Außenfund im Archiv.
     let openArchive ui dockPort pilot outerFinds =
         leave ui

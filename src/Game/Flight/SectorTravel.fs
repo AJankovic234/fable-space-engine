@@ -33,6 +33,7 @@ let private arrive (scene: Scene) distance =
     applySectorAtmosphere scene
 
 let internal beginSchool scene =
+    CrewFlight.standDown scene
     SectorOps.reset sectorOps
     clearScreen scene
     scene.School.Step <- FlightSchool.Accelerate
@@ -200,7 +201,7 @@ let private clearJump (scene: Scene) =
     scene.Pickups.Clear()
     scene.SaveDirty <- true
 
-// Erst bei der Ankunft zählen Reise und Marktwechsel.
+// Erst bei der Ankunft zählen Reise, Marktwechsel und Besuch des Wingmans.
 let private finishTravel (scene: Scene) (plan: TravelPlan) exitGate =
     scene.Interception <- None
     scene.OuterFlight <- OuterRoutes.depart scene.OuterFlight
@@ -223,6 +224,10 @@ let private finishTravel (scene: Scene) (plan: TravelPlan) exitGate =
     if scene.CourseTarget = Some (currentSector scene).Id then scene.CourseTarget <- None
     if not (StarMap.validStop scene.Sector scene.CourseTarget scene.CourseVia) then scene.CourseVia <- None
     scene.Trips <- scene.Trips + 1
+    let firstVisit =
+        Crew.active scene.Crew
+        |> Option.exists (fun p -> not p.Visited && Crew.pilots.[scene.Crew.Wing].Destination = scene.Sector)
+    Crew.jump scene.Crew scene.Sector
     clearJump scene
     seedTradeBelt scene
     match exitGate with
@@ -254,6 +259,7 @@ let private finishTravel (scene: Scene) (plan: TravelPlan) exitGate =
         Camera.snap scene.Camera point rotation
         clearDockingArea scene
         applySectorAtmosphere scene
+    CrewFlight.launch scene
     if scene.Sector = Blockade.kepler then Sound.capitalComm scene.Sound 0
     elif scene.World.Customs.IsSome then
         Sound.capitalHornAt scene.Sound CapitalFlight.position
@@ -261,7 +267,10 @@ let private finishTravel (scene: Scene) (plan: TravelPlan) exitGate =
     let message =
         if not plan.Escorted then "Sprung abgeschlossen · Station anfliegen · [X] stoppt · [B] andocken"
         else "Gesicherte Überfahrt · Station anfliegen · [X] stoppt · [B] andocken"
-    Hud.notify scene.Hud (currentSector scene).Name message 5.0
+    let arrival =
+        if firstVisit then (currentSector scene).Name + "  ·  " + Crew.pilots.[scene.Crew.Wing].Call + " möchte zu Hause reden"
+        else (currentSector scene).Name
+    Hud.notify scene.Hud arrival message 5.0
 
 let internal completeTravel (scene: Scene) terms (plan: TravelPlan) exitGate =
     if scene.Interception.IsNone then
@@ -287,7 +296,7 @@ let internal completeTravel (scene: Scene) terms (plan: TravelPlan) exitGate =
             scene.MatchSpeed <- false
             scene.Hud.ManualLock <- false
             snapPlayerCamera scene point ship.Rotation
-            if scene.State = Refitting then departShop scene
+            if scene.State = Refitting then departShop scene else CrewFlight.launch scene
             Sound.jumpGate scene.Sound
             scene.Patrol <- TradeRoutes.piratePatrol (System.Random().NextDouble())
             scene.Spawned <- scene.Patrol.Length
@@ -323,7 +332,8 @@ let internal travel (scene: Scene) action =
         | Some plan -> completeTravel scene terms plan None
 
 /// Beginnt ein neues Spiel (aus dem Menue oder nach Game Over).
-let internal startGame (scene: Scene) (trading: bool) fleet =
+let internal startGame (scene: Scene) (trading: bool) fleet directRescue =
+    scene.Rescue <- None
     scene.School <- FlightSchool.create ()
     scene.Fleet <- fleet
     let hull = ShipCatalog.hulls.[fleet.Active]
@@ -355,6 +365,8 @@ let internal startGame (scene: Scene) (trading: bool) fleet =
     scene.Marauders <- Marauders.empty
     scene.Lookout <- -1
     scene.Poi <- SectorPoi.empty
+    scene.Crew <- Crew.create ()
+    scene.Dialogue <- DockDialogue.start
     scene.OuterCallHeard <- false
     scene.Watch <- Attendance.create (System.Random().Next(1,1000001))
     scene.PortLinkTime <- 0.0
@@ -385,6 +397,7 @@ let internal startGame (scene: Scene) (trading: bool) fleet =
     HeatRules.EchoFound <- Discovery.mark HeatRules.SchachtEchoMark > 0
     HeatRules.GhostDoneCycle <- Discovery.mark SlagCycle.GhostMark
     SlagCycle.FilterStage <- HeatRules.filterStageFor HeatRules.FilterUnits
+    let fromWake = trading && scene.PendingOrigin.IsSome
     KestrelWake.restore (if trading then scene.PendingOrigin else None)
     scene.PendingOrigin <- None
     scene.Missiles.Reserve <- 0
@@ -443,9 +456,11 @@ let internal startGame (scene: Scene) (trading: bool) fleet =
     scene.Hud.RewardTime <- 0.0
     scene.Hud.StageName <- (Mission.stage 1).Name
     scene.Hud.Objective <- (Mission.stage 1).Objective
-    if trading then beginSchool scene
-    else Hud.notify scene.Hud "OPERATION MORGENLICHT" "Kampfmission · Erster Gegneranflug in 12 Sekunden · X stoppt dein Schiff." 6.0
-    setState scene States.playing
+    if directRescue || fromWake then RescueFlight.start scene
+    else
+        if trading then beginSchool scene
+        else Hud.notify scene.Hud "OPERATION MORGENLICHT" "Kampfmission · Erster Gegneranflug in 12 Sekunden · X stoppt dein Schiff." 6.0
+        setState scene States.playing
 
 /// Spielende: Bestwert aktualisieren und Ergebnis fuer den Bildschirm hinterlegen.
 let internal endGame (scene: Scene) =

@@ -14,6 +14,16 @@ open SpaceEngine.FlightEffects
 open SpaceEngine.ShipDrawing
 open SpaceEngine.PortDrawing
 
+let private resize (scene: Scene) =
+    let hud = scene.Hud
+    if Renderer.resize scene.Renderer then
+        // Schrift und Zielmarken behalten beim Skalieren der 3D-Szene ihre Schärfe.
+        let ratio = min 2.0 (max 1.0 window.devicePixelRatio)
+        let width = max 1 (int (hud.Canvas.clientWidth * ratio))
+        let height = max 1 (int (hud.Canvas.clientHeight * ratio))
+        if hud.Canvas.width <> float width || hud.Canvas.height <> float height || hud.Ratio <> ratio then
+            Hud.resize hud width height ratio
+
 let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: float) =
     let renderer = scene.Renderer
     let camera = scene.Camera
@@ -32,14 +42,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
     // zeitpunkt; bewegte Pool-Objekte werden um diese Zeit zurueckgerechnet.
     let backstep = (1.0 - alpha) * PhysicsStep
 
-    if Renderer.resize renderer then
-        // Schrift und Zielmarken behalten beim Skalieren der 3D-Szene ihre Schärfe.
-        let ratio = min 2.0 (max 1.0 window.devicePixelRatio)
-        let width = max 1 (int (hud.Canvas.clientWidth * ratio))
-        let height = max 1 (int (hud.Canvas.clientHeight * ratio))
-        if hud.Canvas.width <> float width || hud.Canvas.height <> float height || hud.Ratio <> ratio then
-            Hud.resize hud width height ratio
-
+    scene.Rescue |> Option.iter (RescueView.frame scene)
     Camera.updateMatrices camera (Renderer.aspect renderer)
     hud.ViewRotation <- Camera.viewRotation camera
 
@@ -73,6 +76,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
     pushApproachBuoys scene
     pushCustomsShips scene position hull
     pushCustomsGlow scene
+    scene.Rescue |> Option.iter (RescueView.prepare scene alpha)
 
     // Zeichnen: erst deckend, dann additiv
     renderer.VeilDensity <- if scene.Trading then OuterRoutes.veilDensity scene.Sector camera.Position scene.World.Time else 0.
@@ -162,6 +166,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
         else 0.0
     let shadowSpan = Layout.ShadowRadius + max (150.0 * nearStation * nearStation) (max (190.0 * nearCruiser * nearCruiser) (140.0 * nearGate * nearGate))
     Renderer.beginShadows renderer position shadowSpan
+    if scene.Rescue.IsSome then RescueView.draw scene (Renderer.drawShadow renderer)
     for batch in rocks do Renderer.drawShadow renderer batch
     Renderer.drawShadow renderer scene.HullBatches.[scene.Fleet.Active].Value
     wingBatch |> Option.iter (Renderer.drawShadow renderer)
@@ -191,6 +196,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
     Renderer.endShadows renderer
 
     SkyBackdrop.draw renderer scene.Sky camera (sectorIndex scene)
+    if scene.Rescue.IsSome then RescueView.draw scene (Renderer.draw renderer)
 
     for batch in rocks do Renderer.draw renderer batch
     for site,batch in wrecks do
@@ -325,6 +331,9 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
 
     match scene.State with
     | Menu -> ()
+    | Playing | Paused when scene.Rescue.IsSome ->
+        RescueView.hud scene scene.Rescue.Value position rotation alpha
+        if scene.State = Paused then Hud.drawPaused hud (Input.mouseSensitivityPercent scene.Input)
     | Playing ->
         if scene.JumpTransitUntil > scene.Time then
             let progress = 1.0 - (scene.JumpTransitUntil - scene.Time) / JumpFlight.transitDuration
@@ -358,6 +367,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
                 DuelUi.drawSystems scene.World hud weapons false
             if scene.Phase = Fighting then
                 DuelUi.drawThreat scene.World weapons hud "1"
+            if scene.Trading || scene.Phase = Fighting then
                 DuelUi.drawCompanion scene.World scene.Squadron.Wing hud renderer.ViewProj alpha
         if scene.World.Player.Alive then DuelUi.drawLock scene.Squadron.Weapons hud
         if scene.Interception.IsNone && (scene.Sortie.Role = 0 || scene.Blockade.Lifted) && (scene.School.Step = FlightSchool.Off || scene.School.Step = FlightSchool.Dock) then
@@ -451,4 +461,19 @@ let internal render (scene: Scene) (position: Vec3) (rotation: Quat) (alpha: flo
             scene.DustBatch
             scene.GpuParticles
             p
-    | _ -> renderWorld scene position rotation alpha
+    | _ ->
+        resize scene
+        if scene.State = Refitting && not scene.CrewUi.Pending.IsEmpty then
+            CrewUi.renderViews scene.CrewUi (CrewHangar.capture scene)
+        match scene.Rescue with
+        | Some s when RescueView.consoleShot scene s -> RescueView.renderConsole scene s
+        | Some _ ->
+            // Die Verfolgerkamera glättet ihre letzte Pose. Eine geschnittene
+            // Aufnahme darf deshalb nicht in die nächste Flugansicht hineinziehen.
+            let cam = scene.Camera
+            let eye,orientation,fov = cam.Position,cam.Rotation,cam.Fov
+            renderWorld scene position rotation alpha
+            cam.Position <- eye
+            cam.Rotation <- orientation
+            cam.Fov <- fov
+        | _ -> renderWorld scene position rotation alpha

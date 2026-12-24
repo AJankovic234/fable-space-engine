@@ -12,6 +12,9 @@ module DuelArena =
           Threat: JS.Float32Array }
 
     let origin = Vec3(0.0, 8000.0, 0.0)
+    // Links vom Anflug. Reine Kulisse außerhalb von Physik, Zielsensoren und KI.
+    let hangarPosition = origin + Vec3(-64., -14., -163.)
+    let hangarRotation = Quat.fromAxisAngle Vec3.unitY 1.04
 
     // Keep the opening lanes clear, with large flanking rocks within one turn.
     // A tilted belt beyond them gives the pilot a horizon even in free drift.

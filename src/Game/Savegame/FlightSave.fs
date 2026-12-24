@@ -24,12 +24,14 @@ let internal snapshot (scene: Scene) =
           Profit = scene.TradeProfit; Trips = scene.Trips; Docked = (scene.State = Refitting)
           Completed = (scene.State = Victory); Combo = scene.Hud.Combo; ComboTimer = scene.Hud.ComboTimer
           HeardContacts = Some (DockContact.heard scene.Contact)
+          Dialogue = if scene.Trading && DockDialogue.isRescue scene.Dialogue then Some scene.Dialogue else None
           School = if scene.Trading then Some scene.School else None
           Blockade = if scene.Trading then Some scene.Blockade else None
           Economy = if scene.Trading then Some scene.Economy else None
           Sortie = if scene.Trading then Some scene.Sortie else None
           Fleet = Some scene.Fleet
           Origin = if scene.Trading then KestrelWake.current () else None
+          Crew = if scene.Trading then Some scene.Crew else None
           Discovery = if scene.Trading && (Discovery.saved ()).Length > 0 then Some (Discovery.saved ()) else None
           Recovery = None }
     let settings =

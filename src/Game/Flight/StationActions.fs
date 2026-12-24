@@ -227,6 +227,7 @@ let internal departShop (scene: Scene) =
     DockContact.leave scene.Contact
     Sound.clearRadio scene.Sound
     Sound.undock scene.Sound
+    CrewFlight.launch scene
     scene.SaveDirty <- true
     scene.Input.UiMode <- false
     Shop.hide scene.Shop
@@ -234,5 +235,8 @@ let internal departShop (scene: Scene) =
     scene.Input.StickY <- 0.0
     scene.Hud.Target <- -1
     scene.Hud.ManualLock <- false
-    Hud.notify scene.Hud "ABGEDOCKT" "Schub mit ↑ erhöhen · Weiter bergen oder zum Stationsmarkt zurückkehren." 3.0
+    match scene.Squadron.Wing with
+    | Some wing when scene.Trading && scene.Crew.Wing >= 0 ->
+        Hud.notify scene.Hud (wing.Callsign + "  ·  BEFEHLE 7–0") wing.Reply 4.5
+    | _ -> Hud.notify scene.Hud "ABGEDOCKT" "Schub mit ↑ erhöhen · Weiter bergen oder zum Stationsmarkt zurückkehren." 3.0
     setState scene States.playing

@@ -217,7 +217,7 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
 
         if enemy.Alive && enemy.Vrak.IsSome then
             if not (parked scene) then hunters |> Option.iter (fun batch -> pushHunter batch i enemy)
-        elif enemy.Alive then
+        elif enemy.Alive && scene.Rescue.IsNone then
             let position = Vec3.lerp enemy.PrevPosition enemy.Position alpha
             let rotation = Quat.slerp enemy.PrevRotation enemy.Rotation alpha
             let flash = enemy.HitFlash
@@ -451,7 +451,12 @@ let internal pushMissile (scene: Scene) alpha (m: HomingMissile) target =
             Lights.addPoint scene.Renderer.Lights light.X light.Y light.Z (6.0+ignition*12.0) c.X c.Y c.Z (thrust*1.6)
 
 let internal pushWingman (view: Scene) (wing: Wingman.State) alpha =
-    let batch = view.HullBatches.[2].Value
+    let ocelot = view.Trading && Crew.fliesOcelot view.Crew
+    let batch = if ocelot then view.Ocelot.Value else view.HullBatches.[2].Value
+    let engines =
+        if not ocelot then PlayerMeshes.hulls.[2].Engines
+        elif view.Rescue |> Option.exists (fun s -> s.Phase = SilexRescue.Home && s.Time >= 12.) then Array.empty
+        else AetherWingMeshes.ocelotDrives
     let shared = obj.ReferenceEquals(batch, playerBatch view)
     if not shared then InstanceBatch.clear batch
     let mate = wing.Ship
@@ -459,10 +464,16 @@ let internal pushWingman (view: Scene) (wing: Wingman.State) alpha =
         let p = Vec3.lerp mate.PrevPosition mate.Position alpha
         let q = Quat.slerp mate.PrevRotation mate.Rotation alpha
         let flash = mate.HitFlash
-        InstanceBatch.push batch p q Vec3.one (0.6+flash) (1.3+flash) (1.08+flash) (flash*0.35)
-        for nozzle, radius in PlayerMeshes.hulls.[2].Engines do
-            pushEngineHalo view p q nozzle (2.4*radius) 0.1 1.15 0.65
-            pushFlame view p q nozzle (0.5+1.6*mate.Controls.Throttle+3.4*mate.Boost) radius 0.1 1.3 0.8
+        if ocelot then InstanceBatch.push batch p q Vec3.one (1.+flash) (1.+flash) (1.+flash) (flash*0.35)
+        else InstanceBatch.push batch p q Vec3.one (0.6+flash) (1.3+flash) (1.08+flash) (flash*0.35)
+        for nozzle, radius in engines do
+            let length = 0.5+1.6*mate.Controls.Throttle+3.4*mate.Boost
+            if ocelot then
+                pushEngineHalo view p q nozzle (2.4*radius) 0.6 0.35 1.3
+                pushFlame view p q nozzle length radius 0.52 0.35 1.5
+            else
+                pushEngineHalo view p q nozzle (2.4*radius) 0.1 1.15 0.65
+                pushFlame view p q nozzle length radius 0.1 1.3 0.8
         if mate.ShieldFlash > 0.01 then
             let f = mate.ShieldFlash
             InstanceBatch.push view.ShieldBatch (p+Quat.rotateVec3 q mate.ObbCenter) q (mate.ObbHalf*1.2) (0.2*f) (1.4*f) (0.9*f) 1.0

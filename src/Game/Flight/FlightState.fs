@@ -44,7 +44,7 @@ let internal storage =
 let internal readSlot slot = SaveStore.read storage slot GameSave.isValid
 
 let internal canSave (scene: Scene) =
-    scene.Training.IsNone && scene.State <> Menu && scene.State <> GameOver && scene.State <> PlayingPrologue && scene.World.Player.Alive
+    scene.Rescue.IsNone && scene.Training.IsNone && scene.State <> Menu && scene.State <> GameOver && scene.State <> PlayingPrologue && scene.World.Player.Alive
 
 let internal saveNotice (scene: Scene) failed text =
     scene.Hud.SaveFailed <- failed

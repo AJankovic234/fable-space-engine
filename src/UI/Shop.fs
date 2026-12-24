@@ -134,7 +134,7 @@ module Shop =
         ui.RepairScrap.addEventListener ("click", fun _ -> ui.RepairAction <- 2)
         for i in 0 .. ui.AddonButtons.Length - 1 do
             ui.AddonButtons.[i].addEventListener ("click", fun _ -> ui.AddonPurchase <- i)
-        let tabs = [| "market"; "equipment"; "routes"; "research"; "blockade"; "ships" |]
+        let tabs = [| "market"; "equipment"; "routes"; "research"; "blockade"; "ships"; "crew" |]
         let selectTab selected =
             for name in tabs do
                 if name = selected then (element (name + "-panel")).removeAttribute "hidden"

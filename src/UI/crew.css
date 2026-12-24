@@ -1,0 +1,120 @@
+/* Persönlicher Bereich im Stationshangar. Die Stationsverwaltung bleibt
+   erreichbar, der Platz vor dem Fenster gehört hier der Besatzung. */
+#base-offer { margin:14px 0; border:1px solid #33515e; border-radius:6px; background:#0d1d28; color:#d5e7eb; }
+#base-offer details { padding:0 16px; }
+#base-offer summary { padding:13px 0; cursor:pointer; color:#9bdedc; }
+#base-offer summary span { display:inline-block; padding-left:16px; color:#f3c58a; font:13px Consolas,monospace; }
+#base-offer summary:is(:hover,:focus-visible) { color:white; }
+#base-offer p { max-width:70ch; line-height:1.55; margin:0 0 12px; color:#aabfca; }
+#base-offer details[open] { padding-bottom:16px; }
+#base-offer .hangar-action { margin:4px 14px; padding:10px 14px; }
+#base-offer small { color:#efba84; }
+#hangar:has(#crew-panel:not([hidden])) :is(#dock-contact,#dock-letter,#port-bulletin) { display:none; }
+#hangar:has(#crew-panel:not([hidden])) .hangar-header {
+  min-height:0; margin-bottom:14px; padding:0; background:none; border:none; align-items:center;
+}
+#hangar:has(#crew-panel:not([hidden])) #shop-heading { font-size:clamp(20px,2vw,28px); }
+#crew-panel {
+  --brass:#f3be7b; --paper:#f9edda; --sea:#8cdad2;
+  background:#0b141a; border:1px solid #35464c; border-radius:8px;
+  font:15px/1.5 "Segoe UI",sans-serif; color:#c0d0d5;
+}
+.crew-room {
+  padding:clamp(16px,2vw,24px); border-bottom:1px solid #846343;
+  border-radius:7px 7px 0 0; box-sizing:border-box;
+  background:linear-gradient(90deg,#06111bfa,rgba(8,19,25,.88) 37%,transparent 88%),
+             var(--port-interior,url('/assets/freight-terminal.webp')) center 53% / cover no-repeat;
+}
+#crew-panel small,.crew-room span {
+  font:12px/1.4 Consolas,monospace; color:var(--brass); letter-spacing:.12em;
+}
+#crew-panel #crew-title {
+  color:var(--paper); font:600 clamp(28px,3.8vw,46px)/1.08 GameUI,"Segoe UI",sans-serif;
+  margin:7px 0 10px; text-transform:none; letter-spacing:.01em;
+}
+#crew-panel p { margin:8px 0 12px; line-height:1.55; }
+#crew-panel #crew-table { width:min(45%,430px); color:#f1ece2; text-shadow:0 1px 3px #020508; }
+.crew-room span { color:var(--sea); letter-spacing:.04em; }
+.crew-layout { display:grid; grid-template-columns:minmax(210px,26%) minmax(0,1fr); }
+.crew-layout:has(#crew-roster[hidden]) { display:block; }
+#crew-roster[hidden] { display:none; }
+#crew-roster { background:#091117; border-right:1px solid #273c43; padding:12px; }
+#crew-panel button {
+  font:600 14px/1.4 "Segoe UI",sans-serif; color:#bcdcdf; white-space:normal; cursor:pointer;
+  padding:9px 13px; background:#14262d; border:1px solid #35535a; border-radius:4px;
+  transition:background .15s, border-color .15s;
+}
+#crew-panel .crew-person {
+  display:flex; text-align:left; align-items:center; gap:12px; width:100%;
+  margin:0 0 7px; padding:8px; background:transparent; border-color:transparent;
+}
+#crew-panel .crew-person[aria-pressed=true] {
+  border-color:#916844; background:linear-gradient(100deg,#382c21,#1b2022);
+  box-shadow:inset 3px 0 var(--brass);
+}
+#crew-panel .crew-person strong { display:block; font-size:16px; color:var(--paper); }
+.crew-room:has(#crew-berth:not([hidden])) { display:flow-root; background:linear-gradient(110deg,#08151d,#172630); }
+#crew-berth { float:right; width:52%; margin:-5px 0 -5px 14px; }
+#wing-berth { display:flex; align-items:center; gap:20px; justify-content:space-between; margin-bottom:16px; padding:12px 16px; background:#0b171f; border:1px solid #3c5158; border-radius:6px; }
+#hangar #wing-berth .ocelot-view { width:min(48%,420px); }
+.ocelot-info { display:flex; flex-wrap:wrap; gap:3px 12px; align-items:baseline; margin-bottom:6px; }
+.ocelot-info small { flex-basis:100%; color:#f3be7b; font:12px/1.35 Consolas,monospace; letter-spacing:.09em; text-transform:uppercase; }
+.ocelot-info strong { font:600 21px/1.2 GameUI,"Segoe UI",sans-serif; color:#f6e8d1; }
+#hangar .ocelot-info span { color:#bcd3da; font:14px/1.4 "Segoe UI",sans-serif; letter-spacing:0; }
+#hangar .ocelot-view { position:relative; display:block; width:100%; padding:0; overflow:hidden; border:1px solid #4d6971; background:#081015; border-radius:5px; cursor:pointer; }
+#hangar .ocelot-view:is(:hover,:focus-visible) { border-color:#8cdad2; }
+#hangar .ocelot-view canvas { width:100%; height:auto; display:block; }
+#hangar .ocelot-view span { position:absolute; bottom:6px; right:6px; background:#041019df; padding:4px 8px; border-radius:3px; color:#a5ecea; font:12px/1.2 Consolas,monospace; letter-spacing:0; }
+@media (max-width:760px) {
+  #crew-berth { float:none; width:100%; margin:0 0 16px; }
+  #crew-panel .crew-room:has(#crew-berth:not([hidden])) #crew-table { width:auto; }
+  #wing-berth { align-items:stretch; flex-direction:column; gap:4px; }
+  #hangar #wing-berth .ocelot-view { width:100%; }
+}
+#crew-panel .crew-person small { display:block; letter-spacing:0; color:#9bb8bf; margin-top:3px; }
+#crew-detail { padding:clamp(16px,2.4vw,27px); }
+.crew-summary:has(.crew-frame) { display:grid; grid-template-columns:minmax(0,31%) minmax(0,1fr); gap:clamp(18px,3vw,42px); }
+.crew-frame { min-width:0; }
+#crew-detail .crew-art { display:block; width:100%; overflow:hidden; padding:0; margin:0; cursor:zoom-in; border-color:#607880; }
+.crew-art img { display:block; width:100%; aspect-ratio:3/4; object-fit:cover; }
+#crew-detail .crew-angle { display:block; width:100%; margin:6px 0 0; }
+#crew-detail .crew-art[aria-expanded=true] { cursor:zoom-out; }
+.crew-summary:has(.crew-art[aria-expanded=true]) { grid-template-columns:minmax(0,1fr); }
+.crew-frame:has(.crew-art[aria-expanded=true]) { width:min(100%,60vh,864px); margin:auto; }
+#crew-panel .crew-story h4:not(:first-of-type) { margin-top:20px; }
+.crew-bio { margin-bottom:16px; }
+#crew-panel :is(h3,h4) {
+  color:var(--paper); font:600 27px/1.15 GameUI,"Segoe UI",sans-serif;
+  margin:4px 0 0; letter-spacing:.01em; text-transform:none;
+}
+#crew-panel h4 { font-size:21px; }
+#crew-panel .crew-bio p { max-width:52ch; font-size:16px; color:#e4e9e9; }
+#crew-detail strong { color:var(--sea); font-weight:600; }
+#crew-panel .crew-primary { color:#1e1a15; background:var(--brass); border-color:var(--brass); }
+#crew-detail button { margin:3px 6px 3px 0; }
+#crew-panel button:enabled:is(:hover,:focus-visible) { border-color:var(--paper); background:#24414a; color:white; }
+#crew-panel button:disabled { opacity:.6; cursor:default; }
+.crew-stats { display:flex; flex-wrap:wrap; gap:7px 14px; justify-content:space-between; color:#b2c7ca; font:14px/1.4 Consolas,monospace; }
+.crew-stats progress { width:100%; height:5px; background:#273841; border:0; }
+.crew-stats progress::-webkit-progress-bar { background:#273841; }
+.crew-stats progress::-webkit-progress-value { background:var(--sea); }
+.crew-duty { margin:17px 0; }
+#crew-panel .crew-duty p { margin:7px 0 5px; }
+.crew-story { margin-top:18px; border-top:1px solid #334249; padding-top:16px; }
+#crew-panel #crew-notice { color:var(--paper); padding:14px 22px; background:#1b3437; margin:0; }
+#crew-notice:empty { display:none; }
+@media (max-width:780px) {
+  .crew-layout { grid-template-columns:1fr; }
+  #crew-roster { display:grid; grid-template-columns:repeat(3,1fr); padding:6px; border:0; }
+  #crew-panel .crew-person { flex-direction:column; text-align:center; gap:5px; margin:0; padding:6px 2px; }
+  #crew-panel .crew-person strong { font-size:14px; }
+  #crew-panel #crew-table { width:min(80%,420px); }
+  .crew-room { background-color:#071320; background-blend-mode:normal,screen; }
+  .crew-summary:has(.crew-frame) { grid-template-columns:minmax(0,36%) minmax(0,1fr); }
+  #crew-panel .crew-bio small { letter-spacing:.04em; }
+  #crew-panel h3 { font-size:21px; }
+}
+@media (max-width:530px) {
+  .crew-summary:has(.crew-frame) { grid-template-columns:minmax(0,1fr); }
+  .crew-frame { width:min(64%,250px); margin:auto; }
+}

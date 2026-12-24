@@ -188,6 +188,7 @@ let internal createScene () : Scene =
           Shop = Shop.create ()
           Skills = SkillUi.create ()
           ResearchUi = ResearchUi.create ()
+          CrewUi = CrewUi.create ()
           Research = Research.create ()
           Yard = BlockadeUi.create ()
           Blockade = Blockade.create ()
@@ -198,6 +199,16 @@ let internal createScene () : Scene =
           SovereignWarningArmed = false
           Prologue = None
           Wake = None
+          Rescue = None
+          RescueTransport = hullBatch 46.0 0.42 RescueModels.transport
+          Ocelot = hullBatch 58.0 0.53 AetherWingMeshes.ocelot
+          OcelotStand = lazy (
+              let batch = (hullBatch 34.0 0.31 Hangar04.ocelotStand).Value
+              let position = DuelArena.hangarPosition + Quat.rotateVec3 DuelArena.hangarRotation Hangar04.berth02
+              InstanceBatch.push batch position (DuelArena.hangarRotation * Hangar04.facing02) Vec3.one 1. 1. 1. 0.
+              batch)
+          RescueSuit = hullBatch 36.0 0.32 RescueModels.suit
+          RescueReader = lazy (RescueConsole.create renderer)
           PendingOrigin = None
           Training = None
           PrologueBatches = lazy (Prologue.createBatches renderer)
@@ -232,6 +243,8 @@ let internal createScene () : Scene =
           Lookout = -1
           DriftCentre = None
           Poi = SectorPoi.empty
+          Crew = Crew.create ()
+          Dialogue = DockDialogue.start
           OuterCallHeard = false
           Watch = Attendance.create 1
           Wallet = Economy.create ()
@@ -260,6 +273,16 @@ let internal createScene () : Scene =
           EnemySurfaces = enemySurfaces
           CrystalBatch = Renderer.createBatch renderer crystalMesh Salvage.Capacity Opaque
           StationBatches = stationBatches
+          TrainingHangar = lazy (
+              let part mesh scale material shine specular =
+                  let batch = Renderer.createBatch renderer (Renderer.createMesh renderer mesh) 1 Opaque
+                  batch.Material <- material
+                  batch.Shininess <- shine
+                  batch.Specular <- specular
+                  InstanceBatch.push batch DuelArena.hangarPosition DuelArena.hangarRotation (Vec3.one*scale) 1.0 1.0 1.0 0.0
+                  batch
+              [| part (Hangar04.build ()) 1.0 -2.25 36.0 0.28
+                 part (Hangar04Rock.build ()) Hangar04Rock.scale 4.0 11.0 0.09 |])
           CivilStations = CivilStations.create renderer Habitats.scenery
           RelicBatches = relicBatches
           OuterModels = lazy (OuterSiteMeshes.create renderer)

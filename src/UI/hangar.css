@@ -334,18 +334,18 @@ kbd{font:11px Consolas,monospace;border:1px solid #476373;border-radius:4px;padd
   border-radius: 9px;
   background: #0a1821 var(--port-interior, url('/assets/freight-terminal.webp')) center 54% / cover no-repeat;
 }
-:is(#hangar, #star-map-portrait)[data-port="station-kestrel"] { --port-interior: url('/assets/docks/kestrel-ore.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-kestrel"] { --port-interior: url('/assets/docks/kestrel-ore.webp'); }
 #hangar[data-port="station-kestrel"] .hangar-header { background-position: center 62%; }
-:is(#hangar, #star-map-portrait)[data-port="station-helios"]  { --port-interior: url('/assets/docks/helios.webp'); }
-:is(#hangar, #star-map-portrait)[data-port="station-bazaar"]  { --port-interior: url('/assets/docks/bazaar.webp'); }
-:is(#hangar, #star-map-portrait)[data-port="station-kepler"]  { --port-interior: url('/assets/docks/kepler.webp'); }
-:is(#hangar, #star-map-portrait)[data-port="station-aether"]  { --port-interior: url('/assets/docks/aether.webp'); }
-:is(#hangar, #star-map-portrait)[data-port="station-bastion"] { --port-interior: url('/assets/docks/bastion.webp'); }
-:is(#hangar, #star-map-portrait)[data-port="station-kaltstrom"] { --port-interior: url('/assets/docks/raureif.webp'); }
-:is(#hangar, #star-map-portrait)[data-port="station-wracksaum"] { --port-interior: url('/assets/docks/letzte-leine.webp'); }
-:is(#hangar, #star-map-portrait)[data-port="station-schleierpass"] { --port-interior: url('/assets/docks/graue-wacht.webp'); }
-:is(#hangar, #star-map-portrait)[data-port="station-nordermuend"] { --port-interior: url('/assets/docks/nordermuend.webp'); }
-:is(#hangar, #star-map-portrait)[data-port="station-muensterwall"] { --port-interior: url('/assets/docks/muensterwall.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-helios"]  { --port-interior: url('/assets/docks/helios.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-bazaar"]  { --port-interior: url('/assets/docks/bazaar.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-kepler"]  { --port-interior: url('/assets/docks/kepler.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-aether"]  { --port-interior: url('/assets/docks/aether.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-bastion"] { --port-interior: url('/assets/docks/bastion.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-kaltstrom"] { --port-interior: url('/assets/docks/raureif.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-wracksaum"] { --port-interior: url('/assets/docks/letzte-leine.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-schleierpass"] { --port-interior: url('/assets/docks/graue-wacht.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-nordermuend"] { --port-interior: url('/assets/docks/nordermuend.webp'); }
+:is(#hangar, #star-map-portrait, #crew-panel)[data-port="station-muensterwall"] { --port-interior: url('/assets/docks/muensterwall.webp'); }
 .hangar-header::before {
   content: "";
   position: absolute;
