@@ -238,17 +238,10 @@ let prepare (scene: Scene) alpha (s: R.State) =
             light (p+Vec3(4.,4.,0.)) 15. 0.6 0.85 1. 2.
             if Walk.visible clock then
                 let pose,turn,pos = Walk.poseAt clock, Walk.turnAt clock, Walk.rootAt half clock
-                SilexFigure.show suit pose pos turn
+                SilexFigure.show suit pose (Walk.faceAt clock) pos turn
                 for spot,range,(tint: Vec3),power in Walk.lampsAt half clock do
                     light spot range tint.X tint.Y tint.Z power
-                // Kaltgas: ein dünner, schnell verwehender Strahl je Düse.
-                let chest,facing = SilexFigure.trunk pose pos turn
-                for side,force in Walk.thrust clock do
-                    for mouth,along in Walk.nozzles side do
-                        for i = 0 to 7 do
-                            let reach = 0.02 + 0.055*float i + 0.010*float (i*i)
-                            let fade = force * 0.20 * (1.-float i/8.)
-                            glow (chest + Quat.rotateVec3 facing (mouth + along*reach)) (0.05+0.050*float i) (0.72*fade) (0.86*fade) fade
+                for p,size,(tint: Vec3) in Walk.specksAt half clock do glow p size tint.X tint.Y tint.Z
             if clock >= 98. then
                 for nozzle,r in AetherWingMeshes.ocelotDrives do
                     pushEngineHalo scene p q nozzle (r*3.) 0.6 0.35 1.3
@@ -297,7 +290,7 @@ let draw (scene: Scene) render =
     render scene.RescueDebris.Value
     render scene.OcelotOpen.Value
     render scene.OcelotHood.Value
-    for batch in scene.RescueSuit.Value.Solid do render batch
+    for batch in SilexFigure.solids scene.RescueSuit.Value do render batch
     render scene.HullBatches.[ShipCatalog.Khar].Value
     if scene.Squadron.Wing.IsNone then render scene.Ocelot.Value
 

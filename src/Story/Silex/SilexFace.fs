@@ -6,6 +6,7 @@ namespace SpaceEngine
 //  Die Form ist aus Messwerten gebaut: Schädelkontur, dazu Nase, Lider, Jochbein und
 //  Lippen als weiche Erhebungen. Die Farben stammen vom Charakterbild (SilexPortrait).
 //  Maße in Millimetern, Ursprung zwischen den Ohren auf Höhe der Augen, vorn ist -Z.
+//  Augen und Mund sind eigene Netze: Zum Blinzeln und Sprechen wechselt nur die Miene.
 // =====================================================================================
 
 [<RequireQualifiedAccess>]
@@ -64,27 +65,110 @@ module SilexFace =
         1.2 * (0.78 * s + 0.22 * s * s * s)
     let heightAt (j: int) = -108.0 + 178.0 * float j / float (rows - 1)
 
-    /// Gesicht, Haaransatz und Kopfhaube, `center` ist die Kopfmitte in Metern. Die Haut
-    /// leuchtet leicht mit: Im Helm brennt Licht, sonst bliebe sie im Weltraum schwarz.
-    let build (m: Cast) (center: Vec3) =
-        let skin = F.skin center (0.2, 10.) (fun turn y -> center + point turn y * 0.001)
+    /// Zeilen, an denen Augen und Mund aus dem Gesicht geschnitten sind, und die Fuge zwischen den Lippen.
+    let private brow, cheek, nostril, lips = 83, 65, 36, 23
+
+    let private skinAt center = F.skin center (0.2, 10.) (fun turn y -> center + point turn y * 0.001)
+    /// Ort und Normale jeder Ecke um die Kopfmitte. Alle Mienen teilen sie sich.
+    let private lattice =
+        lazy (
+            let skin = skinAt Vec3.zero
+            Array.init (rows * columns) (fun k ->
+                let turn, y = turnAt (k % columns), heightAt (k / columns)
+                skin.At turn y, F.normal skin turn y))
+
+    /// Farben der Haut. Sie leuchtet leicht mit: Im Helm brennt Licht, sonst bliebe sie im Weltraum schwarz.
+    let private colors =
         let hex (c: char) = if c <= '9' then int c - 48 else int c - 87
         let index (c: char) =
             if c >= 'a' then int c - 71 elif c >= 'A' then int c - 65
             elif c = '+' then 62 elif c = '-' then 63 else int c + 4
-        let colors =
+        let tones =
             Array.init 64 (fun i ->
                 let part k =
                     let o = i * 6 + k * 2
                     System.Math.Pow(float (hex SilexPortrait.palette.[o] * 16 + hex SilexPortrait.palette.[o + 1]) / 255.0, 2.2)
                 { R = part 0; G = part 1; B = part 2; Emissive = Materials.encode Materials.Chitin 0.26 })
+        fun i j -> tones.[index SilexPortrait.rows.[j].[i]]
+
+    /// Hautstreifen von Zeile `low` bis `high`. `source` nennt die Zeile, aus der die Farbe kommt,
+    /// `shift` verschiebt die Ecke in Metern.
+    let private strip (m: Cast) center low high (source: int -> int -> float) (shift: int -> int -> Vec3) =
         let first = m.Count
-        for j in 0 .. rows - 1 do
-            let row = SilexPortrait.rows.[j]
+        for j in low .. high do
             for i in 0 .. columns - 1 do
-                let turn, y = turnAt i, heightAt j
-                m.Corner(skin.At turn y, F.normal skin turn y, colors.[index row.[i]]) |> ignore
-        m.Grid(first, columns, rows)
+                let place, normal = lattice.Value.[j * columns + i]
+                let row = max 0. (min (float (rows - 1)) (source i j))
+                let below = min (rows - 2) (int row)
+                let t = row - float below
+                let a, b = colors i below, colors i (below + 1)
+                let color = { a with R = a.R + (b.R - a.R) * t; G = a.G + (b.G - a.G) * t; B = a.B + (b.B - a.B) * t }
+                m.Corner(center + place + shift i j, normal, color) |> ignore
+        m.Grid(first, columns, high - low + 1)
+    let private own _ j = float j
+    let private calm _ _ = Vec3.zero
+
+    /// Augenpartie. `closing` senkt die Lider: 0 offen, 1 zu. Dazu wandert die Wimpernlinie im
+    /// Farbraster nach unten, die Lidhaut darüber wird mitgezogen.
+    let eyes (m: Cast) (center: Vec3) closing =
+        let middle = 0.5 * float (columns - 1)
+        let lashes = F.profile [| [| 15.; 74.9 |]; [| 19.; 75.9 |]; [| 24.; 75.6 |]; [| 30.; 74.8 |]; [| 35.; 73.6 |]; [| 39.; 72.7 |] |]
+        let lower = F.profile [| [| 15.; 71.2 |]; [| 20.; 70.2 |]; [| 27.; 69.7 |]; [| 34.; 70.2 |]; [| 39.; 71.4 |] |]
+        let source i j =
+            let d = abs (float i - middle)
+            let r = float j
+            let top = (lashes d).[1]
+            let line = top + ((lower d).[1] - top) * closing
+            let crease = 79.0 + 3.0 * F.smooth 20. 34. d
+            let from =
+                if r < line - 1.3 || r > crease then r
+                elif r < line + 1.6 then top + r - line
+                else top + 1.6 + (r - line - 1.6) * (crease - top - 1.6) / (crease - line - 1.6)
+            r + (from - r) * F.smooth 12.5 15.5 d * (1.0 - F.smooth 38. 42. d)
+        strip m center cheek brow source calm
+
+    /// Mund und Kinn, zwischen den Lippen klafft es in der Mitte `gap` Millimeter weit.
+    let mouth (m: Cast) (center: Vec3) gap =
+        let middle = 0.5 * float (columns - 1)
+        let wide i = let d = (float i - middle) / 25.0 in sqrt (max 0.0 (1.0 - d * d))
+        // Die Oberlippe hebt sich kaum, der Unterkiefer schwenkt nach unten und etwas zurück.
+        let up i j = 0.16 * gap * wide i * (1.0 - F.smooth (float lips) 32. (float j))
+        let down i j =
+            let place, _ = lattice.Value.[j * columns + i]
+            let jaw = 0.80 * exp (-(place.X / 0.036) ** 2.0)
+            let t = F.smooth (float lips) 13. (float j)
+            0.84 * gap * (wide i + (jaw - wide i) * t)
+        let raised i j = Vec3(0., 0.001 * up i j, 0.)
+        let sunk i j = let d = 0.001 * down i j in Vec3(0., -d, 0.16 * d)
+        strip m center lips nostril own raised
+        strip m center 0 lips own sunk
+        if gap > 0.0 then
+            // Dahinter liegen die obere Zahnreihe und das Dunkel.
+            let dark = { R = 0.020; G = 0.007; B = 0.006; Emissive = Materials.encode Materials.Chitin 0.10 }
+            let flesh = { dark with R = 0.105; G = 0.034; B = 0.028 }
+            let teeth = { dark with R = 0.37; G = 0.335; B = 0.29 }
+            let first = m.Count
+            let left, right = int middle - 25, int middle + 26
+            let place i = fst lattice.Value.[lips * columns + i] + center
+            let rows =
+                [| for back, share, lift, color in [| 0.0, 0.0, 0.0, flesh; 0.0035, 0.0, 0.0, flesh; 0.0036, 0.0, 0.0, teeth
+                                                      0.0040, 0.0, 0.0030, teeth; 0.0052, 0.0, 0.0031, dark; 0.0060, 1.0, 0.0, dark
+                                                      0.0030, 1.0, 0.0, flesh; 0.0, 1.0, 0.0, flesh |] ->
+                       fun i ->
+                           let top, bottom = place i + raised i lips, place i + sunk i lips
+                           let y = max bottom.Y (top.Y + (bottom.Y - top.Y) * share - lift)
+                           Vec3(top.X * (1.0 - 1.5 * back), y, top.Z + (bottom.Z - top.Z) * share + back), color |]
+            for row in rows do
+                for i in left .. right do
+                    let p, color = row i
+                    m.Corner(p, Vec3(0., 0., -1.), color) |> ignore
+            m.Grid(first, right - left + 1, rows.Length)
+
+    /// Übriges Gesicht, Haaransatz und Kopfhaube. `center` ist die Kopfmitte in Metern.
+    let build (m: Cast) (center: Vec3) =
+        let skin = skinAt center
+        strip m center nostril cheek own calm
+        strip m center brow (rows - 1) own calm
         // Haube rund ums Gesicht
         let hood = MeshColor.rubber 0.016 0.015 0.016
         for s in [| -1.0; 1.0 |] do F.sheet m skin (s * 1.19, s * 1.55, 6) (-108., 80., 24) (fun _ _ -> hood)

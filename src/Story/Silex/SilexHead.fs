@@ -163,6 +163,15 @@ module SilexHead =
         SilexFace.build m center
         F.build pivot m
 
+    let private expression (shape: Cast -> Vec3 -> float -> unit) amount =
+        let m = Cast()
+        shape m center amount
+        F.build pivot m
+    /// Augen von offen bis geschlossen.
+    let lids () = [| 0.; 0.35; 0.7; 1. |] |> Array.map (expression SilexFace.eyes)
+    /// Mund von geschlossen bis weit offen.
+    let mouths () = [| 0.; 1.1; 2.3; 3.6; 5.0; 6.6; 8.4 |] |> Array.map (expression SilexFace.mouth)
+
     let visor () : MeshData =
         let m = Cast()
         F.pane m hull 0.0075 0.004 (MeshColor.glass 0.10 0.17 0.20 0.0) 0.004 (d opening)

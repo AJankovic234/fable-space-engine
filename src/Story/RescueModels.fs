@@ -253,6 +253,20 @@ module RescueModels =
         b.Box(Vec3(0.57,0.17,0.),Vec3(0.02,0.11,0.17),light)
         b.Box(Vec3(0.58,-0.18,0.),Vec3(0.03,0.028,0.24),orange)
 
+    /// Zwei gelbe Haltestangen vor dem Außenschott. Daran zieht sich Silex hinaus.
+    let private grabBars (b: MeshBuilder) =
+        let yellow = MeshColor.glow 0.93 0.56 0.030 0.10
+        for s in [| -1.; 1. |] do
+            let x, z = SilexFlight.barX, s*SilexFlight.barSide
+            let top = sqrt (0.87*0.87-z*z)
+            let round y radius =
+                [| for i in 0 .. 15 -> let a = System.Math.PI*float i/8. in Vec3(x+radius*cos a,y,z+radius*sin a) |]
+            b.Loft([| round -top SilexFlight.barRadius; round top SilexFlight.barRadius |],false,false,yellow)
+            for e in [| -1.; 1. |] do
+                // Schellen an den Enden, dahinter der Fuß an der Kammerwand
+                b.Loft([| round (e*(top-0.150)) 0.0235; round (e*(top-0.115)) 0.0235 |],true,true,frame)
+                b.Box(Vec3(x-0.012,e*(top-0.055),z),Vec3(0.036,0.058,0.030),steel)
+
     let private cabinHatch (b: MeshBuilder) side vented =
         let circle x = hoop (side*x)
         let outer, rim, mouth = circle 1.94 1.22, circle 2. 1.16, circle 2. 0.87
@@ -261,6 +275,7 @@ module RescueModels =
         band b rim (circle 2. 0.96) (fun _ -> Vec3.zero)
             (fun i -> if i % 6 = 0 then light elif i % 3 = 0 then frame else orange)
         band b (circle 2. 0.96) mouth (fun _ -> Vec3.zero) (fun _ -> seal)
+        if side > 0. then grabBars b
         if vented then chamber b
         else
             band b mouth back (fun p -> p*2.) (fun _ -> frame)

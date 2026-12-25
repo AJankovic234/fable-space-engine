@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../../build/Story/SilexRescue.js';
 import * as Radio from '../../build/Story/RescueRadio.js';
+import * as Walk from '../../build/Story/Silex/SilexFlight.js';
 import {transport,clinic,debris,cabin,ventedCabin,collar} from '../../build/Story/RescueModels.js';
 import {ShipModule_createPlayer as player} from '../../build/Engine/Physics/ShipState.js';
 import {Vec3,QuatModule_forward as forward} from '../../build/Engine/Math/Math3D.js';
@@ -303,13 +304,14 @@ test('Claire crosses from the outer hatch to the empty cockpit before authorizat
   assert.ok(R.eva(71));
   assert.equal(R.eva(85),false);
   for(const half of widths) {
-    const start=R.suitAt(half,71);
+    const seat=Walk.rootAt(half,Walk.seated-.01),start=Walk.rootAt(half,71);
     assert.ok(distance(start,R.berth(half,R.clinic))<7);
-    for(let i=0;i<14;i++){
-      const point=R.suitAt(half,71+i);
-      assert.ok(point.X>18 && distance(point,R.fighterSeat)>distance(R.suitAt(half,72+i),R.fighterSeat));
+    // Bis sie über der Kanzel ist, kommt sie dem Sitz jede Sekunde näher.
+    for(let t=71;t<Walk.arrivesAt;t++){
+      const point=Walk.rootAt(half,t);
+      assert.ok(point.X>18 && distance(point,seat)>distance(Walk.rootAt(half,t+1),seat),`halbe Breite ${half}, ${t} s`);
     }
-    near(R.suitAt(half,85),R.fighterSeat);
+    assert.ok(distance(seat,R.fighterSeat)<1.2,'her helmet ends up where the camera looks for her');
   }
   near(R.wingAt(98),R.fighter);
   assert.ok(distance(R.wingAt(120),R.fighter)>30);
@@ -319,6 +321,17 @@ test('Claire crosses from the outer hatch to the empty cockpit before authorizat
     assert.ok(distance(R.wingAt(t),R.bugAt(t))>8,`${t} s`);
     if(t>=R.breakAt && t<=120) assert.ok(forward(R.wingRotation(t)).Z<0,'Silex banks away from the head-on pass');
   }
+});
+
+test('outside, her mouth only moves while her own line is on the radio',()=>{
+  const [s]=evacuating();
+  let spoken=0;
+  for(R.advance(s,70-s.Time);s.Time<R.readerAt;R.advance(s,1/60)) if(Walk.faceAt(s.Time).Mouth>.12){
+    const line=Radio.line(s);
+    assert.ok(line && line[0]==='CLAIRE',`Mund offen ohne Satz, ${s.Time.toFixed(2)} s`);
+    spoken+=1/60;
+  }
+  assert.ok(spoken>2.5,`${spoken.toFixed(1)} s gesprochen`);
 });
 
 test('every line at the locks stays long enough to be read',()=>{

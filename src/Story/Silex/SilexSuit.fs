@@ -302,6 +302,18 @@ module SilexSuit =
             for k in [| -1.0; 1.0 |] do
                 F.block m (at 0.0115 (k * 0.0190)) x y n (Vec3(0.0060, 0.0075, 0.0050)) 0.0020 steel bare)
         F.block m (p + n * 0.0115) x y n (Vec3(0.0135, 0.0125, 0.0040)) 0.0018 (F.tone steel 0.75) bare
+        // Aufgerollte Sicherungsleine an der linken Hüfte, mit einer Lasche gebunden, der Haken hängt frei
+        let hang = Vec3(-0.196, -0.020, 0.012)
+        let turns = 3.4
+        F.hose m 0.0052 (F.tone gum 1.6)
+            [| for i in 0 .. 68 ->
+                 let a = 2.0 * System.Math.PI * turns * float i / 68.0
+                 let wide, high = 0.050 + 0.006 * sin (a * 0.31), 0.086 + 0.007 * cos (a * 0.23)
+                 hang + Vec3(-0.008 - 0.0075 * float i / 20.0 - 0.004 * sin (a * 0.5), -0.084 + high * cos a, wide * sin a) |]
+        F.block m (hang + Vec3(-0.020, 0.006, 0.)) Vec3.unitX Vec3.unitY Vec3.unitZ (Vec3(0.020, 0.024, 0.0105)) 0.003 (F.tone webbing 0.9) (F.tone webbing 1.5)
+        F.hose m 0.0046 (F.tone gum 1.6)
+            [| hang + Vec3(-0.030, -0.166, 0.020); hang + Vec3(-0.036, -0.196, 0.034); hang + Vec3(-0.034, -0.228, 0.030); hang + Vec3(-0.033, -0.250, 0.024) |]
+        F.block m (hang + Vec3(-0.033, -0.264, 0.022)) Vec3.unitX Vec3.unitY Vec3.unitZ (Vec3(0.0060, 0.0165, 0.0060)) 0.002 steel bare
         pouch m waist 0.95 -0.010 0. (Vec3(0.030, 0.038, 0.0175)) leather
         pouch m waist 1.42 -0.006 0. (Vec3(0.027, 0.034, 0.0165)) (F.tone webbing 0.72)
         pouch m waist -1.05 -0.008 0. (Vec3(0.0165, 0.040, 0.0160)) (F.tone webbing 0.95)
@@ -446,12 +458,12 @@ module SilexSuit =
             F.block m (Vec3(0.0145, -0.0795, z)) Vec3.unitZ Vec3.unitY Vec3.unitX (Vec3(0.0082, 0.0088, 0.0046)) 0.0026 iron bare
         F.hoop m palm 0.010 -0.010 { armour with Face = gum; Rim = F.tone gum 2.5; Rise = 0.004; Sink = 0.004; Bevel = 0.0016 }
 
-    /// Rechte Hand und ihre Fingerglieder einzeln, für die Nahaufnahme in der Kanzel.
-    /// Ein Glied misst 30 mm entlang -Y bei 12 mm Halbmesser, der Rücken liegt auf +X.
+    /// Rechte Hand ohne Finger: Handgelenk im Ursprung, Finger entlang -Y, Handfläche nach innen (-X), Daumen vorn.
+    /// Die Fingerglieder sind eigene Teile, eines misst 30 mm bei 12 mm Halbmesser, der Rücken liegt auf +X.
     let hand () =
         let m = Cast()
         back m
-        // Daumenballen, an der ganzen Figur übernimmt ihn das erste Daumenglied.
+        // Daumenballen
         let ball = F.path 0.005 [| Vec3(0., -0.006, -0.012); Vec3(-0.003, -0.032, -0.027); Vec3(-0.001, -0.056, -0.042) |]
         let last = float (ball.Length - 1)
         F.sweep m 18 ball (fun i -> let t = float i / last in 0.0125 + 0.0035 * sin (System.Math.PI * t) - 0.0025 * t) (fun _ -> gripping)
@@ -468,46 +480,6 @@ module SilexSuit =
         let m = Cast()
         F.block m (Vec3(0.0110, -0.0165, 0.)) Vec3.unitZ Vec3.unitY Vec3.unitX (Vec3(0.0080, 0.0098, 0.0030)) 0.0016 ironPale bare
         F.block m (Vec3(0.0138, -0.0205, 0.)) Vec3.unitZ Vec3.unitY Vec3.unitX (Vec3(0.0046, 0.0012, 0.0006)) 0.0003 ironDark ironDark
-        F.build Vec3.zero m
-
-    /// Handschuh: Handgelenk im Ursprung, Finger entlang -Y, Handfläche nach innen (-X),
-    /// Daumen vorn. `curl` beugt die Finger (0 gestreckt, 1 Faust).
-    let private glove (curl: float) =
-        let m = Cast()
-        back m
-        let inwards = Vec3(-1., 0., 0.)
-        let finger (root: Vec3) (dir: Vec3) (palmward: Vec3) (lengths: float[]) radius (bends: float[]) =
-            let axis = Vec3.normalize (Vec3.cross dir palmward)
-            let mutable p, d = root, dir
-            let joints = ResizeArray [ root - dir * 0.012; root ]
-            let mounts = ResizeArray()
-            for i in 0 .. lengths.Length - 1 do
-                let q = Quat.fromAxisAngle axis bends.[i]
-                d <- Quat.rotateVec3 q d
-                mounts.Add(p, d)
-                // Zwei Stützpunkte je Glied halten es gerade.
-                joints.Add(p + d * (lengths.[i] * 0.55))
-                p <- p + d * lengths.[i]
-                joints.Add p
-            let line = F.path 0.0042 (joints.ToArray())
-            let count = float (line.Length - 1)
-            F.sweep m 12 line (fun i ->
-                let t = float i / count
-                let swell = 0.0009 * cos (t * 3.0 * 2.0 * System.Math.PI)
-                let round = sqrt (max 0.0 (1.0 - (max 0.0 (t - 0.90) / 0.105) ** 2.0))
-                (radius * (1.06 - 0.20 * t) + swell) * max 0.12 round) (fun i -> F.tone gripping (if i % 5 = 0 then 0.72 else 1.05))
-            // Rückenschalen auf den beiden ersten Gliedern
-            for i in 0 .. 1 do
-                let p, d = mounts.[i]
-                let back = -(Vec3.normalize (Vec3.cross axis d))
-                let back = if Vec3.dot back palmward > 0.0 then -back else back
-                let long = lengths.[i] * (if i = 0 then 0.36 else 0.30)
-                F.block m (p + d * (lengths.[i] * 0.52) + back * (radius * 0.92)) axis d back (Vec3(radius * 0.66, long, 0.0030)) 0.0016 (if i = 0 then ironPale else ironDark) bare
-        let bend a = [| a * 1.15; a * 1.35; a * 0.85 |]
-        for i, z, long in [| 0, -0.0300, 1.00; 1, -0.0102, 1.08; 2, 0.0098, 1.02; 3, 0.0285, 0.84 |] do
-            let spread = Vec3.normalize (Vec3(0., -1., (z * 1.6) * (1.0 - curl)))
-            finger (Vec3(0.0005, -0.086, z)) spread inwards [| 0.036 * long; 0.024 * long; 0.021 * long |] (0.0107 - 0.0006 * float (i / 3)) (bend (0.12 + curl * 1.12 + 0.05 * float i))
-        finger (Vec3(-0.008, -0.030, -0.030)) (Vec3.normalize (Vec3(-0.34, -0.70, -0.62))) (Vec3.normalize (Vec3(-0.30, -0.45, 0.85))) [| 0.030; 0.028; 0.022 |] 0.0118 [| 0.10 + 0.25 * curl; 0.15 + 0.55 * curl; 0.12 + 0.5 * curl |]
         F.build Vec3.zero m
 
     // ---------------------------------------------------------------------------------
@@ -708,7 +680,7 @@ module SilexSuit =
     /// Rechter Unterarm mit Schiene, Ellbogen im Ursprung.
     let guardedArm () = foreArm ()
     let foreArms () = let part = foreArm () in pair part part
-    let gloves curl = let part = glove curl in pair part part
+    let hands () = let part = hand () in pair part part
     let thighs () = pair (thigh true) (thigh false)
     let knees () = let part = knee () in pair part part
     let shins () = let part = shin () in pair part part

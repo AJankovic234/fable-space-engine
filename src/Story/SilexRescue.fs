@@ -350,23 +350,6 @@ module SilexRescue =
     //  Bahnen während der zwei Minuten
     // ---------------------------------------------------------------------------------
 
-    let suitAt halfWidth t =
-        let port = modulePort halfWidth clinic
-        // Abstoßen, über das Seitenleitwerk gleiten, zur Kanzel abbremsen.
-        let f = saturate ((t-hatchOpens)/14.)
-        let glide = f * (1. + f * (1.-f))
-        let arc = sin (f*System.Math.PI)
-        let point = Vec3.lerp (port + Vec3(2.4,0.,0.)) fighterSeat glide + Vec3(3.2*arc,4.2*arc,0.)
-        // Sie beginnt in der Kammer und muss erst geradeaus durch den Schleusenring.
-        let x = point.X - 1.3*(1.-ease ((t-71.)/1.5))
-        let out = ease ((t-71.35)/1.9)
-        // Unter einem breiten Rumpf gleitet sie flach bis neben die Bordwand und steigt erst dort.
-        let wide = saturate ((halfWidth-2.7)/1.5)
-        let edge = port.X + halfWidth + 0.9
-        let aside = ease ((t-71.4)/2.6) * (1.-ease ((t-77.)/3.))
-        let rise = out + wide*(ease ((t-73.5)/4.5)-out)
-        Vec3(x + wide*aside*max 0. (edge-x),port.Y+(point.Y-port.Y)*rise,port.Z+(point.Z-port.Z)*out)
-
     /// Ist der Letzte drüben, kreisen die beiden vor der Schleuse, bis Vier abkoppelt.
     let private circling (from: Vec3) shrink t =
         let u = t - evacuation

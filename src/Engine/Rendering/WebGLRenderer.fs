@@ -547,6 +547,7 @@ void main() {
     bool suit = uMaterial > 0.1 && uMaterial <= 0.5;
     bool skin = suit && surface > 3.5;
     bool chitin = surface > 3.5 && !suit;
+    bool visor = uMaterial < -1.2 && uMaterial > -1.5;   // gewölbtes Klarglas am Helm
     float film = 0.0;       // Dicke der schillernden Schicht (Chitin)
     float glowing = vColor.a;
     // Streulicht der Adern im Panzer und Gewebe schlägt mit dem Puls (XenoLight).
@@ -914,7 +915,7 @@ void main() {
         albedo *= mix(0.58, 1.06, cloud) * mix(1.0, mix(1.0, 0.76 + 0.38 * ring, strength) * (1.0 - 0.50 * dent) * (0.84 + 0.30 * fibre), fine)
                 * mix(1.0, 0.80 + 0.34 * swell, broad * strength);
         specScale = mix(1.0, 0.70 + 0.55 * ring - 0.45 * dent, fine) * mix(0.85, 1.12, mottle);
-    } else if (uSpecular > 0.05) {
+    } else if (uSpecular > 0.05 && !visor) {
         // Prozedurale Rumpfplatten (Haupt- & Mikro-Panellinien + Kantenabnutzung) fuer Schiffe, Turret und Stationen.
         float detailFade = 1.0 - smoothstep(0.015, 0.075, length(fwidth(vLocalPos)));
         vec3 pScaled = vLocalPos * 4.5;
@@ -972,6 +973,11 @@ void main() {
     } else if (skin) {
         f0 = vec3(0.028);
         rough = 0.52;
+    } else if (suit && !rubber) {
+        // Panzerlack mit Metallpigment: Ein Teil des Glanzes trägt die Farbe des Blechs.
+        f0 = 0.03 + 0.85 * albedo;
+        kd = 0.74;
+        rough = clamp(rough * 0.88, 0.30, 1.0);
     } else if (rubber) {
         f0 = vec3(0.028);
         rough = max(rough, 0.8);
@@ -1046,6 +1052,19 @@ void main() {
         spec = min(spec, vec3(0.30));
         reflection += uSunColor * envF * (pow(max(dot(seen, uSunDir), 0.0), 28.0) * 0.16 * sunVis);
     }
+    if (visor) {
+        // Das Helmglas spiegelt, was rundum liegt: den Nebel, einen hellen Saum in Augenhöhe, an Backbord
+        // den besonnten Rumpf der Martha mit seinen Fugen und die Sonne als harten Punkt.
+        vec3 seen = reflect(-V, N);
+        float level = exp(-pow((seen.y - 0.10) * 5.5, 2.0));
+        float hull = smoothstep(0.12, -0.30, seen.x) * smoothstep(0.80, 0.52, abs(seen.y + 0.05));
+        float joint = smoothstep(0.03, 0.07, abs(fract(atan(seen.z, -seen.x) * 2.6) - 0.5)) * smoothstep(0.03, 0.07, abs(fract(seen.y * 3.1) - 0.5));
+        vec3 around = skyRadiance(seen, 0.1) * (0.9 + 1.7 * level) + vec3(0.78, 0.76, 0.72) * uSunColor * hull * (0.42 + 0.58 * joint);
+        float facing = 1.0 - NdotV;
+        reflection = around * (0.055 + 0.80 * facing * facing * facing * facing);
+        float glint = max(dot(seen, uSunDir), 0.0);
+        spec = uSunColor * sunVis * (2.6 * pow(glint, 1500.0) + 0.16 * pow(glint, 90.0)) + min(spec, vec3(0.35)) * 0.5;
+    }
     vec3 base = albedo * kd * (diff + ambient);
     vec3 gloss = (spec + reflection) * clamp(specScale, 0.3, 1.0);
     if (coat > 0.0) {
@@ -1086,6 +1105,15 @@ void main() {
 
     // Bei flachem Blickwinkel spiegelt die Kuppel stärker. In der Mitte bleiben die Beete sichtbar.
     float opacity = uMaterial < -0.5 && uMaterial > -1.5 ? 0.13 + 0.58 * rim + 0.21 * (1.0 - NdotV) : 1.0;
+    if (visor) {
+        // Glanz liegt voll auf dem Glas, nur die Tönung ist durchsichtig. Beim Atmen beschlägt es kurz über dem Mund.
+        float breath = pow(0.5 + 0.5 * sin(uTime * 1.7), 3.0);
+        vec3 mouthward = (vLocalPos - vec3(0.0, 0.078, -0.142)) / vec3(0.040, 0.021, 0.05);
+        float mist = 0.11 * breath * exp(-dot(mouthward, mouthward)) * (0.75 + 0.5 * grain(vLocalPos * 190.0));
+        float tintAmount = 0.045 + 0.34 * rim;
+        opacity = clamp(tintAmount + mist + max(gloss.r, max(gloss.g, gloss.b)), 0.02, 0.97);
+        color = (vec3(0.030, 0.058, 0.066) * tintAmount + vec3(0.62, 0.68, 0.70) * mist + gloss) / opacity;
+    }
     color += seam;
     outColor = vec4(uHdr ? color : displayColor(color), opacity);
 }
