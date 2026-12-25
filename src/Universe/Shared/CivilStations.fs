@@ -75,10 +75,8 @@ module CivilStations =
     let internal tower (b: MeshBuilder) x z rings color =
         b.Loft(rings |> Array.map (fun (y,r) -> vertical x z y r),true,true,color)
 
-    let private cross (b: MeshBuilder) (p: Vec3) (along: Vec3) (up: Vec3) (normal: Vec3) r =
-        let pt x y = p + (along*x+up*y)*r
-        for x0,x1,y0,y1 in [-0.32,0.32,-1.,1.;-1.,-0.32,-0.32,0.32;0.32,1.,-0.32,0.32] do
-            b.PolygonOutward([|pt x0 y0;pt x1 y0;pt x1 y1;pt x0 y1|],p-normal,red)
+    let private aidGreen = IndustryMeshes.aidGreen
+    let private aidCross = IndustryMeshes.aidCross
 
     // Hohlträger mit Diagonalstreben und Energieversorgung entlang der Z-Achse.
     let private lattice (b: MeshBuilder) x y z0 z1 w h count gauge =
@@ -172,7 +170,7 @@ module CivilStations =
             b.Slab([|v (s*6.) -1. -5.;v (s*18.) -1. 8.;v (s*18.) -1. 14.;v (s*6.) -1. 16.|],
                    [|1.;0.41;0.41;1.|],Vec3.up,coat)
             b.Box(v (s*4.) -5. 3.,v 0.85 1.3 13.,steel)
-        if medic then cross b (v 0. 6.99 1.) Vec3.unitX Vec3.unitZ Vec3.up 3.5
+        if medic then IndustryMeshes.aidSign b (v 0. 6.99 1.) Vec3.unitX Vec3.unitZ Vec3.up 4.
 
     // HEPHAISTOS · vier Fachwerkarme, Kugeltanks und Vakuumschmelze
     let private foundryCore = mesh (fun b ->
@@ -340,8 +338,8 @@ module CivilStations =
             tube b (v 0. -16. (z-3.)) (v 0. -16. (z+3.)) 17.8 16 steel
         for s in sides do beam b (v (s*13.) -24. -231.) (v (s*13.) -24. -53.) 1.68 rail
         housing b 0. -2. -90. 20. 20. 29. ivory ice
-        b.Box(v 0. 20. -93.,v 16. 1.77 17.,ivory)
-        cross b (v 0. 21.9 -93.) Vec3.unitX Vec3.unitZ Vec3.up 13.
+        b.Box(v 0. 20. -93.,v 16. 1.77 17.,aidGreen)
+        aidCross b (v 0. 21.9 -93.) Vec3.unitX Vec3.unitZ Vec3.up 13.
         cylinder b 0. -157. -9. 3. 16. steel
         // Querliegende Krankenschleuse am unteren Knoten.
         cylinder b 0. -54. -97. -30. 13. ice
@@ -352,10 +350,10 @@ module CivilStations =
     let private clinicSector marked = mesh (fun b ->
         wedge b 32 258. 28. 0. 21. ivory ice
         if marked then
-            b.Box(v 0. 0. -287.,v 18. 17. 1.6,ivory)
-            cross b (v 0. 0. -288.7) Vec3.unitX Vec3.up -Vec3.unitZ 13.
-            cylinder b 0. -258. 21.8 24.5 18.8 ivory
-            cross b (v 0. 24.66 -258.) Vec3.unitX Vec3.unitZ Vec3.up 14.
+            b.Box(v 0. 0. -287.,v 18. 17. 1.6,aidGreen)
+            aidCross b (v 0. 0. -288.7) Vec3.unitX Vec3.up -Vec3.unitZ 13.
+            cylinder b 0. -258. 21.8 24.5 18.8 aidGreen
+            aidCross b (v 0. 24.66 -258.) Vec3.unitX Vec3.unitZ Vec3.up 14.
         else
             for s in sides do beam b (v (s*19.) 22. -244.) (v (s*19.) 22. -271.) 0.92 rail)
 
@@ -454,8 +452,8 @@ module CivilStations =
             b.Box(v (s*22.) -23.51 -213.,v 0.88 0.61 39.,yellow)
         for i in -2..2 do
             b.Box(v (float i*19.) 35. -208.,v 9.17 1.4 39.,if i=0 then clay else panel)
-        b.Box(v 0. 36.68 -208.,v 21. 0.56 22.,ivory)
-        cross b (v 0. 37.41 -208.) Vec3.unitX Vec3.unitZ Vec3.up 16.
+        b.Box(v 0. 36.68 -208.,v 21. 0.56 22.,aidGreen)
+        aidCross b (v 0. 37.41 -208.) Vec3.unitX Vec3.unitZ Vec3.up 16.
         b.Box(v 0. 24. -254.,v 52. 2.1 1.54,orange)
         b.Box(v 0. 20.9 -254.,v 40. 0.86 1.43,warm)
         IndustryMeshes.chevrons b (v -50. -34. -254.1) Vec3.unitX Vec3.up -Vec3.unitZ 14 7.14 8.)

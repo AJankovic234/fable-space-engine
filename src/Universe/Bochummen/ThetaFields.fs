@@ -49,8 +49,9 @@ module ThetaFields =
             for r in [157.;277.] do beam b (bend a r -60.) (bend a r 60.) 5. steel
         for x in [-217.;217.] do
             for s in sides do
-                box b x 194. (s*62.) 31. 6. 2. red
-                if x>0. then box b x 194. (s*62.) 6. 31. 2. red)
+                // Schwarz, weil ein rotes Plus auf dem weißen Pol wie das Rote Kreuz aussähe.
+                box b x 194. (s*62.) 31. 6. 2. black
+                if x>0. then box b x 194. (s*62.) 6. 31. 2. black)
 
     let private pole = mesh (fun b ->
         box b 0. 6. 0. 59. 133. 58. red

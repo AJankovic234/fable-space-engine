@@ -72,8 +72,9 @@ module IndustryMeshes =
         let section = ProceduralMeshes.ring(sides,0.0,0.0,0.0,radius,radius) |> Array.map (fun p -> start + across*p.X + up*p.Y)
         b.Loft([|section; Array.create sides tip|],true,false,color)
 
-    /// Das Zeichen für Medizin und Rettung: weißes Kreuz auf Grün, wie auf Erste-Hilfe-Schildern.
-    /// Ein rotes Kreuz auf Weiß ist geschützt (§ 125 OWiG), ein weißes auf Rot ebenso.
+    /// Das Zeichen für Medizin und Rettung im ganzen Spiel: weißes Kreuz auf Grün, wie auf
+    /// Erste-Hilfe-Schildern. Ein rotes Kreuz auf Weiß ist geschützt (§ 125 OWiG), ein weißes
+    /// auf Rot ebenso. Form und Farben stehen deshalb nur hier.
     let internal aidGreen = MeshColor.rgb 0.017 0.212 0.084
     let internal aidWhite = MeshColor.rgb 0.567 0.550 0.51
 

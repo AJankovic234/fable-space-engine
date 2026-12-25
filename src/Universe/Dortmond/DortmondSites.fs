@@ -79,8 +79,7 @@ module DortmondSites =
             box b (s*45.) -25. -7. 1.5 2. 138. cyan
             tube b (v (s*22.) -38. -156.) (v (s*22.) -38. 149.) 9. 12 steel
         box b 0. 0. 200. 23. 17. 2. enamel
-        box b 0. 0. 203. 5. 14. 1. red
-        box b 0. 0. 203. 15. 5. 1. red
+        IndustryMeshes.aidSign b (v 0. 0. 202.1) Vec3.unitX Vec3.up Vec3.unitZ 16.
         for z in [-94.;-27.;40.;101.] do
             box b 0. 50. z 30. 7. 23. nickel
             for x in [-18.;0.;18.] do

@@ -145,8 +145,7 @@ module EchoRescue =
             for i in -3..3 do
                 box b (float i*9.) 24. (s*23.) 3. 3. 1. black
                 box b (float i*9.) 24. (s*24.) 2. 1.8 0.5 cold
-            box b 0. 6. (s*30.) 5. 10. 1. bone
-            box b 0. 6. (s*30.) 15. 3.5 1. bone
+            IndustryMeshes.aidSign b (v 0. 5.8 (s*30.1)) Vec3.unitX Vec3.up (Vec3.unitZ*s) 8.4
         box b 0. -30. 0. 18. 5. 14. steel
         box b 0. -36. 0. 12. 1. 9. warm)
     let pier : CivilStations.Site =

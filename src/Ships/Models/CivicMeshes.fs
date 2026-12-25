@@ -182,19 +182,11 @@ module CivicMeshes =
         for frame in frames do
             for a,c in Array.pairwise frame do beam b a c k trim
 
-    /// Erhabenes Kreuz-Abzeichen (Medizin/Rettung) auf beliebiger Fläche.
-    let private crossBadge (b: MeshBuilder) (origin: Vec3) (across: Vec3) (up: Vec3) (normal: Vec3) size arm padColor crossColor =
-        let quad x0 x1 y0 y1 lift =
-            let p x y = origin + across*(x*size) + up*(y*size) + normal*(lift*size)
-            [| p x0 y0; p x1 y0; p x1 y1; p x0 y1 |]
-        armor b (quad -1. 1. -1. 1. 0.) normal (size*0.042) padColor darkSteel
-        for x0,x1,y0,y1 in [-arm,arm,-0.83,0.83; -0.83,-arm,-arm,arm; arm,0.83,-arm,arm] do
-            b.PolygonOutward(quad x0 x1 y0 y1 0.051, origin - normal, crossColor)
-
     let private aidSign = IndustryMeshes.aidSign
 
-    /// Druckschleuse mit Dichtung, radialen Riegeln und austauschbarem Schott, noch ohne Zeichen.
-    let private lock (b: MeshBuilder) (center: Vec3) side radius depth rimPaint facePaint =
+    /// Druckschleuse mit Dichtung, radialen Riegeln und austauschbarem Schott.
+    /// `medic` setzt das Hilfszeichen auf das Schott, sonst sitzt dort der Stern der Verwaltung.
+    let private dockDrum (b: MeshBuilder) (center: Vec3) side radius depth rimPaint facePaint medic =
         let out = Vec3.unitX * side
         let p d = center + out * (depth*d)
         for a,c,w,paint in [0.,0.43,1.,gunmetal;0.4,0.78,1.04,rimPaint;0.75,0.92,0.98,rubber
@@ -204,14 +196,8 @@ module CivicMeshes =
             let a = float i * Math.PI / 4.
             let radial = v 0. (cos a) (sin a)
             beam b (p 0.59+radial*radius) (p 1.05+radial*(radius*0.88)) (radius*0.076) steel
-
-    let private dockDrum (b: MeshBuilder) (center: Vec3) side radius depth rimPaint facePaint crossColor =
-        lock b center side radius depth rimPaint facePaint
-        let out = Vec3.unitX * side
-        let p d = center + out * (depth*d)
-        match crossColor with
-        | Some cc -> crossBadge b (p 1.03) Vec3.unitZ Vec3.up out (radius*0.55) 0.32 ivory cc
-        | None ->
+        if medic then aidSign b (p 1.03) Vec3.unitZ Vec3.up out (radius*0.55)
+        else
             tube b (p 1.02) (p 1.06) (radius*0.65) 16 goldTrim
             tube b (p 1.05) (p 1.08) (radius*0.56) 16 navy
             let tip a r = p 1.09 + v 0. (cos a) (sin a) * (r*radius)
@@ -495,7 +481,7 @@ module CivicMeshes =
                -78.,18.,-10.5,11.8; -71.,19.,-10.9,12.7; -36.,21.,-12.,13.
                32.,21.,-12.,13.; 61.,18.8,-10.6,12.2; 76.,15.,-8.5,10. |] l [3] true |> ignore
         canopy b [|-105.,5.4,1.35,3.8; -98.,10.4,4.,8.4; -91.,11.4,6.2,9.3|] ivory
-        crossBadge b (v 0. 12.98 -55.) Vec3.unitX Vec3.unitZ Vec3.up 11.6 0.32 whiteBand medRed
+        aidSign b (v 0. 12.98 -55.) Vec3.unitX Vec3.unitZ Vec3.up 11.6
         for s in sides do
             let x = s*21.
             // Laibungen und zwei getrennte Reihen kleiner Kabinenfenster.
@@ -507,7 +493,7 @@ module CivicMeshes =
                     let z = -30.65 + float i*3.7
                     b.Box(v (s*22.16) y z,v 0.14 1.51 1.58,glass)
                     if (i + int y)%3 <> 0 then b.Box(v (s*22.29) (y+0.92) z,v 0.05 0.22 1.23,warmWin)
-            dockDrum b (v (s*19.6) 0.4 18.) s 11.1 7.5 ivory ivory (Some medRed)
+            dockDrum b (v (s*19.6) 0.4 18.) s 11.1 7.5 ivory ivory true
             // Segmentierte Wärmetauscher an zwei durchgehenden Scharnieren.
             let p u z = v (s*(16.8+u*17.9)) (-9.3-u*8.6) z
             for z in [-22.;-4.;14.] do beam b (p 0. z) (p 1. z) 0.55 alloy
@@ -604,9 +590,7 @@ module CivicMeshes =
             for y in [-4.7;4.7] do beam b (v (s*8.2) (y*0.4) 37.) (v (s*12.6) y 47.) 2.1 gunmetal
             grille b (v (s*7.2) 9.72 -2.5) 1.5 5.2 6
         // An Backbord sitzt eine kleine zweite Schleuse, an Steuerbord der Sockel der großen.
-        let hatch = v -12.8 0.4 0.
-        lock b hatch -1. 5.9 4.3 ivory ivory
-        aidSign b (hatch - Vec3.unitX*(4.3*1.03)) Vec3.unitZ Vec3.up -Vec3.unitX (5.9*0.55)
+        dockDrum b (v -12.8 0.4 0.) -1. 5.9 4.3 ivory ivory true
         tube b (v 7.5 0. 0.) (v 12.7 0. 0.) 7.25 20 bone
         tube b (v 0. 9.2 7.) (v 0. 10.6 7.) 6.3 16 steel
         tube b (v 0. 10.3 7.) (v 0. 10.9 7.) 6.1 16 ivory
@@ -724,7 +708,7 @@ module CivicMeshes =
                 let d,e = strip x1
                 armor b [|a;c;e;d|] Vec3.up 0.13 color steel
             beam b (p 15. 16.) (p 30.5 23.2) 0.63 gunmetal
-            dockDrum b (v (s*13.8) 0. 7.) s 5.85 3.86 ivory navy None
+            dockDrum b (v (s*13.8) 0. 7.) s 5.85 3.86 ivory navy false
             for y in [-5.2;5.2] do beam b (v (s*10.5) 0. 42.) (v (s*16.) y 49.) 1.75 darkSteel
             grille b (v (s*6.2) 6.72 32.) 2.4 5.4 7
             searchlight b (v (s*1.25) -0.5 -68.8) 0.68
@@ -759,10 +743,10 @@ module CivicMeshes =
         b.Box(v 0. -0.5 -36.2,v 7.83 3.82 0.13,black)
         for i in -3..3 do b.Box(v 0. (float i-0.5) -36.47,v 7.24 0.40 0.22,slate)
         chevrons b (v -6.9 -5.7 -37.46) Vec3.unitX Vec3.up -Vec3.unitZ 9 1.52 0.81 ochre
-        crossBadge b (v 0. 7.13 -15.) Vec3.unitX Vec3.unitZ Vec3.up 5.6 0.31 whiteBand medRed
+        aidSign b (v 0. 7.13 -15.) Vec3.unitX Vec3.unitZ Vec3.up 5.6
         for s in sides do
             grappleArm b s (v (s*11.8) -0.5 -35.) (v (s*17.2) -0.5 -42.5) (v (s*13.5) -0.5 -49.3) -55.77 1.5 sarOrange
-            dockDrum b (v (s*15.8) 0. -11.) s 4.94 1.63 ivory ivory (Some medRed)
+            dockDrum b (v (s*15.8) 0. -11.) s 4.94 1.63 ivory ivory true
             let p z = v (s*17.8) -3.4 z
             tube b (p -4.8) (p 20.) 3.2 12 ochre
             tube b (p -5.4) (p -4.) 2.65 12 gunmetal
@@ -881,7 +865,7 @@ module CivicMeshes =
             armor b [|at u t;at w t;at w z;at u z|] Vec3.up 0.084 c darkSteel
         beam b q.[1] q.[2] 0.36 gunmetal
         let n = Vec3.normalize (v (s*0.62) (tip-root) 0.)
-        crossBadge b (at 0.57 0.435) (v (s*n.Y) (-abs n.X) 0.) Vec3.unitZ n ((tip-root)*0.167) 0.31 whiteBand medRed
+        aidSign b (at 0.57 0.435) (v (s*n.Y) (-abs n.X) 0.) Vec3.unitZ n ((tip-root)*0.167)
 
     let private fin (b: MeshBuilder) s x y z k paint =
         let p w h d = v (s*(x+w*k)) (y+h*k) (z+d*k)
@@ -913,7 +897,7 @@ module CivicMeshes =
             pod b (s*14.15) -1.57 5.4 7.72 0.83 steel bone
             fin b s 5.2 4.4 10.65 1. sarOrange
             // Seitenschott zur Übergabe der Kapsel.
-            dockDrum b (v (s*4.99) 0.38 -5.7) s 1.69 0.58 bone whiteBand (Some medRed)
+            dockDrum b (v (s*4.99) 0.38 -5.7) s 1.69 0.58 bone whiteBand true
         pedestals b nothelferGear
         lightBar b nothelferBar
         grille b (v 0. 2.96 7.2) 1.48 2.3 5
@@ -986,7 +970,7 @@ module CivicMeshes =
             for i in -3..3 do
                 b.Box(v (s*2.46) 0.11 (0.29+float i*0.218),v 0.05 0.325 0.048,gunmetal)
             grille b (v x 0.84 0.43) 0.24 0.63 6
-            crossBadge b (v x -0.04 -1.14) Vec3.unitX Vec3.up -Vec3.unitZ 0.285 0.32 whiteBand medRed
+            aidSign b (v x -0.04 -1.14) Vec3.unitX Vec3.up -Vec3.unitZ 0.285
             let shoulder = v (s*1.38) -0.45 -1.25
             let elbow = v (s*2.17) -1.06 -1.75
             let wrist = v (s*1.74) -1.32 -2.53
