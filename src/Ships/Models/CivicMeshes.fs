@@ -191,8 +191,10 @@ module CivicMeshes =
         for x0,x1,y0,y1 in [-arm,arm,-0.83,0.83; -0.83,-arm,-arm,arm; arm,0.83,-arm,arm] do
             b.PolygonOutward(quad x0 x1 y0 y1 0.051, origin - normal, crossColor)
 
-    /// Druckschleuse mit Dichtung, radialen Riegeln und austauschbarem Schott.
-    let private dockDrum (b: MeshBuilder) (center: Vec3) side radius depth rimPaint facePaint crossColor =
+    let private aidSign = IndustryMeshes.aidSign
+
+    /// Druckschleuse mit Dichtung, radialen Riegeln und austauschbarem Schott, noch ohne Zeichen.
+    let private lock (b: MeshBuilder) (center: Vec3) side radius depth rimPaint facePaint =
         let out = Vec3.unitX * side
         let p d = center + out * (depth*d)
         for a,c,w,paint in [0.,0.43,1.,gunmetal;0.4,0.78,1.04,rimPaint;0.75,0.92,0.98,rubber
@@ -202,6 +204,11 @@ module CivicMeshes =
             let a = float i * Math.PI / 4.
             let radial = v 0. (cos a) (sin a)
             beam b (p 0.59+radial*radius) (p 1.05+radial*(radius*0.88)) (radius*0.076) steel
+
+    let private dockDrum (b: MeshBuilder) (center: Vec3) side radius depth rimPaint facePaint crossColor =
+        lock b center side radius depth rimPaint facePaint
+        let out = Vec3.unitX * side
+        let p d = center + out * (depth*d)
         match crossColor with
         | Some cc -> crossBadge b (p 1.03) Vec3.unitZ Vec3.up out (radius*0.55) 0.32 ivory cc
         | None ->
@@ -532,6 +539,84 @@ module CivicMeshes =
         engines b aesculapDrives ivory medRed ionAmber
         navLights b aesculapLights 0.64
         b.Build()
+
+    // »Martha« · 122 m. Kleines Sanitätsschiff aus Silex' Rettung, gleiche Bauart wie die Aesculap.
+    // Die große Schleuse an Steuerbord setzt RescueModels an. Kein Teil ragt über X = 18 hinaus.
+    let marthaDrives =
+        [| for x in [-12.6;12.6] do for y in [-4.7;4.7] -> v x y 61.,3.4 |]
+    let marthaLights = [| for s in sides -> v (s*12.4) 0.8 36.5 |]
+    let marthaBar = v 0. 10.9 -15.,1.7
+
+    let private marthaName = "MARTHA"
+    /// Blockbuchstaben als Striche: von und bis, im Kasten 0,62 × 1.
+    let private strokes letter =
+        match letter with
+        | 'M' -> [0.,0.,0.,1.;0.62,0.,0.62,1.;0.,1.,0.31,0.42;0.31,0.42,0.62,1.]
+        | 'A' -> [0.,0.,0.,1.;0.62,0.,0.62,1.;0.,1.,0.62,1.;0.,0.46,0.62,0.46]
+        | 'R' -> [0.,0.,0.,1.;0.,1.,0.62,1.;0.62,1.,0.62,0.5;0.,0.5,0.62,0.5;0.24,0.5,0.62,0.]
+        | 'T' -> [0.31,0.,0.31,1.;0.,1.,0.62,1.]
+        | _ -> [0.,0.,0.,1.;0.62,0.,0.62,1.;0.,0.5,0.62,0.5]
+
+    let internal martha (b: MeshBuilder) =
+        let l = { Deck=ivory; Flank=bone; Worn=slate; Band=medRed }
+        plated b
+            [| -61.,2.8,-2.2,0.9; -55.,7.1,-4.9,3.7; -46.,10.6,-6.9,7.2
+               -41.,11.8,-7.7,8.4; -12.,12.9,-8.6,9.3; 14.,12.9,-8.6,9.3
+               34.,12.2,-8.,8.8; 45.,9.4,-6.4,7.2 |] l [3;7] true |> ignore
+        canopy b [|-59.3,3.1,0.85,2.4; -55.,6.1,2.5,5.2; -50.4,6.9,4.1,6.6|] ivory
+        aidSign b (v 0. 9.42 -29.) Vec3.unitX Vec3.unitZ Vec3.up 6.6
+        for s in sides do
+            // Krankenzimmer zwischen dem roten Band und der Schleuse: glatte Bordwand, zwei Fensterreihen.
+            let wall y z lift = v (s*(11.8+(z+41.)*0.0379+0.22+lift)) y z
+            let cover = [|wall -5.4 -40.2 0.28;wall -5.4 -8.6 0.28;wall 5.05 -8.6 0.28;wall 5.05 -40.2 0.28|]
+            b.PolygonOutward(cover,v 0. 0. -24.,ivory)
+            for y in [-5.4;5.05] do beam b (wall y -40.2 0.18) (wall y -8.6 0.18) 0.22 darkSteel
+            for z in [-40.2;-8.6] do beam b (wall -5.4 z 0.18) (wall 5.05 z 0.18) 0.22 darkSteel
+            for y in [-3.1;0.3] do
+                let p z lift dy = wall (y+dy) z lift
+                b.PolygonOutward([|p -38. 0.34 -1.35;p -10.5 0.34 -1.35;p -10.5 0.34 1.35;p -38. 0.34 1.35|],v 0. 0. -24.,gunmetal)
+                for i in 0..7 do
+                    let z = -36.9 + float i*3.42
+                    let pane dz dy lift color =
+                        b.PolygonOutward([|p (z-dz) lift -dy;p (z+dz) lift -dy;p (z+dz) lift dy;p (z-dz) lift dy|],v 0. 0. -24.,color)
+                    pane 1.32 1.04 0.40 (if (i*5+int y)%4 = 1 then glass else warmWin)
+                    pane 0.07 1.04 0.44 gunmetal
+            let stripe = [|wall -5.2 -38. 0.36;wall -5.2 -10.5 0.36;wall -4.72 -10.5 0.36;wall -4.72 -38. 0.36|]
+            b.PolygonOutward(stripe,v 0. 0. -24.,medRed)
+            // Name in Leserichtung, an Steuerbord also vom Heck zum Bug.
+            let h = 2.15
+            let first = if s > 0. then -17.6 else -31.8
+            marthaName |> Seq.iteri (fun i letter ->
+                let at x y = wall (2.45+y*h) (first-s*(float i*0.98+x)*h*1.12) 0.40
+                for x0,y0,x1,y1 in strokes letter do
+                    let a,c = Vec3(x0,y0,0.),Vec3(x1,y1,0.)
+                    let along = Vec3.normalize (c-a)
+                    let side = Vec3(-along.Y,along.X,0.)*0.085
+                    let a,c = a-along*0.085,c+along*0.085
+                    let corner (q: Vec3) = at q.X q.Y
+                    b.PolygonOutward([|corner (a-side);corner (c-side);corner (c+side);corner (a+side)|],v 0. 0. -24.,medRed))
+            // Rettungskapseln mit Spannbügeln unter den Krankenzimmern.
+            for z in [-35.;-24.;-13.2] do
+                let p dz = v (s*10.9) -7.15 (z+dz)
+                tube b (p -4.4) (p 4.4) 1.55 10 bone
+                for dz in [-2.7;2.7] do tube b (p (dz-0.5)) (p (dz+0.5)) 1.72 10 sarOrange
+            aidSign b (v (s*13.32) 0.5 19.) (-Vec3.unitZ*s) Vec3.up (Vec3.unitX*s) 4.3
+            for y in [-4.7;4.7] do beam b (v (s*8.2) (y*0.4) 37.) (v (s*12.6) y 47.) 2.1 gunmetal
+            grille b (v (s*7.2) 9.72 -2.5) 1.5 5.2 6
+        // An Backbord sitzt eine kleine zweite Schleuse, an Steuerbord der Sockel der großen.
+        let hatch = v -12.8 0.4 0.
+        lock b hatch -1. 5.9 4.3 ivory ivory
+        aidSign b (hatch - Vec3.unitX*(4.3*1.03)) Vec3.unitZ Vec3.up -Vec3.unitX (5.9*0.55)
+        tube b (v 7.5 0. 0.) (v 12.7 0. 0.) 7.25 20 bone
+        tube b (v 0. 9.2 7.) (v 0. 10.6 7.) 6.3 16 steel
+        tube b (v 0. 10.3 7.) (v 0. 10.9 7.) 6.1 16 ivory
+        dome b (v 0. 10.9 7.) 5.7 tealGlass
+        b.Box(v 0. 9.9 -15.,v 2.2 0.55 0.8,steel)
+        lightBar b marthaBar
+        bridge b 0. 9.7 27.5 0.66 l
+        driveBlock b 43. 55. 9.6 5.6 steel
+        engines b marthaDrives ivory medRed ionAmber
+        navLights b marthaLights 0.42
 
     // 2. »Orbital-San« · 192 m. Durchgehender Weg von der Schaufel über das
     // gegenläufige Walzenpaar in die Presse und zu den sechs Wechselcontainern.

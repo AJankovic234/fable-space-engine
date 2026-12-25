@@ -19,7 +19,7 @@ module DialogueUi =
 
     // Das Dialogelement ist unabhängig von den Stationstabs. Beim Aktualisieren
     // des Markts nur den Einstieg ersetzen, keine weiteren Handler anhängen.
-    let refresh (page: DockDialogue.Page option) onOpen choose =
+    let refresh (page: DockDialogue.Page option) onOpen onLeave choose =
         let start = element "dialogue-start"
         start.hidden <- page.IsNone
         match page with
@@ -31,6 +31,9 @@ module DialogueUi =
             start.setAttribute ("data-portrait", page.Portrait)
             (element "dialogue-label").textContent <- page.Label
             let close () : unit = root?close()
+            let leave () =
+                onLeave ()
+                close ()
             let answer index =
                 if visible () && index >= 0 && index < page.Replies.Length then
                     let reply = page.Replies.[index]
@@ -58,7 +61,8 @@ module DialogueUi =
                 if not (visible ()) then root?showModal() |> ignore
                 heading.focus()
                 root.scrollTop <- 0.
-            (element "dialogue-later").onclick <- fun _ -> close ()
+            (element "dialogue-later").onclick <- fun _ -> leave ()
+            root?oncancel <- fun _ -> onLeave ()
             // Ziffern am Dock kaufen sonst Ausrüstung. Nur Tastendrücke
             // abfangen, Keyup muss bereits gehaltene Tasten freigeben können.
             root.onkeydown <- fun key ->
@@ -70,7 +74,7 @@ module DialogueUi =
                         if not key.repeat then answer (int key.key - 1)
                     | "Escape" ->
                         key.preventDefault()
-                        close ()
+                        leave ()
                     | _ -> ()
             start.onclick <- fun _ -> onOpen (); render ()
             if visible () then render ()

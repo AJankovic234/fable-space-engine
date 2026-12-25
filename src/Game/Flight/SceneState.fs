@@ -118,9 +118,10 @@ type internal Scene =
       mutable Wake: WakeState option
       mutable Rescue: SilexRescue.State option
       RescueTransport: Lazy<InstanceBatch>
+      RescueClinic: Lazy<InstanceBatch>
+      RescueDebris: Lazy<InstanceBatch>
       RescueCabin: Lazy<InstanceBatch>
       RescueCollar: Lazy<InstanceBatch>
-      RescueTug: Lazy<InstanceBatch>
       Ocelot: Lazy<InstanceBatch>
       OcelotStand: Lazy<InstanceBatch>
       /// Claire im Raumanzug, dazu Schleuse und Kanzel im offenen Zustand für ihren Raumgang.

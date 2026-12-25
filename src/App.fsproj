@@ -299,6 +299,8 @@
     <Compile Include="Game/Training/CombatLab.fs" />
     <Compile Include="UI/CombatLabView.fs" />
     <Compile Include="Story/SilexRescue.fs" />
+    <Compile Include="Story/RescueRadio.fs" />
+    <Compile Include="Story/RescueHunter.fs" />
     <Compile Include="Story/Silex/SuitForge.fs" />
     <Compile Include="Story/Silex/SilexSuit.fs" />
     <Compile Include="Story/Silex/SilexPortrait.fs" />

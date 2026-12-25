@@ -1,12 +1,37 @@
 module internal SpaceEngine.RescueFlight
 
 open SpaceEngine
+open Fable.Core.JsInterop
 open SpaceEngine.SceneState
 open SpaceEngine.FlightState
 open SpaceEngine.DockSession
 open SpaceEngine.MissionFlow
 
 module R = SilexRescue
+module Radio = RescueRadio
+module Hunter = RescueHunter
+
+let mutable private lastVoice = ""
+
+let private stopVoice () =
+    lastVoice <- ""
+    let api = PrologueAudio.prologAudio ()
+    if not (isNull api) then api?stopVoice()
+
+let private warmVoices () =
+    let api = PrologueAudio.prologAudio ()
+    if not (isNull api) then
+        for id,_,_,_,_,_ in Radio.voiceClips do api?warm(id)
+
+let private syncVoice (scene: Scene) (s: R.State) =
+    if not scene.Sound.Muted then
+        let api = PrologueAudio.prologAudio ()
+        if not (isNull api) then
+            match Radio.voiceOf s with
+            | Some (id,pan,clean,net) when id <> lastVoice ->
+                lastVoice <- id
+                api?tryVoice(id,pan,clean,net)
+            | _ -> ()
 
 let private snap (scene: Scene) =
     let ship = scene.World.Player
@@ -18,74 +43,97 @@ let private snap (scene: Scene) =
         scene.Camera.ChaseOffset <- Vec3(0.,4.7,21.)
     Camera.snap scene.Camera ship.Position ship.Rotation
 
-let start (scene: Scene) =
+/// Vier fliegt selbst hin. Nach der Zusage bleibt das Schiff, wo es ist, samt Fahrt und Richtung.
+let start (scene: Scene) briefed =
     clearScreen scene
+    stopVoice ()
+    warmVoices ()
+    let ship = scene.World.Player
+    if not briefed then
+        // Einstieg ohne Probeflug: Kestrel im Rücken, Nase zur Marke.
+        let dock = (currentSector scene).Outpost.Position
+        let course = Vec3.normalize (R.transport-dock)
+        Ship.reset ship (dock + course*320. + Vec3.unitY*40.) (Quat.lookRotation course Vec3.up)
+        ship.Controls.Throttle <- 0.6
+    ship.Hull <- ship.MaxHull
+    ship.Shield <- ship.MaxShield
+    ship.ShieldDelay <- 0.
     scene.School.Step <- FlightSchool.Off
-    scene.Rescue <- Some (R.create ())
+    scene.Rescue <- Some { R.create () with Briefed = briefed; Origin = ship.Position; Course = ship.Rotation }
     scene.Crew.Home <- Some (currentSector scene).Id
-    scene.Camera.Mode <- Chase
     scene.Input.UiMode <- false
     scene.Hud.RadioTime <- 0.
     scene.Hud.BannerTime <- 0.
     scene.Hud.RewardTime <- 0.
     scene.MatchSpeed <- false
-    Ship.reset scene.World.Player R.start Quat.identity
-    scene.World.Player.Controls.Throttle <- 0.34
-    snap scene
+    if not briefed then
+        scene.Camera.Mode <- Chase
+        snap scene
     setState scene States.playing
 
+/// Frischer Anlauf nach einem Verlust, ohne Trümmer und Schüsse von vorhin.
+let private wipe (scene: Scene) =
+    let world = scene.World
+    Squadron.reset scene.Squadron world
+    world.Particles.Count <- 0
+    world.Breakups.Clear()
+    world.Lasers.Count <- 0
+    world.Events.Clear()
+    world.Enemies.[0].Alive <- false
+    Missiles.reload scene.Missiles
+    Hud.resetImpacts scene.Hud
+    scene.BoostReserve <- 1.
+    scene.BoostLocked <- false
+
+/// Anfang des Abschnitts, in dem Vier verunglückt ist. Umsteigen und Zelle neun wiederholen sich nie.
+let private resume (scene: Scene) (s: R.State) =
+    wipe scene
+    let ship = scene.World.Player
+    if s.Retry = R.Haul then Ship.reset ship (R.berth ship.ObbHalf.X R.transport) Quat.identity
+    else Ship.reset ship s.Origin s.Course
+    Radio.silence s
+    stopVoice ()
+    R.enter s s.Retry
+    snap scene
+    Sound.uiConfirm scene.Sound
+
+/// Das leere Modul bleibt an der Martha. Ab hier fliegt das Schiff wieder frei, und der Käfer kommt.
 let private release (scene: Scene) (s: R.State) =
     let world = scene.World
     let player = world.Player
-    if s.Phase = R.Lost then
-        // Retry at the coupling, never replay the two-minute transfer.
-        Squadron.reset scene.Squadron world
-        world.Particles.Count <- 0
-        world.Breakups.Clear()
-        world.Lasers.Count <- 0
-        world.Events.Clear()
-        Ship.reset player (R.berth player.ObbHalf.X R.eight) Quat.identity
-        Missiles.reload scene.Missiles
-        Hud.resetImpacts scene.Hud
-        scene.BoostReserve <- 1.
-        scene.BoostLocked <- false
+    let retry = s.Phase = R.Lost
+    let clock = if retry then R.evacuation else R.skirmish s
+    R.detach s player
+    if retry then
+        wipe scene
+        Ship.reset player (R.berth player.ObbHalf.X R.clinic) Quat.identity
+        player.Shield <- player.MaxShield * (1.-R.shieldCost s)
     scene.Crew.Members.[0].XP <- 0
     scene.Crew.Rescued <- Some true
     scene.Crew.Wing <- 0
-    player.Shield <- player.MaxShield * (1.-R.shieldCost s)
-    if s.Cell = R.Cut then player.ShieldDelay <- player.ShieldRechargeDelay
     CrewFlight.launch scene
     let wing = world.Wingman.Value
-    Ship.reset wing (R.wingAt R.evacuation) (R.wingRotation R.evacuation)
+    Ship.reset wing (R.wingAt clock) (R.wingRotation clock)
     wing.Systems.Enabled <- true
+    Hunter.coldStart s wing
     let bug = world.Enemies.[0]
     let brain = scene.Brains.[0]
     brain.Role <- EnemyRole.Gunship
-    EnemyProfiles.configure bug brain.Role 1
-    bug.ObbHalf <- ShipHardpoints.kharObbHalf
-    bug.ObbCenter <- ShipHardpoints.kharObbCenter
-    bug.Radius <- ShipHardpoints.kharRadius
-    bug.GunLeft <- ShipHardpoints.kharGunLeft
-    bug.GunRight <- ShipHardpoints.kharGunRight
-    bug.MaxHull <- 220.
-    bug.MaxShield <- 34.
-    bug.CruiseSpeed <- 69.
-    bug.LaserDamage <- 6.
-    bug.FireInterval <- 0.34
-    let initial = R.bugAt R.evacuation
-    Ship.reset bug initial (Quat.lookRotation (player.Position-initial) Vec3.up)
+    Hunter.arm bug
+    Ship.reset bug (R.bugAt clock) (R.bugRotation clock)
     bug.Shield <- R.openingShield s bug.MaxShield
     if s.Reacquired then bug.ShieldDelay <- bug.ShieldRechargeDelay
-    AI.reset brain bug initial
-    player.Controls.Throttle <- 0.38
-    player.Velocity <- Vec3(6.,0.,-7.)
+    AI.reset brain bug bug.Position
+    Hunter.engage s
+    player.Controls.Throttle <- 0.45
+    player.Velocity <- Vec3(5.,8.,-9.)
     scene.Patrol <- [|brain.Role|]
     scene.Phase <- States.fighting
     scene.Spawned <- 1
     scene.EnemiesAlive <- 1
     scene.Hud.Target <- 0
     scene.Hud.ManualLock <- true
-    s.BreakAway <- 0.
+    Radio.silence s
     R.enter s R.Defend
     snap scene
     Sound.uiConfirm scene.Sound
@@ -102,14 +150,16 @@ let private finalApproach (world: World) time =
         ship.Position <- approachPoint (R.landingAt time)
         ship.Rotation <- DuelArena.hangarRotation * R.landingRotation time)
 
-let private home (scene: Scene) s =
+/// Den langen Rückweg kürzt der Anflug auf Hangar 04 ab. Was noch gesagt wird, läuft weiter.
+let private home (scene: Scene) (s: R.State) =
+    s.DockCallAt <- Radio.remaining s
     clearScreen scene
     scene.World.Particles.Count <- 0
     scene.World.Breakups.Clear()
     GpuParticles.clear scene.GpuParticles
     let player = scene.World.Player
     let hull,shield = player.Hull,player.Shield
-    Ship.reset player (approachPoint (Vec3(5.,3.,166.))) DuelArena.hangarRotation
+    Ship.reset player (approachPoint (R.carrierAt 0.)) DuelArena.hangarRotation
     player.Hull <- hull
     player.Shield <- shield
     CrewFlight.launch scene
@@ -120,15 +170,15 @@ let private home (scene: Scene) s =
     R.enter s R.Home
     scene.Camera.Mode <- Chase
     snap scene
-    Sound.jumpGate scene.Sound
 
 let private action (scene: Scene) (s: R.State) =
     match s.Phase with
-    | R.Release | R.Lost -> release scene s
+    | R.Release -> release scene s
+    | R.Lost -> if s.Retry = R.Defend then release scene s else resume scene s
     | R.Home ->
+        stopVoice ()
         let port = (currentSector scene).Outpost
         let ship = scene.World.Player
-        R.detach s ship
         let dock = port.Position + Vec3(0.,0.,port.DockRadius - 5.)
         ship.Position <- dock
         ship.PrevPosition <- dock
@@ -141,9 +191,10 @@ let private action (scene: Scene) (s: R.State) =
         let crewTab = Browser.Dom.document.getElementById "tab-crew"
         crewTab.click ()
         crewTab.focus ()
-        scene.Shop.Notice.textContent <- "24 gerettet · Silex hat die AETHER Ocelot in Hangar 04 abgestellt."
+        scene.Shop.Notice.textContent <- "Alle 24 gerettet · Silex hat ihre AETHER Ocelot in Hangar 04 abgestellt."
         scene.SaveDirty <- true
     | _ when R.dock s scene.World.Player ->
+        Radio.silence s
         scene.MatchSpeed <- false
         scene.Camera.OpticsActive <- false
         Sound.dockOpen scene.Sound
@@ -180,18 +231,17 @@ let beforeStep (scene: Scene) (s: R.State) dt =
     let world = scene.World
     let ship = world.Player
     match s.Phase with
-    | R.Seven | R.Eight ->
-        let port = if s.Phase = R.Seven then R.seven else R.eight
+    | R.Outbound | R.Haul ->
+        let port = R.port s
         let distance = R.distanceToPort ship port
         let closing = Vec3.dot ship.Velocity (R.berth ship.ObbHalf.X port-ship.Position)
         let catchDistance = min 76. (32.+ Vec3.length ship.Velocity / max 1. ship.BrakeDamping)
-        if R.onDockSide ship && distance < catchDistance && closing >= 0. then
+        if R.onDockSide ship port && distance < catchDistance && closing >= 0. then
             ship.Controls.Throttle <- 0.
             ship.Controls.Boost <- false
             ship.Controls.Brake <- true
     | R.Defend | R.Withdraw ->
-        let enemy = world.Enemies.[0]
-        if enemy.Alive then R.pursue s ship enemy dt
+        if world.Enemies.[0].Alive then Hunter.steer s world dt
     | _ ->
         stop ship
         world.Wingman |> Option.iter stop
@@ -203,16 +253,28 @@ let beforeStep (scene: Scene) (s: R.State) dt =
             ship.Rotation <- q
 
 let afterStep (world: World) (s: R.State) =
-    if not (R.anchored s) then
-        R.separate world.Player
-        world.Wingman |> Option.iter R.separate
-        if world.Enemies.[0].Alive then R.separate world.Enemies.[0]
+    if R.flying s then
+        let halfWidth = world.Player.ObbHalf.X
+        R.separate s halfWidth world.Player
+        world.Wingman |> Option.iter (R.separate s halfWidth)
+        let bug = world.Enemies.[0]
+        if bug.Alive then R.separate s halfWidth bug
+        if s.Phase = R.Defend || s.Phase = R.Withdraw then Hunter.settle s bug
+        Hunter.absorb world
 
 let tracking (scene: Scene) (s: R.State) =
     R.canTrack s && Input.fire scene.Input
 
+let private lose (scene: Scene) (s: R.State) retry =
+    s.Retry <- retry
+    Radio.silence s
+    R.enter s R.Lost
+    scene.World.Enemies.[0].Alive <- false
+    scene.World.Lasers.Count <- 0
+
 let update (scene: Scene) (s: R.State) dt =
     let world = scene.World
+    let ship = world.Player
     let previous = s.Phase
     let found = s.Reacquired
     let before = s.Cell
@@ -220,24 +282,25 @@ let update (scene: Scene) (s: R.State) dt =
     if not found && s.Reacquired then Sound.targetLock scene.Sound
     R.advance s dt
     if before <> R.Cut && s.Cell = R.Cut then Sound.shieldBreak scene.Sound
-    if s.Cell = R.Cut && (s.Phase = R.Evacuate || s.Phase = R.Release) then
-        world.Player.Shield <- world.Player.MaxShield * (1.-R.shieldCost s)
-        world.Player.ShieldDelay <- world.Player.ShieldRechargeDelay
+    // Der Schneider hat den Schild angezapft. Er lädt erst wieder, wenn das Modul ab ist.
+    if s.Cell = R.Cut && R.hasModule s then
+        ship.Shield <- min ship.Shield (ship.MaxShield * (1.-R.shieldCost s))
+        ship.ShieldDelay <- ship.ShieldRechargeDelay
     if previous <> s.Phase then
         Sound.uiConfirm scene.Sound
-        if s.Phase = R.Transfer then R.attach s world.Player
-        if s.Phase = R.Eight then
-            world.Player.Velocity <- Vec3(2.5,0.,-1.5)
+        Radio.silence s
+        if s.Phase = R.Transfer then R.attach s ship
+        if s.Phase = R.Haul then
+            ship.Velocity <- Vec3(2.5,0.,-1.5)
             snap scene
-    if s.Phase = R.Home && s.Time >= R.pickupAt && s.Bare.IsSome then
-        R.detach s world.Player
-        Sound.uiConfirm scene.Sound
+    if R.glimpse s ship then Sound.tailWarning scene.Sound
+    Radio.advance s world dt
+    syncVoice scene s
     match s.Phase with
-    | R.Defend | R.Withdraw when not world.Player.Alive || not (world.Wingman |> Option.exists (fun wing -> wing.Alive)) ->
-        R.enter s R.Lost
-        world.Enemies.[0].Alive <- false
-        world.Lasers.Count <- 0
-    | R.Defend when R.pressured world.Enemies.[0] ->
+    | R.Outbound | R.Haul when not ship.Alive -> lose scene s s.Phase
+    | R.Defend | R.Withdraw when not ship.Alive || not (world.Wingman |> Option.exists (fun wing -> wing.Alive)) ->
+        lose scene s R.Defend
+    | R.Defend when Hunter.beaten s ->
         R.enter s R.Withdraw
         scene.Phase <- States.salvaging
         scene.Hud.Target <- -1
@@ -247,6 +310,6 @@ let update (scene: Scene) (s: R.State) dt =
             w.Target <- -1
             w.Order <- Wingman.Order.FormUp)
     | R.Withdraw ->
-        if s.Time > 4. then world.Enemies.[0].Alive <- false
-        if R.clearOfWrecks world.Player.Position then home scene s
+        if s.Time > 10. then world.Enemies.[0].Alive <- false
+        if R.homeward ship.Position then home scene s
     | _ -> ()

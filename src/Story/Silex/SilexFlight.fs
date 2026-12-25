@@ -3,7 +3,7 @@ namespace SpaceEngine
 // =====================================================================================
 //  SilexFlight.fs  -  Der Raumgang zum Begleitjäger, Sekunde für Sekunde
 //
-//  Weg und Funk stehen in SilexRescue. Hier liegt, was man dabei sieht: Schott und Kanzel,
+//  Der Weg steht in SilexRescue, der Funk in RescueRadio. Hier liegt, was man dabei sieht: Schott und Kanzel,
 //  Drehung und Haltung, Kaltgasstöße und Kamera. Alles hängt nur von der Uhr der
 //  Evakuierung ab, jeder Moment lässt sich einzeln prüfen.
 // =====================================================================================
@@ -140,7 +140,7 @@ module SilexFlight =
             // Rückwärts vor ihr her: erst das Schott, dann ihr Gesicht.
             let u = R.ease ((t - 71.2) / 3.0)
             let away = aside (Vec3(0.95 - 0.35 * u, 0.10 - 0.42 * u, -4.5 + 1.75 * u))
-            let hatchway = R.modulePort halfWidth R.eight + Vec3(2.0, 0.05, 0.)
+            let hatchway = R.modulePort halfWidth R.clinic + Vec3(2.0, 0.05, 0.)
             let lead = Vec3.lerp hatchway suit (R.ease ((t - 70.9) / 1.4))
             let eye = Vec3.lerp (hatchway + Vec3(3.9, 0.35, -2.5)) (suit + away) (R.ease ((t - 70.9) / 1.6))
             eye, lead + aside (Vec3(-0.10 * u, 0.20 - 0.02 * u, -0.45 * u)), 0.70 - 0.12 * u

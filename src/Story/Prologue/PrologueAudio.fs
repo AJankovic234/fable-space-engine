@@ -649,7 +649,9 @@ module internal PrologueAudio =
         window.__space2601PrologAudio = api;
         return api;
     })()""")>]
-    let private prologAudio () : obj = jsNative
+    let private createApi () : obj = jsNative
+
+    let prologAudio () = createApi ()
 
     let playAudioCues (s: PrologueState) (sound: SoundEngine) =
         let api = prologAudio ()

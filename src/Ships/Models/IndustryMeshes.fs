@@ -72,6 +72,24 @@ module IndustryMeshes =
         let section = ProceduralMeshes.ring(sides,0.0,0.0,0.0,radius,radius) |> Array.map (fun p -> start + across*p.X + up*p.Y)
         b.Loft([|section; Array.create sides tip|],true,false,color)
 
+    /// Das Zeichen für Medizin und Rettung: weißes Kreuz auf Grün, wie auf Erste-Hilfe-Schildern.
+    /// Ein rotes Kreuz auf Weiß ist geschützt (§ 125 OWiG), ein weißes auf Rot ebenso.
+    let internal aidGreen = MeshColor.rgb 0.017 0.212 0.084
+    let internal aidWhite = MeshColor.rgb 0.567 0.550 0.51
+
+    /// Nur das Kreuz, für einen Grund, der schon grün ist. `reach` ist die Länge eines Arms ab der Mitte.
+    let internal aidCross (b: MeshBuilder) (origin: Vec3) (across: Vec3) (up: Vec3) (normal: Vec3) reach =
+        let p x y = origin + (across*x + up*y)*reach
+        let arm = 0.37
+        for x0,x1,y0,y1 in [-arm,arm,-1.,1.; -1.,-arm,-arm,arm; arm,1.,-arm,arm] do
+            b.PolygonOutward([|p x0 y0; p x1 y0; p x1 y1; p x0 y1|], origin - normal, aidWhite)
+
+    /// Erhabenes grünes Schild mit weißem Kreuz. `size` ist die halbe Kante.
+    let internal aidSign (b: MeshBuilder) (origin: Vec3) (across: Vec3) (up: Vec3) (normal: Vec3) size =
+        let corner x y = origin + (across*x + up*y)*size
+        armor b [|corner -1. -1.; corner 1. -1.; corner 1. 1.; corner -1. 1.|] normal (size*0.042) aidGreen steel
+        aidCross b (origin + normal*(size*0.051)) across up normal (size*0.80)
+
     let internal globe (b: MeshBuilder) (c: Vec3) radius color =
         let rings =
             [| for k in 0..8 ->

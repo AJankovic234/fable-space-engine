@@ -86,7 +86,7 @@ test('she passes the open hatch in the middle and clears even the widest hull',(
   assert.ok(Walk.hatch(70.9)>.99 && Walk.hatch(72.6)>.99);
   assert.equal(Walk.hatch(79),0);
   for(const half of hulls){
-    const port=R.modulePort(half,R.eight);
+    const port=R.modulePort(half,R.clinic);
     assert.equal(Walk.visible(Walk.opening-.01),false);
     for(let t=Walk.opening;t<77;t+=1/60){
       const body=at(half,t),inside=[head(body.get(Figure.head)),body.get(Figure.pelvis).p,point(body.get(Figure.chest),0,.2,.2)];

@@ -6,7 +6,13 @@ open SpaceEngine.HudDrawing
 open SpaceEngine.FlightEffects
 
 module R = SilexRescue
+module Radio = RescueRadio
 module Walk = SilexFlight
+
+let private GreenSoft = "rgba(150, 240, 190, 0.62)"
+
+/// Wo der Name einer Marke steht. Liegen Ziele hintereinander, weichen die Namen einander aus.
+type private Label = Auto | Below | Beside
 
 /// Niemand schaut gerade selbst durch Cockpit, Optik oder freie Kamera.
 let private directed (scene: Scene) =
@@ -32,6 +38,8 @@ let frame (scene: Scene) (s: R.State) =
         cam.Position <- eye
         cam.Rotation <- Quat.lookRotation (point-eye) Vec3.up
         cam.Fov <- fov
+    // Um breite Schiffe herum braucht jede Aufnahme mehr Abstand.
+    let size = if ship.ObbHalf.X > 3. then 1.75 else 1.
     if RescueFlight.tracking scene s then
         let eye = ship.Position + Vec3(1.,ship.ObbHalf.Y+2.+12.*R.ease ((t-23.)/4.),-3.)
         let contact = R.bugAt t
@@ -42,14 +50,14 @@ let frame (scene: Scene) (s: R.State) =
         | R.Home ->
             let point = RescueFlight.approachPoint
             let wing = R.landingAt t
-            if t < 1.6 then
-                let f = R.ease (t/12.)
-                follow (point (Vec3(24.-14.*f,16.-4.*f,205.-108.*f))) (point (Vec3(-5.,2.,65.-46.*f))) 0.88
+            if t < 4. then
+                // Hinter den dreien her, Kestrel voraus.
+                let u = R.ease (t/4.)
+                follow (point (Vec3(31.-8.*u,25.-5.*u,436.-44.*u))) (point (Vec3(-20.,-1.,150.))) 0.80
             elif t < 7.5 then
-                let pod,tug = R.handoff ship.ObbHalf.X t
-                let wide = ship.ObbHalf.X > 3.
-                let eye = R.carrierAt t + (if wide then Vec3(-16.,6.,36.) else Vec3(-13.,4.5,23.))
-                follow (point eye) (point (Vec3.lerp pod tug 0.43)) 0.87
+                // Vom Tor aus: Vier und Silex kommen herein, dahinter die Martha.
+                let u = R.ease ((t-4.)/3.5)
+                follow (point (Vec3(27.-5.*u,2.+2.*u,58.))) (point (Vec3(-24.,4.,190.))) 0.86
             elif t < 15.5 then
                 let u = R.ease ((t-7.5)/8.)
                 let eye = point (Vec3(-11.+10.*u,7.-4.*u,wing.Z+26.))
@@ -58,23 +66,32 @@ let frame (scene: Scene) (s: R.State) =
                 let u = R.ease ((t-15.5)/(R.landingDuration-15.5))
                 let eye = point (Vec3(-4.9,2.25,4.-5.7*u))
                 follow eye (point (wing+Vec3(0.,0.12,0.45))) 0.67
-        | R.Seven when s.Inspected && R.inspecting s ship && Input.isDown scene.Input GameAction.GhostPulse ->
+        | R.Outbound when s.Inspected && R.inspecting s ship && Input.isDown scene.Input GameAction.GhostPulse ->
             follow (R.abandoned + Vec3(-10.,6.,4.)) R.abandoned 0.9
-        | R.AlignSeven | R.AlignEight ->
-            let port = if s.Phase = R.AlignSeven then R.seven else R.eight
-            let pod = R.modulePort ship.ObbHalf.X port
+        | R.AlignModule | R.AlignClinic ->
+            let pod = R.modulePort ship.ObbHalf.X (R.port s)
             let f = R.ease (t/s.AlignTime)
             let focus = Vec3.lerp ship.Position pod (0.25 + 0.52*f)
             let extra = (if ship.ObbHalf.X > 3. then 15. else 0.) + 0.42*Vec3.distance pod ship.Position
             follow (focus+Vec3(6.+extra,4.-6.*f,15.+extra)) focus 0.82
+        | R.Transfer when t >= 15.8 && t < R.freedAt s ->
+            // Zelle neun: vergittertes Fenster vorn, das Modul dahinter. Im Hochformat zählt nur das Fenster.
+            let u = R.ease ((t-15.8)/22.)
+            let aside = if Renderer.aspect scene.Renderer < 1. then 1.2 else 5.5
+            follow (RescueModels.cellNine+R.transport+Vec3(15.+3.*u,3.4-1.2*u,-17.+4.*u))
+                   (RescueModels.cellNine+R.transport+Vec3(1.,-0.4,aside)) 0.80
+        | R.Transfer ->
+            let p = R.modulePort ship.ObbHalf.X R.transport
+            let u = if t < 15.8 then R.ease (t/15.8) else R.ease ((t-R.freedAt s)/8.5)
+            if t < 15.8 then follow (p+Vec3(7.+9.*u,-1.+5.*u,16.-9.*u)*size) p 0.84
+            else follow (p+Vec3(17.-6.*u,6.-3.*u,-12.+3.*u)*size) p 0.80
         | R.Evacuate when t < 16. ->
             let u = R.ease (t/16.)
-            let pod = R.modulePort ship.ObbHalf.X R.eight
-            let size = if ship.ObbHalf.X > 3. then 1.75 else 1.
+            let pod = R.modulePort ship.ObbHalf.X R.clinic
             follow (pod + Vec3(10.+11.*u,-2.+9.*u,17.-22.*u)*size) pod 0.89
         | R.Evacuate when t >= 44. && t < 62. ->
             // Zweiter Anflug quer über den Bug, auch ohne gehaltene Peiltaste.
-            let eye = R.eight + Vec3(2.,21.,-43.)
+            let eye = R.clinic + Vec3(2.,21.,-43.)
             follow eye (R.bugAt t) 0.32
         | R.Evacuate when t >= 70. && t < R.readerAt ->
             let eye, focus, fov = Walk.shotAt ship.ObbHalf.X t
@@ -85,7 +102,7 @@ let frame (scene: Scene) (s: R.State) =
             follow (R.fighterSeat + Vec3(-7.5,5.6,3.)) R.fighterSeat 0.87
         | R.Evacuate when t >= R.breakAt ->
             let u = R.ease ((t-R.breakAt)/(R.evacuation-R.breakAt))
-            let eye = R.eight + Vec3(66.+19.*u,18.+8.*u,-21.-17.*u)
+            let eye = R.clinic + Vec3(66.+19.*u,18.+8.*u,-21.-17.*u)
             follow eye (Vec3.lerp (R.wingAt t) (R.bugAt t) 0.5) 0.94
         | R.Evacuate when t >= 108. ->
             let wing = R.wingAt t
@@ -93,23 +110,18 @@ let frame (scene: Scene) (s: R.State) =
             follow (wing+Vec3(14.,6.,23.)) focus 0.74
         | R.Evacuate when t >= 98. ->
             let u = R.ease ((t-98.)/10.)
-            follow (R.eight+Vec3(53.,9.+9.*u,-15.)) (R.wingAt t) 0.83
-        | R.Transfer ->
-            let p = R.modulePort ship.ObbHalf.X R.seven
-            let size = if ship.ObbHalf.X > 3. then 1.75 else 1.
-            follow (p+Vec3(7.+t,-1.+0.5*t,16.-t)*size) p 0.84
+            follow (R.clinic+Vec3(53.,9.+9.*u,-15.)) (R.wingAt t) 0.83
         | _ -> ()
 
 let prepare (scene: Scene) alpha (s: R.State) =
-    let transports, suit = scene.RescueTransport.Value, scene.RescueSuit.Value
-    let cabin,collar = scene.RescueCabin.Value,scene.RescueCollar.Value
+    let transports,clinics,debris = scene.RescueTransport.Value,scene.RescueClinic.Value,scene.RescueDebris.Value
+    let cabin,collar,suit = scene.RescueCabin.Value,scene.RescueCollar.Value,scene.RescueSuit.Value
     let airlock,leaves = scene.RescueAirlock.Value,scene.RescueHatch.Value
     let vacant,hood = scene.OcelotOpen.Value,scene.OcelotHood.Value
     // Auch die Teile der Nahaufnahme entstehen beim Start der Mission, nicht erst beim Schnitt in die Kanzel.
     scene.RescueReader.Value |> ignore
-    for batch in [| cabin; collar; airlock; leaves; vacant; hood |] do InstanceBatch.clear batch
+    for batch in [| transports; clinics; debris; cabin; collar; airlock; leaves; vacant; hood |] do InstanceBatch.clear batch
     let fighters, bugs = scene.Ocelot.Value, scene.HullBatches.[ShipCatalog.Khar].Value
-    InstanceBatch.clear transports
     SilexFigure.clear suit
     InstanceBatch.clear bugs
     if scene.Squadron.Wing.IsNone then InstanceBatch.clear fighters
@@ -125,8 +137,7 @@ let prepare (scene: Scene) alpha (s: R.State) =
     let t = s.Time
     let player = scene.World.Player
     let half = player.ObbHalf.X
-    let showModule p q =
-        let gap = if s.Phase = R.Evacuate then Walk.hatch t else 0.
+    let showModule p q gap =
         if gap <= 0. then InstanceBatch.push cabin p q Vec3.one 1. 1. 1. 0.
         else
             // Beide Schotthälften laufen hinter den Schleusenring, die Kammer ist beleuchtet.
@@ -135,60 +146,86 @@ let prepare (scene: Scene) alpha (s: R.State) =
                 InstanceBatch.push leaves (p + Quat.rotateVec3 q (Vec3(0.,0.,side*0.84*gap))) (q*half) Vec3.one 1. 1. 1. 0.
             light (p + Quat.rotateVec3 q (Vec3(1.25,0.52,0.))) 3.4 1. 0.86 0.64 (1.5*gap)
         light (p + Quat.rotateVec3 q (Vec3(2.4,0.,1.))) 6. 0.66 0.83 1. 0.85
+    let showTunnel origin q extension =
+        if extension > 0.001 then
+            let reach = extension * ((R.modulePort half Vec3.zero).X - 2. - 13.8)
+            let start = origin + Quat.rotateVec3 q (Vec3(13.8,0.,0.))
+            InstanceBatch.push collar start q (Vec3(reach,1.,1.)) 1. 1. 1. 0.
+            light (start + Quat.rotateVec3 q (Vec3(reach,1.8,0.))) 5. 0.5 0.84 1. 1.7
+    /// Kontaktkranz einer Schleuse: grünes Lauflicht bei Druckschluss, sonst blinkt die Warnlampe.
+    let showRing port q connected =
+        let at v = port + Quat.rotateVec3 q v
+        let lamp = at (Vec3(18.3,4.6,0.))
+        if connected then
+            for i = 0 to 4 do
+                let a = t*2.4 - 0.16*float i
+                glow (at (Vec3(18.15,4.68*cos a,4.68*sin a))) (1.7-0.21*float i) 0.16 1.7 0.83
+            light lamp 15. 0.15 1. 0.72 1.2
+        else
+            let pulse = 0.48+0.52*cos (6.*scene.Time)
+            glow lamp (2.+2.*pulse) 1. 0.36 0.06
+            light lamp 22. 1. 0.45 0.12 (1.+pulse)
+    let showMartha port q connected underway =
+        let at v = port + Quat.rotateVec3 q v
+        InstanceBatch.push clinics port q Vec3.one 1. 1. 1. 0.
+        showRing port q connected
+        // Blau- und Rotlicht im Wechsel, damit man sie von Weitem als Sanitätsschiff erkennt.
+        for side in [| -1.; 1. |] do
+            let flash = max 0. (cos (scene.Time*5. + (if side < 0. then 0. else System.Math.PI)))
+            let lens = at (CivicMeshes.barLens CivicMeshes.marthaBar side + Vec3(0.,0.6,0.))
+            if side < 0. then glow lens (1.5+7.*flash) 1.5 0.12 0.06 else glow lens (1.5+7.*flash) 0.12 0.45 1.7
+            if side < 0. then light lens 26. 1. 0.14 0.08 (2.*flash) else light lens 26. 0.14 0.5 1. (2.*flash)
+        light (at (Vec3(29.,7.,31.))) 56. 1. 0.95 0.86 1.8
+        light (at (Vec3(30.,11.,-33.))) 52. 0.86 0.93 1. 1.5
+        for nozzle,r in CivicMeshes.marthaDrives do
+            pushEngineHalo scene port q nozzle (r*(if underway then 2.6 else 1.5)) 1. 0.56 0.2
+    let boarded = s.Phase = R.Transfer && R.tunnel s >= 1.
     if s.Phase = R.Home then
+        // Die Martha fliegt mit und geht draußen auf Reede, das leere Modul noch an der Schleuse.
         HangarLighting.push scene t
-        let tug = scene.RescueTug.Value
-        InstanceBatch.clear tug
-        if t < 16. then
-            let p,boat = R.handoff half t
-            let pos = RescueFlight.approachPoint boat
-            let q = DuelArena.hangarRotation * Quat.fromAxisAngle Vec3.unitY (System.Math.PI/2.)
-            showModule (RescueFlight.approachPoint p) DuelArena.hangarRotation
-            InstanceBatch.push tug pos q Vec3.one 1. 1. 1. 0.
-            for nozzle,r in CivilTrafficMeshes.tugDrives do
-                pushEngineHalo scene pos q nozzle (r*2.) 0.45 0.77 1.
-            for lamp in CivilTrafficMeshes.tugLights do
-                let at = pos + Quat.rotateVec3 q lamp
-                glow at (1.3+0.6*cos (t*5.)) 1. 0.58 0.09
-            light (RescueFlight.approachPoint (p+Vec3(-3.,4.,5.))) 24. 0.78 0.87 1. 2.1
+        let port,q = RescueFlight.approachPoint (R.clinicAt t),DuelArena.hangarRotation
+        showMartha port q true true
+        showTunnel port q 1.
+        showModule (port + Quat.rotateVec3 q (R.modulePort half Vec3.zero)) q 0.
     else
-        let waiting = s.Phase = R.Seven || s.Phase = R.AlignSeven
-        if waiting then showModule (R.modulePort half R.seven) Quat.identity
+        InstanceBatch.push transports R.transport Quat.identity Vec3.one 1. 1. 1. 0.
+        InstanceBatch.push debris R.transport Quat.identity Vec3.one 1. 1. 1. 0.
+        showRing R.transport Quat.identity boarded
+        light (R.transport+Vec3(23.,6.,34.)) 56. 0.62 0.80 1. 2.
+        light (R.transport+Vec3(23.,5.,-30.)) 46. 0.62 0.80 1. 1.4
+        // An den aufgerissenen Triebwerken schlagen noch Funken.
+        for i in 0 .. RescueModels.sparks.Length-1 do
+            let beat = sin (scene.Time*(7.1+1.9*float i)) * sin (scene.Time*(2.3+0.7*float i)+float i)
+            if beat > 0.42 then
+                let p = R.transport + RescueModels.sparks.[i]
+                glow p (1.4+3.*beat) 0.7 0.95 1.7
+                light p 17. 0.6 0.8 1. (2.2*beat)
+        // Zelle neun: Das Licht ist an, sonst sind die Zellen dunkel.
+        let cell = R.transport + RescueModels.cellNine
+        if s.Phase = R.Transfer then
+            let opened = s.Time >= R.freedAt s - 0.4
+            if s.Cell = R.Cut && not opened then
+                let flare = 0.6+0.4*sin (scene.Time*61.)*sin (scene.Time*23.)
+                glow (cell+Vec3(0.7,0.,0.)) (1.8+2.4*flare) 1.9 1.35 0.7
+                light (cell+Vec3(1.5,0.,0.)) 12. 1. 0.78 0.45 (3.*flare)
+            else
+                let r,g,b = if opened then 0.2,1.5,0.7 else 1.5,0.72,0.18
+                glow (cell+Vec3(0.7,1.9,0.)) 1.5 r g b
+                light (cell+Vec3(1.8,0.6,0.)) 8. r g b 1.1
+        showMartha R.clinic Quat.identity (s.Phase = R.Evacuate || s.Phase = R.Release) false
+        let waiting = not (R.hasModule s) && (R.port s = R.transport || (s.Phase = R.Lost && s.Retry = R.Outbound))
+        if waiting then showModule (R.modulePort half R.transport) Quat.identity 0.
+        elif not (R.hasModule s) then showModule (R.modulePort half R.clinic) Quat.identity 0.
         elif player.Alive then
             let bank = if scene.Camera.Mode = Chase then player.YawRate / max 0.01 player.MaxYawRate * 0.2 else 0.
             let q = Quat.slerp player.PrevRotation player.Rotation alpha * Quat.fromAxisAngle Vec3.unitZ bank
             let p = Vec3.lerp player.PrevPosition player.Position alpha
-            showModule (p + Quat.rotateVec3 q (R.cabinOffset half)) q
-        let extension = R.tunnel s
-        if extension > 0.001 then
-            let origin = if waiting || s.Phase = R.Transfer then R.seven else R.eight
-            let distance = (R.modulePort half origin).X - origin.X - 2. - 13.8
-            let start = origin + Vec3(13.8,0.,0.)
-            InstanceBatch.push collar start Quat.identity (Vec3(distance*extension,1.,1.)) 1. 1. 1. 0.
-            light (start + Vec3(distance*extension,1.8,0.)) 5. 0.5 0.84 1. 1.7
-        for port in [|R.seven;R.eight|] do
-            InstanceBatch.push transports port Quat.identity Vec3.one 1. 1. 1. 0.
-            let connected =
-                extension >= 1. && ((port = R.seven && s.Phase = R.Transfer) ||
-                                     (port = R.eight && s.Phase = R.Evacuate))
-            let pulse = 0.48+0.52*cos (6.*scene.Time)
-            let p = port + Vec3(18.3,4.6,0.)
-            if connected then
-                // Das grüne Lauflicht folgt dem Schleusenring nur bei Druckschluss.
-                let angle = t*2.4
-                for i = 0 to 4 do
-                    let a = angle - 0.16 * float i
-                    glow (port+Vec3(18.15,4.68*cos a,4.68*sin a)) (1.7-0.21*float i) 0.16 1.7 0.83
-                light p 15. 0.15 1. 0.72 1.2
-            else
-                glow p (2.+2.*pulse) 1. 0.36 0.06
-                light p 22. 1. 0.45 0.12 (1.+pulse)
-            light (port+Vec3(21.,6.,36.)) 53. 0.5 0.76 1. 2.
-        let emptyRot = Quat.fromAxisAngle Vec3.unitZ 0.85 * Quat.fromAxisAngle Vec3.unitY 1.4
-        InstanceBatch.push fighters R.abandoned emptyRot Vec3.one 0.9 0.96 1. 0.
+            showModule (p + Quat.rotateVec3 q (R.cabinOffset half)) q (if s.Phase = R.Evacuate then Walk.hatch t else 0.)
+        showTunnel (if waiting || s.Phase = R.Transfer then R.transport else R.clinic) Quat.identity (R.tunnel s)
+        InstanceBatch.push fighters R.abandoned R.abandonedRot Vec3.one 0.9 0.96 1. 0.
         light (R.abandoned+Vec3(-4.,2.,3.)) 13. 0.72 0.84 1. 2.
         if scene.World.Wingman.IsNone then
-            let clock = if s.Phase = R.Release then R.evacuation elif s.Phase = R.Evacuate then t else 0.
+            let clock = R.skirmish s
             let p,q = R.wingAt clock, R.wingRotation clock
             let gap = Walk.canopy clock
             if gap <= 0. then InstanceBatch.push fighters p q Vec3.one 0.9 1. 1.1 0.
@@ -218,9 +255,10 @@ let prepare (scene: Scene) alpha (s: R.State) =
                     pushFlame scene p q nozzle 2.5 r 0.52 0.35 1.5
             if clock >= 17. then
                 let pos = R.bugAt clock
-                let forward = if clock >= 119.9 then R.eight-pos else R.bugAt (clock+0.05)-pos
-                bug pos (Quat.lookRotation forward Vec3.up) 0.
-                if clock > 110. && clock < R.breakAt then
+                bug pos (R.bugRotation clock) 0.
+                // Die Salve im ersten Anflug, danach kurze Feuerstöße, bis Vier abkoppelt.
+                let salvo = clock > 110. && clock < R.breakAt
+                if salvo || (s.Phase = R.Release && t > 1.6 && t % 2.9 < 0.8) then
                     let u = (clock*4.) % 1.
                     for side in [-1.;1.] do
                         let muzzle = p + Quat.rotateVec3 q (Vec3(side*4.32,0.,0.26))
@@ -230,7 +268,9 @@ let prepare (scene: Scene) alpha (s: R.State) =
                     if u > 0.75 then
                         glow pos 6. 0.4 1.2 1.5
                         if not s.Reacquired || clock < 111. then
-                            InstanceBatch.push scene.ShieldBatch pos Quat.identity (ShipHardpoints.kharObbHalf*1.35) 0.3 1.1 1.75 1.
+                            InstanceBatch.push scene.ShieldBatch pos (R.bugRotation clock) (ShipHardpoints.kharObbHalf*1.35) 0.3 1.1 1.75 1.
+        // Auf dem Weg zur Martha: kurz da, dann wieder weg.
+        R.shadowed s |> Option.iter (fun p -> bug p (Quat.lookRotation (Vec3(-58.,9.,20.)) Vec3.up) 0.)
         let e = scene.World.Enemies.[0]
         if e.Alive then
             let p = Vec3.lerp e.PrevPosition e.Position alpha
@@ -238,17 +278,23 @@ let prepare (scene: Scene) alpha (s: R.State) =
             bug p q e.HitFlash
             if e.ShieldFlash > 0.01 then
                 InstanceBatch.push scene.ShieldBatch p q (e.ObbHalf*1.25) e.ShieldFlash (0.7*e.ShieldFlash) 0.1 1.
+            // Nach dem zweiten Anflug sieht man ihm an, dass er einsteckt.
+            if e.Hull < 0.45*e.MaxHull then
+                let flicker = 0.5+0.5*sin (scene.Time*17.)*sin (scene.Time*6.3)
+                glow (p + Quat.rotateVec3 q (Vec3(1.7,0.6,1.9))) (1.6+2.2*flicker) 1.6 0.42 0.07
+                light p 13. 1. 0.35 0.08 (1.6*flicker)
 
 let draw (scene: Scene) render =
     if scene.Rescue |> Option.exists (fun s -> s.Phase = R.Home) then
         for batch in scene.TrainingHangar.Value do render batch
         render scene.OcelotStand.Value
-        render scene.RescueTug.Value
     render scene.RescueCabin.Value
     render scene.RescueAirlock.Value
     render scene.RescueHatch.Value
     render scene.RescueCollar.Value
     render scene.RescueTransport.Value
+    render scene.RescueClinic.Value
+    render scene.RescueDebris.Value
     render scene.OcelotOpen.Value
     render scene.OcelotHood.Value
     for batch in scene.RescueSuit.Value.Solid do render batch
@@ -258,7 +304,7 @@ let draw (scene: Scene) render =
 /// Das klare Visier blendet über alles Deckende, darum kommt es zuletzt.
 let drawVisor (scene: Scene) render = render scene.RescueSuit.Value.Visor
 
-let private marker (hud: Hud) vp (p: Vec3) color title radius =
+let private marker (hud: Hud) vp (p: Vec3) color title radius place =
     let ctx = hud.Ctx
     Hud.project hud vp p.X p.Y p.Z
     let visible = Hud.onScreen hud && hud.ScreenY > 50. && hud.ScreenY < hud.Height - 84.
@@ -287,92 +333,110 @@ let private marker (hud: Hud) vp (p: Vec3) color title radius =
     ctx.textAlign <- "center"
     ctx.textBaseline <- "middle"
     let width = ctx.measureText(title).width + 16.
-    let tx = min (hud.Width-width/2.-4.) (max (width/2.+4.) x)
+    let beside = visible && place = Beside
+    let tx = min (hud.Width-width/2.-4.) (max (width/2.+4.) (if beside then x+radius+12.+width/2. else x))
     let gap = if visible then radius+18. else 32.
-    let ty = if y < hud.Height*0.44 then y+gap else y-gap
+    let ty = if beside then y elif y < hud.Height*0.44 || (visible && place = Below) then y+gap else y-gap
     fill ctx "rgba(4,11,19,.84)"
     ctx.fillRect (tx-width/2.,ty-10.,width,20.)
     fill ctx color
     ctx.fillText (title,tx,ty)
     ctx.restore ()
 
+/// Unter einem Kilometer in Metern, darüber auf hundert Meter genau.
+let private far (distance: float) =
+    if distance < 1000. then sprintf "%d m" (int distance)
+    else (sprintf "%.1f km" (distance/1000.)).Replace('.',',')
+
 let private objective (s: R.State) (world: World) =
     let player = world.Player
     let t = s.Time
     match s.Phase with
-    | R.Seven | R.Eight ->
-        let port,no = if s.Phase = R.Seven then R.seven,"07" else R.eight,"08"
-        let inRange = R.distanceToPort player port <= R.range
-        let near = inRange && R.onDockSide player
+    | R.Outbound | R.Haul ->
+        let first = s.Phase = R.Outbound
+        let port = R.port s
+        let distance = R.distanceToPort player port
+        let near = distance <= R.range && R.onDockSide player port
         let help =
-            if inRange && not near then "Zur markierten Außenseite der Schleuse fliegen."
-            elif near && s.Phase = R.Seven then "[B]  Druckmodul aufnehmen und andocken"
-            elif near then "[B]  Druckmodul an Schleuse 08 ankoppeln"
+            if near then (if first then "[B]  Auf dem Rettungsmodul aufsetzen" else "[B]  Modul an der Martha andocken")
+            elif distance <= R.range then
+                if first then "Flieg auf die rechte Seite, zum Modul an der Schleuse."
+                else "Flieg auf die rechte Seite, da ist die Schleuse."
             elif R.inspecting s player then
-                if s.Inspected then "Ocelot 01   /   Kanzel verriegelt   ·   Pilotensitz leer"
-                else "[V]  Halten und die Kanzel des Begleitjägers prüfen"
-            elif s.Phase = R.Eight && player.Controls.Throttle < 0.02 then "[R]  Schub geben und Schleuse 08 anfliegen"
-            else "[R / F]  Schub   ·   [WASD]  Steuern   ·   [X]  Bremsen"
-        "TRANSPORT "+no, help, (if near then "IN REICHWEITE" else "Anflug auf die Schleuse")
-    | R.AlignSeven | R.AlignEight ->
-        let first = s.Phase = R.AlignSeven
+                if s.Inspected then "Die Kanzel ist verriegelt. Da sitzt keiner drin."
+                else "[V]  halten und in die Kanzel des Jägers schauen"
+            elif t < 12. || player.Controls.Throttle < 0.02 then "Flieg zur blauen Marke.   [R] Schub   ·   [Shift] Boost"
+            elif first then "Flieg zur blauen Marke und hol die 24 Leute ab."
+            else "Bring die 24 Leute zum Sanitätsschiff Martha."
+        (if first then "GEFANGENENTRANSPORT 07" else "RETTUNGSMODUL ZUR MARTHA"), help,
+        (if near then "IN REICHWEITE" else "NOCH " + (far distance).ToUpperInvariant())
+    | R.AlignModule | R.AlignClinic ->
+        let first = s.Phase = R.AlignModule
         let dt = t-s.AlignTime
         let help =
-            if dt < 0. then
-                if first then "Schiff setzt auf dem Druckmodul auf." else "Seitlich an Schleuse 08 heranfahren."
-            elif dt < 1.4 then
-                if first then "Magnetklammern verriegeln." else "Schleusentunnel fährt aus."
-            else "Druckausgleich läuft."
-        (if first then "TRANSPORT 07" else "TRANSPORT 08"), help, sprintf "AUTOMATIK   ·   %d s" (int (ceil (R.couplingTime s-t)))
-    | R.Transfer when R.choosing s -> "TRANSPORT 07", "Wer spricht mit der Gefangenen auf der Acht?", "BORDFUNK"
-    | R.Transfer when t >= 9.5 -> "TRANSPORT 07", "Außenschott dicht. Tunnel fährt ein.", "SECHS AN BORD"
-    | R.Transfer -> "TRANSPORT 07", "Wachpersonal und Gefangene steigen ins Modul.", "SCHLEUSE VERBUNDEN"
+            if dt < 0. then (if first then "Du setzt auf dem Rettungsmodul auf." else "Du legst seitlich an der Schleuse an.")
+            elif dt < 1.4 then (if first then "Die Klammern greifen." else "Der Tunnel fährt aus.")
+            else (if first then "Das Modul kriegt Strom von dir." else "Der Druck gleicht sich an.")
+        (if first then "GEFANGENENTRANSPORT 07" else "SANITÄTSSCHIFF MARTHA"), help, sprintf "AUTOPILOT   ·   %d s" (int (ceil (R.couplingTime s-t)))
+    | R.Transfer ->
+        let help =
+            if R.choosing s then "Wer redet mit der Frau in Zelle neun?"
+            elif s.Radio = R.Undecided then "Zwei Leute fehlen noch."
+            elif R.onLine s && s.Cell <> R.Open then
+                if s.Radio = R.Claire then "[B]  Claire mit Zelle neun verbinden"
+                elif s.Cell = R.Knocked then "[B]  Noch mal klopfen   ·   1 von 2"
+                else "[B]  Zweimal auf die Sprechtaste drücken   ·   0 von 2"
+            elif t >= R.freedAt s + 4. then "Alle drin. Der Tunnel fährt ein."
+            elif t >= R.freedAt s then "Die letzten zwei steigen ein."
+            elif s.Cell = R.Cut then "Der Wachmann schneidet. Das kostet dich 40 % Schild."
+            elif s.Cell = R.Open then "Sie hört zu."
+            elif s.Radio = R.Claire then "Claire kriegt dein Funkgerät."
+            else "Claire sagt dir, was du machen sollst."
+        "GEFANGENENTRANSPORT 07", help, sprintf "%d VON 24 IM MODUL" (R.aboard s)
     | R.Evacuate ->
         let left = int (ceil (R.evacuation-t))
         let help =
-            if t < 2.2 then "Druck stabil. Innenschott öffnet sich."
-            elif t < 17. then "Angedockt   ·   Mausrad halten für freie Sicht   ·   [P] Pause"
-            elif R.onLine s && s.Cell <> R.Open then
-                if s.Radio = R.Claire then "[B]  Claire mit Zelle 09 verbinden"
-                elif s.Cell = R.Knocked then "[B]  Zweites Klopfzeichen senden   ·   1 von 2"
-                else "[B]  Zweimal kurz drücken   ·   0 von 2 Klopfzeichen"
-            elif s.Cell = R.Cut && t < R.cutThrough then "Notöffnung   ·   40 % Schildladung an den Schneider"
-            elif s.Cell = R.Cut && t < 59. then "Zelle 09 offen   ·   Achtzehnte Person gefunden"
-            elif s.Cell = R.Open && t < s.SignalAt+6.5 then "Sprechverbindung   ·   Zelle 09"
-            elif s.Cell = R.Open && t < s.SignalAt+9. then "Zelle 09 offen   ·   Achtzehnte Person gefunden"
+            if t < 2.2 then "Das Schott geht auf."
+            elif t < 17. then "Bleib dran, bis alle drüben sind.   [Mausrad] umsehen"
             elif R.canTrack s then
-                if s.Reacquired then "Peilung im Bordfunk. [Leertaste] halten zum Verfolgen."
-                else "[Leertaste]  1,5 s halten und Peilung an Bordfunk senden"
-            elif t < 44. then "Kontakt hinter der Hülle verloren."
-            elif t < 67. then "Claire prüft den Druck im Anzug."
-            elif t < 71. then "Steuerbordschleuse entlüftet. Außenschott öffnet sich."
-            elif t < R.readerAt then "Claire setzt zum Begleitjäger über."
-            elif t < R.identifiedAt then "AETHER Ocelot 02   ·   Biometrie aktiv"
-            elif t < 98. then "AETHER Ocelot 02   ·   Pilotin autorisiert"
-            elif t >= 118.5 then "Außenschott dicht. Tunnel fährt ein."
-            else "Jäger online. Verbindung bis zur letzten Trage halten."
-        "EVAKUIERUNG", help, sprintf "%02d:%02d" (left/60) (left%60)
+                if s.Reacquired then "Peilung steht. Claire weiß jetzt, wo er ist."
+                else "[Leertaste]  1,5 s auf dem Kontakt bleiben"
+            elif t < 44. then "Er ist hinter der Martha. Warte, bis er wieder auftaucht."
+            elif t < 67. then "Claire macht ihren Anzug dicht."
+            elif t < 71. then "Die Außenluke am Modul geht auf."
+            elif t < R.readerAt then "Claire fliegt zum leeren Jäger rüber."
+            elif t < R.identifiedAt then "Der Jäger prüft, wer da drinsitzt."
+            elif t < 98. then "Der Jäger lässt sie ran."
+            elif t < 116. then "Silex hält ihn von der Schleuse weg."
+            else "Alle drüben."
+        "UMSTEIGEN AUF DIE MARTHA", help, sprintf "%02d:%02d" (left/60) (left%60)
     | R.Release ->
-        let order = if s.Reacquired then "[B]  Abdocken   ·   Käfer ohne Schild" else "[B]  Abdocken und mit Silex den Käfer abwehren"
-        "ALLE GERETTET", order, (if s.Cell = R.Cut then "SCHILD 60 %" else "START FREI")
+        "ALLE DRÜBEN", "[B]  Vom Modul abkoppeln", (if s.Cell = R.Cut then "SCHILD 60 %" else "START FREI")
     | R.Defend ->
         let e = world.Enemies.[0]
-        "KÄFER VERTREIBEN", "[Leertaste]  Feuer auf den Vorhaltepunkt   ·   [J]  Rakete", sprintf "SCHILD %d   /   HÜLLE %d %%" (int e.Shield) (int (100.*e.Hull/e.MaxHull))
-    | R.Withdraw -> "GEMEINSAM RAUS", "Zum Sprungpunkt fliegen oder 700 m Abstand zur Acht gewinnen.", "KURS KESTREL"
+        let help =
+            if t < 6. then "[Leertaste] Feuern   ·   [J] Rakete   ·   [Shift] Boost"
+            elif s.Hunt.Hide > 0. then "Er lädt hinter der Martha seinen Schild auf."
+            else
+                match s.Hunt.Prey with
+                | R.Hatch -> "Er will an die Schleuse. Schieß ihn da weg!"
+                | R.Pilot -> "Er hat’s auf dich abgesehen. Dreh dich auf ihn!"
+                | R.Mate -> "Er hängt hinter Silex. Schieß ihn ihr vom Heck!"
+        "MARTHA BESCHÜTZEN", help, sprintf "KÄFER · SCHILD %d %% · HÜLLE %d %%" (int (ceil (100.*e.Shield/e.MaxShield))) (int (ceil (100.*e.Hull/e.MaxHull)))
+    | R.Withdraw -> "HEIMFLUG", "Flieg los Richtung Kestrel. Die Martha kommt hinterher.", "KURS KESTREL"
     | R.Home ->
         let prompt =
             if R.arrivalDone s then "[B]  Anlegen und Flug speichern"
             elif t < R.landingDuration then "[B]  Anflug überspringen, anlegen und speichern"
             else "[B]  Funk überspringen, anlegen und speichern"
-        let status =
-            if t < 1.6 then "GLEICHFLUG"
-            elif t < R.pickupAt then "MODULÜBERGABE"
-            elif t < 8. then "23 BEI DER SANITÄT"
-            else "SILEX  /  STELLPLATZ 02"
-        "KESTREL  ·  HANGAR 04", prompt, status
+        "KESTREL  ·  HANGAR 04", prompt, (if t < 7.5 then "MARTHA  ·  23 LEUTE" else "SILEX  ·  STELLPLATZ 02")
     | R.Lost ->
-        let who = if player.Alive then "Silex abgeschossen" else "Schiff verloren"
-        "RETTUNG GESCHEITERT", "[B]  Ab dem Abdocken erneut versuchen", who
+        let retry =
+            match s.Retry with
+            | R.Defend -> "[B]  Noch mal ab dem Abkoppeln"
+            | R.Haul -> "[B]  Noch mal ab dem Transporter"
+            | _ -> "[B]  Noch mal losfliegen"
+        "NICHT GESCHAFFT", retry, (if player.Alive then "SILEX ABGESCHOSSEN" else "SCHIFF VERLOREN")
 
 let private panel (scene: Scene) (s: R.State) =
     let hud,world = scene.Hud,scene.World
@@ -406,16 +470,19 @@ let private panel (scene: Scene) (s: R.State) =
     text size 35. (size*0.47) FontLabel Amber status
     ctx.textAlign <- "left"
     text 32. 59. (size-32.) "600 15px system-ui" "#f3f6fb" action
-    let aboard = R.passengers s
-    text 32. 82. 138. FontSmall TextColor (sprintf "%02d / 24 GERETTET" aboard)
+    // Grün ist gerettet, blau sitzt im Modul, der Rest fehlt noch.
+    let before = s.Phase = R.Outbound || s.Phase = R.AlignModule || (s.Phase = R.Lost && s.Retry = R.Outbound)
+    let safe,aboard = R.safe s,(if before then 0 else R.aboard s)
+    text 32. 82. 138. FontSmall TextColor
+        (if safe > 0 || aboard = 0 then sprintf "%02d / 24 GERETTET" safe else sprintf "%02d / 24 IM MODUL" aboard)
     let block = (size-182.)/24.
     for seat in 0..23 do
-        fill ctx (if seat >= aboard then CyanDim elif seat < 6 then Cyan else Green)
-        ctx.fillRect (178.+block*float seat+(if seat >= 6 then 4. else 0.),79.,max 1. (block-2.),6.)
+        fill ctx (if seat < safe then Green elif seat < safe+aboard then Cyan else CyanDim)
+        ctx.fillRect (178.+block*float seat,79.,max 1. (block-2.),6.)
     if urgent then
         band 102. 33. tint
         let seconds = int (ceil (R.cutAt-s.Time))
-        text 32. 118. (size-32.) FontLabel tint (sprintf "NOTÖFFNUNG IN %02d s   /   KOSTET 40 %% SCHILD" seconds)
+        text 32. 118. (size-32.) FontLabel tint (sprintf "NOCH %02d s, DANN SCHNEIDET ER   ·   KOSTET 40 %% SCHILD" seconds)
     elif s.Phase = R.Defend then
         match scene.Squadron.Wing with
         | Some wing ->
@@ -429,16 +496,16 @@ let private panel (scene: Scene) (s: R.State) =
             band 102. 34. Green
             text 32. 119. (size-32.) FontLabel Green (sprintf "SILEX  ·  %s    SCHILD %02d    HÜLLE %03d    [7] DECKEN  [8] ANGRIFF" order (int mate.Shield) (int mate.Hull))
         | _ -> ()
-    elif s.Phase = R.Release || (s.Phase = R.Evacuate && s.Time >= 71.) then
-        let where = if s.Phase = R.Evacuate && R.eva s.Time then "CLAIRE  /  AUSSENEINSATZ" else "CLAIRE  /  OCELOT 02"
+    elif s.Phase = R.Evacuate && s.Time >= R.hatchOpens then
+        let where = if R.eva s.Time then "CLAIRE IST DRAUSSEN" else "CLAIRE SITZT IM JÄGER"
         band 102. 33. tint
-        text 32. 118. (size-32.) FontLabel tint (sprintf "%02d IM MODUL    ·    %s" (R.inCabin s) where)
+        text 32. 118. (size-32.) FontLabel tint (sprintf "NOCH %d IM MODUL    ·    %s" (R.aboard s) where)
     if R.canTrack s && s.Spotted > 0. && not s.Reacquired then
         fill ctx Amber
         ctx.fillRect (16.,99.,size * s.Spotted/R.lockTime,3.)
     ctx.restore ()
-    match R.line s with
-    | Some (_,speaker,line) ->
+    match Radio.line s with
+    | Some (speaker,line) ->
         let flying = not (R.anchored s)
         let besideGauges = flying && w >= 715.
         let width = min 675. (if besideGauges then w-348. else w-32.)
@@ -470,14 +537,15 @@ let private panel (scene: Scene) (s: R.State) =
             ctx.fillRect (x+7.,y+5.,31.,27.)
             text (x+19.) (y+19.) 20. FontLabel Cyan key
             text (x+51.) (y+19.) (width-62.) "600 15px system-ui" "#f5f8ff" label
-        option 0 "1" "„Gib ihr den Funk. Sie kennt die Frau.“"
-        option 1 "2" "„Ich ruf sie. Sag mir, was ich sagen soll.“"
+        option 0 "1" "„Gebt ihr den Funk.“"
+        option 1 "2" "„Ich red mit ihr. Was soll ich sagen?“"
     ctx.restore ()
 
 let hud (scene: Scene) (s: R.State) position rotation alpha =
     let h,world,cam = scene.Hud,scene.World,scene.Camera
     let ship,vp = world.Player,scene.Renderer.ViewProj
-    let mark p color title radius = marker h vp p color (sprintf "%s  ·  %d m" title (int (Vec3.distance position p))) radius
+    let label title p = sprintf "%s  ·  %s" title (far (Vec3.distance position p))
+    let mark p color title radius = marker h vp p color (label title p) radius Auto
     let target p color title = mark p color title 14.
     Hud.drawFlightFrame h cam.Mode ship.Alive (ship.Hull / ship.MaxHull) ship.Boost h.DamageFlash
     if not (R.anchored s) then
@@ -497,12 +565,19 @@ let hud (scene: Scene) (s: R.State) position rotation alpha =
         | Some wing when wing.Alive -> target wing.Position Green "SILEX"
         | _ -> ()
     match s.Phase with
-    | R.Seven when R.inspecting s ship && not s.Inspected ->
-        target R.abandoned Amber "JÄGER 01"
-        target (R.berth ship.ObbHalf.X R.seven) Cyan "SCHLEUSE 07"
-    | R.Seven when not (R.inspecting s ship && Input.isDown scene.Input GameAction.GhostPulse) ->
-        target (R.berth ship.ObbHalf.X R.seven) Cyan "SCHLEUSE 07"
-    | R.Eight -> target (R.berth ship.ObbHalf.X R.eight) Cyan "SCHLEUSE 08"
+    | R.Outbound ->
+        let looking = R.inspecting s ship && Input.isDown scene.Input GameAction.GhostPulse
+        if not looking then
+            if not s.Inspected && Vec3.distance position R.abandoned < 1400. then
+                marker h vp R.abandoned Amber (label "JÄGER 01" R.abandoned) 14. Beside
+            // Ab dem Angebot der Martha weiß Vier, wohin die Leute sollen.
+            // Beide liegen fast hintereinander, darum steht ihr Name unter der Marke.
+            if Vec3.distance position R.transport < 3900. then
+                marker h vp R.clinic GreenSoft (label "MARTHA" R.clinic) 8. Below
+            target (R.berth ship.ObbHalf.X R.transport) Cyan "TRANSPORT 07"
+    | R.Haul ->
+        R.shadowed s |> Option.iter (fun p -> target p Amber "UNBEKANNT")
+        target (R.berth ship.ObbHalf.X R.clinic) Cyan "MARTHA"
     | R.Evacuate when R.canTrack s ->
         let label =
             if s.Reacquired then "PEILUNG GESENDET"
@@ -512,7 +587,11 @@ let hud (scene: Scene) (s: R.State) position rotation alpha =
         let span = max 1. (Vec3.distance cam.Position p * tan (cam.Fov * 0.5))
         let radius = max 14. (min (h.Height * 0.14) (2.9*h.Height/span))
         mark p (if s.Reacquired then Green else Amber) label radius
-    | R.Withdraw -> target R.exit Cyan "SPRUNG"
+    | R.Withdraw ->
+        target (FlightState.currentSector scene).Outpost.Position Cyan "KESTREL"
+        // Am Bildrand läge ihr Name auf dem von Silex.
+        Hud.project h vp R.clinic.X R.clinic.Y R.clinic.Z
+        if Hud.onScreen h then mark R.clinic GreenSoft "MARTHA" 8.
     | _ -> ()
     panel scene s
 

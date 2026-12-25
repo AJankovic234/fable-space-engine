@@ -31,14 +31,46 @@ let internal endSchool (scene: Scene) =
     scene.SaveDirty <- true
     Hud.showSchool FlightSchool.Off
 
+[<Emit("Promise.all($1.map(id => $0.warm(id))).then(() => $2())")>]
+let private whenLoaded (api: obj) (ids: string array) (run: unit -> unit) : unit = jsNative
+
+/// Zählt mit, welches Gespräch gerade läuft. Eine ältere Seite spricht dann nicht mehr weiter.
+let mutable private talk = 0
+
+let private hush () =
+    talk <- talk + 1
+    let api = PrologueAudio.prologAudio ()
+    if not (isNull api) then api?stopVoice()
+
+/// Eine Seite wird gesprochen, Zeile für Zeile, bis jemand antwortet oder geht.
+let private speak (scene: Scene) answer page =
+    talk <- talk + 1
+    let mine = talk
+    let clips = DockDialogue.spoken answer page
+    let api = PrologueAudio.prologAudio ()
+    if clips.Length > 0 && not scene.Sound.Muted && not (isNull api) then
+        let rec say i =
+            if i < clips.Length && mine = talk then
+                let who, id, seconds = clips.[i]
+                // Vier ist man selbst und klingt nah, Claire sitzt ein paar Schritte weiter in der Halle.
+                if who = "Vier" then api?tryVoice(id, 0., true, 0) else api?tryVoice(id, 0.12, true, 4)
+                window.setTimeout ((fun () -> say (i+1)), int ((seconds+0.4)*1000.)) |> ignore
+        whenLoaded api (clips |> Array.map (fun (_,id,_) -> id)) (fun () -> say 0)
+
+let private dialoguePage (scene: Scene) =
+    if scene.Trading then DockDialogue.current (scene.Sector = 0) scene.Dialogue else None
+
 let rec private refreshDialogue (scene: Scene) =
-    let page =
-        if scene.Trading then DockDialogue.current (scene.Sector = 0) scene.Dialogue else None
+    let page = dialoguePage scene
     let select (reply: DockDialogue.Reply) =
         scene.Dialogue <- reply.Next
         scene.SaveDirty <- true
         refreshDialogue scene
-    DialogueUi.refresh page (fun () -> DockContact.pauseForDialogue scene.Contact) select
+        speak scene reply.Text (dialoguePage scene)
+    let opened () =
+        DockContact.pauseForDialogue scene.Contact
+        speak scene "" page
+    DialogueUi.refresh page opened hush select
 
 let internal refreshShop (scene: Scene) =
     refreshDialogue scene

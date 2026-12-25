@@ -456,7 +456,7 @@ let internal startGame (scene: Scene) (trading: bool) fleet directRescue =
     scene.Hud.RewardTime <- 0.0
     scene.Hud.StageName <- (Mission.stage 1).Name
     scene.Hud.Objective <- (Mission.stage 1).Objective
-    if directRescue || fromWake then RescueFlight.start scene
+    if directRescue || fromWake then RescueFlight.start scene false
     else
         if trading then beginSchool scene
         else Hud.notify scene.Hud "OPERATION MORGENLICHT" "Kampfmission · Erster Gegneranflug in 12 Sekunden · X stoppt dein Schiff." 6.0
