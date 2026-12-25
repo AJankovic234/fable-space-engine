@@ -118,9 +118,17 @@ type internal Scene =
       mutable Wake: WakeState option
       mutable Rescue: SilexRescue.State option
       RescueTransport: Lazy<InstanceBatch>
+      RescueCabin: Lazy<InstanceBatch>
+      RescueCollar: Lazy<InstanceBatch>
+      RescueTug: Lazy<InstanceBatch>
       Ocelot: Lazy<InstanceBatch>
       OcelotStand: Lazy<InstanceBatch>
-      RescueSuit: Lazy<InstanceBatch>
+      /// Claire im Raumanzug, dazu Schleuse und Kanzel im offenen Zustand für ihren Raumgang.
+      RescueSuit: Lazy<SilexFigure.Body>
+      RescueAirlock: Lazy<InstanceBatch>
+      RescueHatch: Lazy<InstanceBatch>
+      OcelotOpen: Lazy<InstanceBatch>
+      OcelotHood: Lazy<InstanceBatch>
       RescueReader: Lazy<RescueConsole.Batches>
       /// Gefechtsbilanz des Prologs bis zum Start des neuen Flugs.
       mutable PendingOrigin: string option

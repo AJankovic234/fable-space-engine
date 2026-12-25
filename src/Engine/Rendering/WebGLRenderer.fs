@@ -426,7 +426,8 @@ float sunVisibility(vec3 n) {
     if (inside <= 0.0) return 1.0;
     float texel = 1.0 / 2048.0;
     float slope = max(dot(n, uSunDir), 0.0);
-    float ref = s.z - mix(0.00075, 0.00022, slope);
+    // Bei Nahaufnahmen einer Person schrumpft der Tiefenabstand mit, sonst wirft kein Arm einen Schatten.
+    float ref = s.z - mix(0.00075, 0.00022, slope) * min(1.0, uShadowOffset * 10.0);
     float lit = texture(uShadowMap, vec3(s.xy + texel * vec2(-0.75, -0.25), ref))
               + texture(uShadowMap, vec3(s.xy + texel * vec2( 0.25, -0.75), ref))
               + texture(uShadowMap, vec3(s.xy + texel * vec2( 0.75,  0.25), ref))
@@ -542,7 +543,10 @@ void main() {
     bool metal = surface > 0.5 && surface < 1.5;
     bool glass = surface > 1.5 && surface < 2.5;
     bool rubber = surface > 2.5 && surface < 3.5;
-    bool chitin = surface > 3.5;
+    // Der Panzeranzug (0,1 .. 0,5) nutzt die vierte Klasse für Haut.
+    bool suit = uMaterial > 0.1 && uMaterial <= 0.5;
+    bool skin = suit && surface > 3.5;
+    bool chitin = surface > 3.5 && !suit;
     float film = 0.0;       // Dicke der schillernden Schicht (Chitin)
     float glowing = vColor.a;
     // Streulicht der Adern im Panzer und Gewebe schlägt mit dem Puls (XenoLight).
@@ -846,6 +850,36 @@ void main() {
         albedo += coated*vec3(0.074,0.046,0.029)*wear;
         plateVar = mix(0.5,batch,fade);
         specScale = clamp(1.2+0.55*(batch-0.5)*fade+0.6*lip-0.65*seam-0.55*wear,0.38,2.0);
+    } else if (suit) {
+        // Getragener Panzeranzug: Blech ist fleckig, verbeult und zerkratzt, Stoff vom Tragen
+        // ausgeblichen. Ein Mensch ist klein, die Muster messen Millimeter bis Handbreit.
+        if (!skin && !glass) {
+            float texel = length(fwidth(vLocalPos));
+            float close = 1.0 - smoothstep(0.0010, 0.0045, texel);
+            float mid = 1.0 - smoothstep(0.004, 0.016, texel);
+            float cloud = grain(vLocalPos * 19.0 + 3.0);
+            float smudge = grain(vLocalPos * 61.0 + 19.0);
+            if (rubber) {
+                float thread = sin((vLocalPos.x + vLocalPos.y) * 2100.0) * sin((vLocalPos.z - vLocalPos.y) * 2100.0);
+                albedo *= mix(0.78, 1.26, cloud) * mix(1.0, 0.86 + 0.28 * smudge, mid)
+                        * (1.0 + 0.20 * thread * (1.0 - smoothstep(0.0003, 0.0009, texel)));
+            } else {
+                // Kratzer in drei Richtungen, unterschiedlich dicht
+                vec3 a = vec3(dot(vLocalPos, vec3(0.80, 0.60, 0.0)), dot(vLocalPos, vec3(-0.60, 0.80, 0.0)), vLocalPos.z);
+                float cut = grain(vec3(a.x * 190.0, a.y * 13.0, a.z * 16.0));
+                cut = max(cut, grain(vec3(a.x * 11.0 + 7.0, a.y * 170.0, a.z * 15.0)));
+                cut = max(cut, grain(vec3(a.x * 15.0, a.y * 12.0 + 9.0, a.z * 180.0)) * 0.97);
+                float scratch = smoothstep(0.86, 0.95, cut) * smoothstep(0.35, 0.70, grain(vLocalPos * 27.0 + 51.0)) * close;
+                float rust = smoothstep(0.62, 0.92, grain(vLocalPos * vec3(47.0, 36.0, 47.0) + 77.0)) * mid;
+                albedo *= mix(0.74, 1.22, cloud) * mix(1.0, 0.88 + 0.24 * smudge, mid);
+                albedo = mix(albedo, albedo * vec3(1.22, 0.92, 0.68), 0.45 * rust);
+                albedo += (metal ? 0.10 : 0.16) * scratch;
+                plateVar = 0.20 + 0.60 * smudge;
+                specScale = mix(0.62, 1.30, smudge) * (1.0 - 0.45 * rust) + 0.4 * scratch;
+                vec3 dent = vec3(grain(vLocalPos * 33.0 + 5.0), grain(vLocalPos * 33.0 + 25.0), grain(vLocalPos * 33.0 + 45.0)) - 0.5;
+                N = normalize(N + dent * (0.16 * mid));
+            }
+        }
     } else if (chitin) {
         // Gewachsener Panzer: Zuwachsstreifen quer, eingestochene Poren und feine Fasern
         // längs ergeben ein echtes Relief. Jede Lage blendet aus, bevor sie flimmert. Die
@@ -935,6 +969,9 @@ void main() {
             if (uMaterial < -4.5) f0 = mix(vec3(0.050, 0.072, 0.125), f0 * 0.55, smoothstep(0.10, 0.75, max(dot(N, V), 0.0)));
             albedo *= 0.16;
         }
+    } else if (skin) {
+        f0 = vec3(0.028);
+        rough = 0.52;
     } else if (rubber) {
         f0 = vec3(0.028);
         rough = max(rough, 0.8);
@@ -1995,7 +2032,7 @@ module Renderer =
         m.[11] <- 0.0f
         m.[15] <- 1.0f
         // Der Hauptshader ist hier noch aktiv (beginFrame).
-        gl.uniform1f (renderer.UShadowOffset, System.Math.Max(0.10, 1.3 * texel))
+        gl.uniform1f (renderer.UShadowOffset, System.Math.Max((if radius < 40.0 then 0.012 else 0.10), 1.3 * texel))
 
         if renderer.ShadowsOn then
             gl.bindFramebuffer (gl.FRAMEBUFFER, renderer.ShadowFbo)

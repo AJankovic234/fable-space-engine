@@ -165,7 +165,9 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
             1.0 - System.Math.Max(0.0, System.Math.Min(1.0, (cd - 320.0) / 280.0))
         else 0.0
     let shadowSpan = Layout.ShadowRadius + max (150.0 * nearStation * nearStation) (max (190.0 * nearCruiser * nearCruiser) (140.0 * nearGate * nearGate))
-    Renderer.beginShadows renderer position shadowSpan
+    match RescueView.shadowFocus scene with
+    | Some focus -> Renderer.beginShadows renderer focus 14.0
+    | None -> Renderer.beginShadows renderer position shadowSpan
     if scene.Rescue.IsSome then RescueView.draw scene (Renderer.drawShadow renderer)
     for batch in rocks do Renderer.drawShadow renderer batch
     Renderer.drawShadow renderer scene.HullBatches.[scene.Fleet.Active].Value
@@ -292,6 +294,7 @@ let private renderWorld (scene: Scene) (position: Vec3) (rotation: Quat) (alpha:
     for view in facilities do
         for batch in view.Hulls do
             if batch.Blend = Alpha then Renderer.draw renderer batch
+    if scene.Rescue.IsSome then RescueView.drawVisor scene (Renderer.draw renderer)
     Renderer.draw renderer scene.DustBatch
     Renderer.draw renderer scene.Landmarks.Horizon
     for view in facilities do Renderer.draw renderer view.Signals

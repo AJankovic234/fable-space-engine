@@ -6,20 +6,18 @@ module RescueConsole =
     type Batches =
         { Console: InstanceBatch
           Glove: InstanceBatch
+          Forearm: InstanceBatch
           Finger: InstanceBatch
+          Guard: InstanceBatch
           Signal: InstanceBatch }
 
     // Schnittmaße der Bauteile in Millimetern, Szene und Kamera in Metern.
     let private mm x y z = Vec3(x*0.001,y*0.001,z*0.001)
-    let private ivory = MeshColor.rgb 0.83 0.79 0.68
     let private orange = MeshColor.rgb 0.97 0.22 0.022
-    let private cloth = MeshColor.rgb 0.31 0.34 0.35
     let private rubber = MeshColor.rubber 0.025 0.032 0.044
     let private carbon = MeshColor.rgb 0.046 0.062 0.085
     let private alloy = MeshColor.metal 0.28 0.32 0.36
     let private brass = MeshColor.metal 0.54 0.32 0.11
-    let private ring z x y w h =
-        ProceduralMeshes.ring (16,x*0.001,y*0.001,z*0.001,w*0.001,h*0.001)
 
     let private consoleMesh () =
         let b = MeshBuilder()
@@ -67,63 +65,26 @@ module RescueConsole =
                 box x 1. (z+float j*w*0.23) (w*0.54) 0.12 0.38 brass
         b.Build()
 
-    let private gloveMesh () =
-        let b = MeshBuilder()
-        let tube rows color = b.Loft(rows,true,true,color)
-        let cuff z y w h = ring z 0. y w h
-        tube [| cuff 73. 2. 38. 22.; cuff 141. 26. 52. 39.; cuff 408. 144. 77. 64. |] cloth
-        tube [| cuff 77. 4. 44. 26.; cuff 118. 17. 53. 34. |] rubber
-        tube [| cuff 83. 6. 47. 28.; cuff 93. 10. 50. 31. |] alloy
-        tube [| cuff 98. 12. 52. 32.; cuff 110. 15. 54. 34. |] orange
-        tube [| cuff 117. 18. 53. 34.; cuff 154. 33. 59. 42.; cuff 385. 134. 76. 63. |] ivory
-        // Das Daumengelenk liegt tiefer als der Knöchelschutz auf dem Handrücken.
-        tube [| cuff -32. -3. 37. 12.; cuff -17. -2. 49. 19.
-                cuff 21. 0. 48. 22.; cuff 63. 0. 39. 21.; cuff 85. 2. 37. 20. |] cloth
-        tube [| ring -21. 0. 6. 44. 10.; ring 1. 0. 9. 47. 15.
-                ring 45. 0. 10. 40. 14.; ring 66. 0. 9. 35. 11. |] ivory
-        tube [| ring -2. -40. -5. 12. 10.; ring 21. -38. -3. 22. 16.
-                ring 56. -27. -3. 14. 12. |] ivory
-        for z in [| 62.; 68.; 74. |] do
-            tube [| cuff z 1. 40. 23.; cuff (z+3.4) 1. 41. 23. |] rubber
-        for i = 0 to 3 do
-            let x = -34.5 + float i*23.
-            tube [| ring -29. x 7. 8. 6.; ring -17. x 10. 11. 10.; ring 3. x 12. 9. 9. |] ivory
-            b.Box(mm x 19. -14.,mm 6. 1.1 2.4,orange)
-        let guard =
-            [| -31.,5.; 31.,5.; 27.,39.; 18.,52.; -18.,52.; -27.,39. |]
-            |> Array.map (fun (x,z) -> mm x 19. z)
-        ProceduralMeshes.armorPanel b guard Vec3.unitY 0.007 cloth rubber
-        b.Box(mm 0. 26.5 15.,mm 26. 1. 3.3,orange)
-        for i = -1 to 1 do
-            b.Box(mm (float i*10.) 26.3 34.,mm 2. 0.8 7.,rubber)
-        b.Build()
-
-    /// Ein Glied mit überlappender Dichtmanschette, heller Schale und dunkler Greiffläche.
-    let private fingerMesh () =
-        let b = MeshBuilder()
-        let cross z y w h = ProceduralMeshes.ring (12,0.,y,-z,w,h)
-        b.Loft([| cross -0.23 0. 0.68 0.68; cross 0.04 0. 0.96 0.96
-                  cross 0.86 0. 0.91 0.95; cross 1.11 0. 0.62 0.66 |],true,true,rubber)
-        b.Loft([| cross 0.08 0.11 0.96 0.87; cross 0.26 0.12 1.03 0.93
-                  cross 0.82 0.12 0.98 0.92; cross 1.04 0.12 0.82 0.77
-                  cross 1.17 0.12 0.48 0.46 |],true,true,ivory)
-        for z in [| 0.29; 0.49; 0.69 |] do
-            b.Box(Vec3(0.,-0.88,-z),Vec3(0.54,0.12,0.041),carbon)
-        b.Build()
-
     let create (renderer: Renderer) : Batches =
         let batch mesh capacity =
             Renderer.createBatch renderer (Renderer.createMesh renderer mesh) capacity Opaque
         let signal = MeshBuilder()
         signal.Box(Vec3.zero,Vec3.one,MeshColor.glow 1. 1. 1. 1.)
         { Console = batch (consoleMesh ()) 1
-          Glove = batch (gloveMesh ()) 1
-          Finger = batch (fingerMesh ()) 14
+          Glove = SilexFigure.suitBatch renderer (SilexSuit.hand ()) 1
+          Forearm = SilexFigure.suitBatch renderer (SilexSuit.guardedArm ()) 1
+          Finger = SilexFigure.suitBatch renderer (SilexSuit.phalanx ()) 14
+          Guard = SilexFigure.suitBatch renderer (SilexSuit.phalanxGuard ()) 14
           Signal = batch (signal.Build()) 32 }
 
     let private ramp a b time =
         let t = max 0. (min 1. ((time-a)/(b-a)))
         t*t*(3.-2.*t)
+
+    // Die Anzugteile hängen entlang -Y, Handrücken auf +X. Hier zeigen die Finger nach -Z, der Rücken nach oben.
+    let private laid = Quat.fromAxisAngle (Vec3.normalize Vec3.one) (2.*System.Math.PI/3.)
+    /// Die Hand füllt die Kontaktflächen des Lesers.
+    let private reach = 1.16
 
     let private pose (view: Batches) (origin: Vec3) time =
         let approach = 1.-ramp 0.05 2.12 time
@@ -134,7 +95,11 @@ module RescueConsole =
         let pos = origin + mm (65.*approach-15.*correct+70.*pull) (22.5+height) (108.*approach+9.*lift+115.*pull)
         let yaw = Quat.fromAxisAngle Vec3.unitY (0.32*approach-0.15*correct+0.21*pull)
         let turn = yaw * Quat.fromAxisAngle Vec3.unitZ (0.27*approach-0.36*pull)
-        InstanceBatch.push view.Glove pos turn Vec3.one 1. 1. 1. 0.
+        let wrist = pos + Quat.rotateVec3 turn (mm 0. -4. 78.)
+        InstanceBatch.push view.Glove wrist (turn*laid) (Vec3.one*reach) 1. 1. 1. 0.
+        let arm = turn * Quat.fromAxisAngle Vec3.unitX -0.40 * laid
+        let elbow = wrist + Quat.rotateVec3 arm (Vec3.unitY*(SilexFigure.foreArmLength*reach))
+        InstanceBatch.push view.Forearm elbow arm (Vec3.one*reach) 1. 1. 1. 0.
         let digit root yaw radius lengths delay =
             let curl = 0.56*(1.-ramp (0.55+delay) (1.72+delay) time) + 0.13*lift + 0.46*pull
             let mutable joint = pos + Quat.rotateVec3 turn root
@@ -143,7 +108,9 @@ module RescueConsole =
                 let bend = if i=0 then -0.062-0.22*curl elif i=1 then -0.70*curl else -0.36*curl
                 rot <- rot * Quat.fromAxisAngle Vec3.unitX bend
                 let r = radius-float i*0.68
-                InstanceBatch.push view.Finger joint rot (mm r r length) 1. 1. 1. 0.
+                let size = Vec3(r/12.,length/30.,r/12.)
+                InstanceBatch.push view.Finger joint (rot*laid) size 1. 1. 1. 0.
+                if i < 2 then InstanceBatch.push view.Guard joint (rot*laid) size 1. 1. 1. 0.
                 joint <- joint + Quat.rotateVec3 rot (mm 0. 0. -length)
         digit (mm -47. -5. 21.) 0.72 14. [| 31.; 24. |] 0.
         digit (mm -34.5 -5. -22.) 0.17 12.2 [| 39.; 25.; 19. |] 0.03
@@ -154,7 +121,9 @@ module RescueConsole =
     let prepare (view: Batches) (lights: Lights) (origin: Vec3) (time: float) =
         InstanceBatch.clear view.Console
         InstanceBatch.clear view.Glove
+        InstanceBatch.clear view.Forearm
         InstanceBatch.clear view.Finger
+        InstanceBatch.clear view.Guard
         InstanceBatch.clear view.Signal
         InstanceBatch.push view.Console origin Quat.identity Vec3.one 1. 1. 1. 0.
         pose view origin time
@@ -189,7 +158,9 @@ module RescueConsole =
         render view.Console
         render view.Signal
         render view.Glove
+        render view.Forearm
         render view.Finger
+        render view.Guard
 
     let camera (origin: Vec3) (time: float) (aspect: float) =
         let move = ramp 0. 9.9 time

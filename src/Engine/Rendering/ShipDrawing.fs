@@ -14,6 +14,7 @@ let internal playerBatch (scene: Scene) =
 let internal playerShieldScale (scene: Scene) wraith =
     let player = scene.World.Player
     match scene.Fleet.Active with
+    | _ when scene.Rescue |> Option.exists SilexRescue.hasModule -> player.ObbHalf * 1.30
     | 1 -> Vec3(3.25, 1.35, 3.65)
     | 2 when wraith -> player.ObbHalf * 1.16
     | 2 -> Vec3(2.45, 0.92, 2.75)
@@ -142,7 +143,8 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
             elif courier then 1.0 * glow, 0.48 * glow, 0.1 * glow else 0.10 * glow, 0.36 * glow, 0.95 * glow
         let coreR, coreG = if sour then 1.0 * glow, 1.0 * glow elif amber then 1.0 * glow, 0.80 * glow elif coral then 1.0 * glow, 0.66 * glow elif bio then 1.0 * glow, 0.62 * glow elif sprite then 0.62 * glow, 1.0 * glow else 0.75 * glow, 0.9 * glow
         let engines = if wraith then StealthWingMeshes.wraithDrives else hull.Engines
-        for nozzle, radius in engines do
+        let latched = scene.Rescue |> Option.exists SilexRescue.latched
+        for nozzle, radius in (if latched then Array.empty else engines) do
             let size = radius / 0.34
             let plume = length * sqrt size
             pushEngineHalo scene playerPosition playerRotation nozzle (haloSize * size) haloR haloG haloB
@@ -152,7 +154,8 @@ let internal pushShips (scene: Scene) (playerPosition: Vec3) (playerRotation: Qu
         // Triebwerkslicht: beleuchtet Heck und nahe Asteroiden
         let engine = playerPosition + Quat.rotateVec3 playerRotation (Vec3(0.0, 0.1, (fst engines.[0]).Z + 0.6))
         let lightR, lightG, lightB = if sour then 0.92, 1.0, 0.16 elif amber then 1.0, 0.56, 0.16 elif coral then 1.0, 0.30, 0.18 elif bio then 0.82, 0.34, 1.0 elif sprite then 0.30, 1.0, 0.68 elif courier then 1.0, 0.56, 0.18 else 0.35, 0.65, 1.0
-        Lights.addPoint lights engine.X engine.Y engine.Z 16.0 lightR lightG lightB (0.3 + 0.9 * thrust + 2.4 * player.Boost)
+        if not latched then
+            Lights.addPoint lights engine.X engine.Y engine.Z 16.0 lightR lightG lightB (0.3 + 0.9 * thrust + 2.4 * player.Boost)
 
         // Positionslichter, nachglühende Düsen und Bremsdüsen des sichtbaren Rumpfs.
         if scene.Camera.Mode = Chase && not wraith then

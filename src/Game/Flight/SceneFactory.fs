@@ -201,13 +201,20 @@ let internal createScene () : Scene =
           Wake = None
           Rescue = None
           RescueTransport = hullBatch 46.0 0.42 RescueModels.transport
+          RescueCabin = hullBatch 43.0 0.38 RescueModels.cabin
+          RescueCollar = hullBatch 28.0 0.26 RescueModels.collar
+          RescueTug = hullBatch 42.0 0.35 CivilTrafficMeshes.tug
           Ocelot = hullBatch 58.0 0.53 AetherWingMeshes.ocelot
           OcelotStand = lazy (
               let batch = (hullBatch 34.0 0.31 Hangar04.ocelotStand).Value
               let position = DuelArena.hangarPosition + Quat.rotateVec3 DuelArena.hangarRotation Hangar04.berth02
               InstanceBatch.push batch position (DuelArena.hangarRotation * Hangar04.facing02) Vec3.one 1. 1. 1. 0.
               batch)
-          RescueSuit = hullBatch 36.0 0.32 RescueModels.suit
+          RescueSuit = lazy (SilexFigure.create renderer)
+          RescueAirlock = hullBatch 43.0 0.38 RescueModels.ventedCabin
+          RescueHatch = hullBatch 43.0 0.38 RescueModels.hatchLeaf
+          OcelotOpen = hullBatch 58.0 0.53 AetherWingMeshes.ocelotOpen
+          OcelotHood = hullBatch 58.0 0.53 AetherWingMeshes.ocelotHood
           RescueReader = lazy (RescueConsole.create renderer)
           PendingOrigin = None
           Training = None

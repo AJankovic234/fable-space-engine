@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../../build/Story/SilexRescue.js';
-import {transport,suit} from '../../build/Story/RescueModels.js';
+import {transport,cabin,ventedCabin,collar} from '../../build/Story/RescueModels.js';
 import {ShipModule_createPlayer as player} from '../../build/Engine/Physics/ShipState.js';
 import {Vec3,QuatModule_forward as forward} from '../../build/Engine/Math/Math3D.js';
 import {berth02, facing02} from '../../build/Universe/Shared/Hangar04.js';
@@ -10,6 +10,67 @@ const phase = s => s.Phase.cases()[s.Phase.tag];
 const distance = (a,b) => Math.hypot(a.X-b.X,a.Y-b.Y,a.Z-b.Z);
 const near = (a,b) => assert.ok(distance(a,b)<1e-6);
 const at = (p,x,z) => new Vec3(p.X+x,p.Y,p.Z+z);
+
+function seal(s,ship){
+  assert.ok(R.dock(s,ship));
+  R.advance(s,R.couplingTime(s));
+}
+
+test('the saddle lines up on the outside and the pressure tunnel seals before boarding',()=>{
+  const ship=player(),s=R.create(),half=ship.ObbHalf.X;
+  ship.Position=at(R.seven,-25,0);
+  assert.equal(R.dock(s,ship),false);
+  ship.Position=at(R.seven,36,35);
+  assert.ok(R.dock(s,ship));
+  assert.equal(phase(s),'AlignSeven');
+  assert.equal(R.tunnel(s),1);
+  R.advance(s,s.AlignTime);
+  assert.ok(R.latched(s));
+  const [p]=R.mooring(s,ship);
+  near(new Vec3(p.X,p.Y+R.cabinOffset(half).Y,p.Z),R.modulePort(half,R.seven));
+  assert.equal(R.passengers(s),0);
+  R.advance(s,2.4);
+  R.advance(s,6);
+  assert.equal(R.passengers(s),3);
+  assert.ok(R.answer(s,true));
+  R.advance(s,4.25);
+  assert.ok(Math.abs(R.tunnel(s)-.5)<1e-6);
+  R.advance(s,.75);
+  ship.Position=at(R.eight,34,32);
+  assert.ok(R.dock(s,ship));
+  assert.equal(R.tunnel(s),0);
+  R.advance(s,s.AlignTime+.7);
+  assert.ok(Math.abs(R.tunnel(s)-.5)<1e-6);
+  R.advance(s,1.69);
+  assert.equal(phase(s),'AlignEight');
+  assert.equal(R.passengers(s),6);
+  assert.equal(R.tunnel(s),1);
+  R.advance(s,.02);
+  assert.equal(phase(s),'Evacuate');
+  assert.ok(Math.abs(s.Time-.01)<1e-6);
+});
+
+test('one module changes inertia and hitbox once, and the medical tug takes the load',()=>{
+  const s=R.create(),ship=player();
+  const shape=()=>[ship.ObbHalf,ship.ObbCenter,ship.Radius,ship.TurnResponse,ship.BrakeDamping,ship.DriftDamping,ship.RollAgility];
+  const original=shape();
+  R.attach(s,ship);
+  const loaded=shape();
+  assert.ok(ship.ObbHalf.Z>=4.4 && ship.ObbCenter.Y-ship.ObbHalf.Y<=R.cabinOffset(ship.ObbHalf.X).Y-1.49);
+  assert.ok(ship.Radius>original[2] && ship.BrakeDamping<original[4]);
+  R.attach(s,ship);
+  assert.deepEqual(shape(),loaded);
+  const hand=t=>R.handoff(ship.ObbHalf.X,t);
+  const [pod,tug]=hand(R.pickupAt);
+  assert.ok(hand(0)[1].Y<hand(0)[0].Y);
+  near(tug,at(pod,14.55,0));
+  const [away,boat]=hand(7);
+  near(boat,at(away,14.55,0));
+  assert.ok(away.X>pod.X && away.Y<pod.Y);
+  R.detach(s,ship);
+  R.detach(s,ship);
+  assert.deepEqual(shape(),original);
+});
 
 test('the first transfer releases the clamps, the second requires a full 120 seconds',()=>{
   const s=R.create(),ship=player();
@@ -22,6 +83,7 @@ test('the first transfer releases the clamps, the second requires a full 120 sec
   assert.equal(R.anchored(s),true);
   near(R.mooring(s,ship)[0],ship.Position);
   assert.equal(R.answer(s,true),false);
+  R.advance(s,R.couplingTime(s));
   R.advance(s,60);
   assert.ok(R.choosing(s));
   assert.equal(s.Time,6);
@@ -35,7 +97,7 @@ test('the first transfer releases the clamps, the second requires a full 120 sec
   assert.equal(R.anchored(s),false);
   assert.equal(R.dock(s,ship),false);
   ship.Position=at(R.eight,34,32);
-  assert.ok(R.dock(s,ship));
+  seal(s,ship);
   const lock=R.berth(ship.ObbHalf.X,R.eight);
   let aboard=6;
   for(let i=1;i<480;i++){
@@ -45,12 +107,15 @@ test('the first transfer releases the clamps, the second requires a full 120 sec
     assert.equal(R.dock(s,ship),false);
     assert.ok(R.passengers(s)>=aboard && R.passengers(s)<24);
     aboard=R.passengers(s);
+    assert.equal(R.inCabin(s),aboard-(s.Time>=71?1:0));
     if(i>10)near(R.mooring(s,ship)[0],lock);
     assert.doesNotMatch(R.line(s)?.[2]??'',/Parasit|Wirt|Assimilation|Banshee/i);
   }
   R.advance(s,.25);
   assert.equal(phase(s),'Release');
   assert.equal(R.passengers(s),24);
+  assert.equal(R.inCabin(s),23);
+  assert.equal(R.tunnel(s),0);
   R.advance(s,50);
   assert.ok(R.anchored(s));
   near(R.mooring(s,ship)[0],lock);
@@ -59,9 +124,9 @@ test('the first transfer releases the clamps, the second requires a full 120 sec
 test('the optical contact disappears and can be found again, even after a lost lock',()=>{
   const s=R.create(),ship=player();
   ship.Position=at(R.seven,26,0);
-  R.dock(s,ship); R.advance(s,6); R.answer(s,true); R.advance(s,5);
+  seal(s,ship); R.advance(s,6); R.answer(s,true); R.advance(s,5);
   ship.Position=at(R.eight,26,0);
-  R.dock(s,ship);
+  seal(s,ship);
   assert.equal(R.contact(16.99),false);
   R.advance(s,30);
   R.observe(s,true,1);
@@ -79,9 +144,9 @@ test('the optical contact disappears and can be found again, even after a lost l
 function evacuating(claire) {
   const s=R.create(),ship=player();
   ship.Position=at(R.seven,26,0);
-  R.dock(s,ship); R.advance(s,6); R.answer(s,claire); R.advance(s,5);
+  seal(s,ship); R.advance(s,6); R.answer(s,claire); R.advance(s,5);
   ship.Position=at(R.eight,26,0);
-  R.dock(s,ship);
+  seal(s,ship);
   return s;
 }
 
@@ -145,7 +210,7 @@ test('the scratch report continues over an early jump and never repeats after a 
     listen(flight);
     enter('Home');
     assert.equal(R.arrivalDone(s),false);
-    listen(34);
+    listen(37);
     assert.equal(R.arrivalDone(s),true);
     assert.equal(lines.filter(l=>l.includes('Luftschleuse')).length,1);
     assert.ok(lines.findIndex(l=>l.includes('Rechnungsempfänger'))>lines.findIndex(l=>l.includes('Luftschleuse')));
@@ -177,7 +242,10 @@ test('a late or incomplete reply requires cutting, even when the target was trac
   assert.equal(R.memory(s),'cut');
   assert.equal(R.openingShield(s,34),0);
   assert.equal(R.shieldCost(s),.4);
-  R.advance(s,67);
+  assert.match(R.line(s)[2],/Schneider läuft/);
+  R.advance(s,R.cutThrough-R.cutAt);
+  assert.match(R.line(s)[2],/Riegel durch/);
+  R.advance(s,120-R.cutThrough);
   assert.equal(phase(s),'Release');
   assert.equal(R.passengers(s),24);
 });
@@ -196,7 +264,7 @@ test('Claire crosses from the outer hatch to the empty cockpit before authorizat
   assert.equal(R.eva(70.99),false);
   assert.ok(R.eva(71));
   assert.equal(R.eva(85),false);
-  for(const half of [2.4,8.9]) {
+  for(const half of [2.1,2.4,6.26,6.73,8.9]) {
     const start=R.suitAt(half,71);
     assert.ok(distance(start,R.berth(half,R.eight))<7);
     for(let i=0;i<14;i++){
@@ -226,12 +294,13 @@ test('the hunter can be driven away alive, and distance also secures the escape'
   ship.Position=at(R.seven,16,0);
   ship.Velocity=new Vec3(-30,0,-12);
   R.separate(ship);
-  near(ship.Position,R.berth(ship.ObbHalf.X,R.seven));
+  near(ship.Position,at(R.seven,18+ship.ObbHalf.X,0));
+  assert.ok(R.onDockSide(ship));
   near(ship.Velocity,new Vec3(0,0,-12));
 });
 
-test('transport and EVA meshes use metre scale and finite vertices',()=>{
-  for(const [make,axis,min,max] of [[transport,2,122,127],[suit,1,1.8,2.1]]){
+test('transport, module, pressure tunnel and EVA meshes use metre scale and finite vertices',()=>{
+  for(const [make,axis,min,max] of [[transport,2,122,127],[cabin,2,8.7,8.9],[ventedCabin,2,8.7,8.9],[collar,0,.98,1.02]]){
     const v=make().Vertices;
     assert.ok(v.length>1000&&v.every(Number.isFinite));
     let lo=Infinity,hi=-Infinity;

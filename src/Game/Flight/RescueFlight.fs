@@ -14,6 +14,8 @@ let private snap (scene: Scene) =
     scene.Input.StickY <- 0.
     scene.Camera.OpticsActive <- false
     Camera.framePlayer scene.Camera ship
+    if scene.Rescue |> Option.exists (fun s -> s.Bare.IsSome && ship.ObbHalf.X < 3.) then
+        scene.Camera.ChaseOffset <- Vec3(0.,4.7,21.)
     Camera.snap scene.Camera ship.Position ship.Rotation
 
 let start (scene: Scene) =
@@ -92,11 +94,10 @@ let approachPoint (local: Vec3) =
     DuelArena.hangarPosition + Quat.rotateVec3 DuelArena.hangarRotation local
 
 let private finalApproach (world: World) time =
-    let u = R.ease (time / 17.)
     let place (ship: Ship) p =
         ship.Position <- approachPoint p
         ship.Rotation <- DuelArena.hangarRotation
-    place world.Player (Vec3(5.,3.,166.-106.*u))
+    place world.Player (R.carrierAt time)
     world.Wingman |> Option.iter (fun ship ->
         ship.Position <- approachPoint (R.landingAt time)
         ship.Rotation <- DuelArena.hangarRotation * R.landingRotation time)
@@ -127,6 +128,7 @@ let private action (scene: Scene) (s: R.State) =
     | R.Home ->
         let port = (currentSector scene).Outpost
         let ship = scene.World.Player
+        R.detach s ship
         let dock = port.Position + Vec3(0.,0.,port.DockRadius - 5.)
         ship.Position <- dock
         ship.PrevPosition <- dock
@@ -180,7 +182,10 @@ let beforeStep (scene: Scene) (s: R.State) dt =
     match s.Phase with
     | R.Seven | R.Eight ->
         let port = if s.Phase = R.Seven then R.seven else R.eight
-        if R.distanceToPort ship port < 52. then
+        let distance = R.distanceToPort ship port
+        let closing = Vec3.dot ship.Velocity (R.berth ship.ObbHalf.X port-ship.Position)
+        let catchDistance = min 76. (32.+ Vec3.length ship.Velocity / max 1. ship.BrakeDamping)
+        if R.onDockSide ship && distance < catchDistance && closing >= 0. then
             ship.Controls.Throttle <- 0.
             ship.Controls.Boost <- false
             ship.Controls.Brake <- true
@@ -192,7 +197,7 @@ let beforeStep (scene: Scene) (s: R.State) dt =
         world.Wingman |> Option.iter stop
         if s.Phase = R.Home then finalApproach world s.Time
         world.Enemies.[0].Controls.Fire <- false
-        if s.Phase = R.Transfer || s.Phase = R.Evacuate || s.Phase = R.Release then
+        if R.aligning s || s.Phase = R.Transfer || s.Phase = R.Evacuate || s.Phase = R.Release then
             let p,q = R.mooring s ship
             ship.Position <- p
             ship.Rotation <- q
@@ -220,9 +225,13 @@ let update (scene: Scene) (s: R.State) dt =
         world.Player.ShieldDelay <- world.Player.ShieldRechargeDelay
     if previous <> s.Phase then
         Sound.uiConfirm scene.Sound
+        if s.Phase = R.Transfer then R.attach s world.Player
         if s.Phase = R.Eight then
-            world.Player.Velocity <- Vec3(5.,0.,-7.)
+            world.Player.Velocity <- Vec3(2.5,0.,-1.5)
             snap scene
+    if s.Phase = R.Home && s.Time >= R.pickupAt && s.Bare.IsSome then
+        R.detach s world.Player
+        Sound.uiConfirm scene.Sound
     match s.Phase with
     | R.Defend | R.Withdraw when not world.Player.Alive || not (world.Wingman |> Option.exists (fun wing -> wing.Alive)) ->
         R.enter s R.Lost

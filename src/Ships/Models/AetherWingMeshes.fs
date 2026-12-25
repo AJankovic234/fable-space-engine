@@ -157,15 +157,114 @@ module AetherWingMeshes =
         crest b (Vec3(0.,0.734,1.76)) 0.56
         finish b margayDrives margayLights 0.106
 
-    /// Schlanker Canardjäger mit einer Düse und zwei vorgezogenen Spitzenlanzen.
-    let ocelot () : MeshData =
+    let private ocelotHull () =
+        let body = rib 0.
+        [| body -6.50 0.043 -0.12 -0.01; body -3.46 0.54 -0.35 0.28
+           body -0.52 0.87 -0.57 0.54; body 2.23 1.14 -0.77 0.54
+           body 4.78 0.74 -0.71 0.65 |]
+    let private ocelotGlass () =
+        let body = rib 0.
+        [| body -4.69 0.10 0.06 0.23; body -2.53 0.45 0.24 0.92
+           body -0.84 0.51 0.38 1.08; body 0.69 0.36 0.48 0.60 |]
+
+    /// Weg der Haube beim Öffnen: anheben und auf Schienen über den Rumpfrücken.
+    let ocelotHoodTravel = Vec3(0.,0.07,1.62)
+    /// Hüfte der Pilotin im Sitz.
+    let ocelotSeat = Vec3(0.,0.12,-1.33)
+
+    /// Bewegliche Haube zwischen Frontscheibe und Rumpfrücken, von innen und außen sichtbar.
+    let ocelotHood () : MeshData =
+        let b = MeshBuilder()
+        let beam = ProceduralMeshes.beam b
+        let glazing = ocelotGlass ()
+        let a, c = glazing.[1], glazing.[2]
+        let inner (p: Vec3) = Vec3(p.X*0.95,p.Y-0.02,p.Z)
+        for i in [| 6; 7; 0; 1; 2 |] do
+            let j = (i+1)%8
+            let pane = [| a.[i]; a.[j]; c.[j]; c.[i] |]
+            let middle = (pane.[0]+pane.[2])*0.5
+            let core = Vec3(0.,0.6,middle.Z)
+            b.PolygonOutward(pane,core,glass)
+            b.PolygonOutward(Array.map inner pane,middle+(middle-core)*2.,glass)
+            for arch in [| a; c |] do beam arch.[i] arch.[j] 0.034 (if i = 0 then gold else steel)
+        for i in [| 2; 7 |] do beam a.[i] c.[i] 0.026 steel
+        for i in [| 3; 6 |] do beam a.[i] c.[i] 0.040 titanium
+        b.Build()
+
+    /// Rumpf ohne Haube: Wanne, Schleudersitz, Instrumente, Seitenpulte.
+    let private ocelotCockpit (b: MeshBuilder) =
+        let beam = ProceduralMeshes.beam b
+        let ribs, glazing = ocelotHull (), ocelotGlass ()
+        let cut z =
+            let a, c = ribs.[1], ribs.[2]
+            Array.map2 (fun p q -> Vec3.lerp p q ((z-a.[0].Z)/(c.[0].Z-a.[0].Z))) a c
+        let front, back = cut -2.50, cut -0.82
+        let core = Vec3(0.,0.,-1.7)
+        hull b [| ribs.[0]; ribs.[1]; front |] titanium plate seam steel
+        hull b [| back; ribs.[2]; ribs.[3]; ribs.[4] |] titanium plate seam steel
+        for i in 1 .. 7 do
+            let j = (i+1)%8
+            let color = [| titanium; plate; seam; steel; steel; steel; seam; plate |].[i]
+            b.PolygonOutward([| front.[i]; front.[j]; back.[j]; back.[i] |],core,color)
+        // Feste Scheiben vor und hinter der Haube
+        for a, c in [| glazing.[0],glazing.[1]; glazing.[2],glazing.[3] |] do
+            hull b [| a; c |] glass glass glass seam
+            for i in [| 2; 7 |] do beam a.[i] c.[i] 0.032 steel
+        for i in [| 7; 0; 1 |] do beam glazing.[1].[i] glazing.[1].[i+1 &&& 7] 0.032 steel
+        let bottom = -0.31
+        let floor x z = Vec3(x,bottom,z)
+        b.PolygonOutward([| floor -0.44 -2.5; floor 0.44 -2.5; floor 0.44 -0.82; floor -0.44 -0.82 |],Vec3(0.,-9.,-1.7),slate)
+        for s in sides do
+            let p x y z = Vec3(s*x,y,z)
+            let edge = if s < 0. then 0 else 1
+            let a, c = p 0.40 front.[0].Y -2.5, p 0.44 back.[0].Y -0.82
+            b.PolygonOutward([| front.[edge]; a; c; back.[edge] |],core,titanium)
+            b.PolygonOutward([| a; c; p 0.44 bottom -0.82; p 0.40 bottom -2.5 |],p 9. 0. -1.7,slate)
+            beam a c 0.030 gold
+            // Seitenpult mit Leuchtband und Schaltern
+            b.Box(p 0.345 -0.06 -1.75,Vec3(0.075,0.17,0.60),plate)
+            b.Box(p 0.285 0.114 -1.75,Vec3(0.008,0.006,0.55),guide)
+            for i in 0 .. 6 do
+                b.Box(p 0.36 0.118 (-2.22+0.13*float i),Vec3(0.022,0.010,0.018),if i%3 = 1 then red else steel)
+            // Panzerwangen, Gurte und Schultergelenke des Sitzes
+            b.Slab([| p 0.235 -0.12 -1.55; p 0.235 0.10 -1.50; p 0.235 0.62 -1.10; p 0.235 0.62 -0.93; p 0.235 -0.12 -1.05 |],
+                   Array.create 5 0.014,Vec3.unitX,steel)
+            b.Slab([| p 0.065 0.02 -1.225; p 0.105 0.02 -1.225; p 0.095 0.60 -1.045; p 0.055 0.60 -1.045 |],
+                   Array.create 4 0.008,Vec3.unitZ,red)
+            b.Box(p 0.085 0.33 -1.148,Vec3(0.030,0.022,0.012),gold)
+            b.Box(p 0.075 0.905 -1.02,Vec3(0.012,0.030,0.012),gold)
+        // Sitz
+        b.Box(Vec3(0.,-0.17,-1.33),Vec3(0.20,0.11,0.25),seam)
+        b.Box(Vec3(0.,-0.045,-1.36),Vec3(0.195,0.035,0.24),slate)
+        b.Slab([| Vec3(-0.20,-0.02,-1.16); Vec3(0.20,-0.02,-1.16); Vec3(0.17,0.66,-0.96); Vec3(-0.17,0.66,-0.96) |],
+               Array.create 4 0.045,Vec3(0.,0.28,-0.96),slate)
+        b.Box(Vec3(0.,0.78,-0.95),Vec3(0.135,0.105,0.055),plate)
+        b.Box(Vec3(0.,0.78,-1.012),Vec3(0.10,0.070,0.012),seam)
+        b.Box(Vec3(0.,0.935,-1.02),Vec3(0.087,0.010,0.012),gold)
+        // Instrumententräger mit drei Anzeigen und Blendschutz
+        b.Slab([| Vec3(-0.38,-0.06,-2.33); Vec3(0.38,-0.06,-2.33); Vec3(0.38,0.33,-2.44); Vec3(-0.38,0.33,-2.44) |],
+               Array.create 4 0.035,Vec3(0.,0.11,0.39),plate)
+        let screen x y w h color =
+            let z = -2.295-0.28*(y+0.06)
+            b.Slab([| Vec3(x-w,y-h,z+0.28*h); Vec3(x+w,y-h,z+0.28*h); Vec3(x+w,y+h,z-0.28*h); Vec3(x-w,y+h,z-0.28*h) |],
+                   Array.create 4 0.005,Vec3(0.,0.11,0.39),color)
+        screen -0.225 0.155 0.105 0.085 guide
+        screen 0. 0.115 0.090 0.110 violet
+        screen 0.225 0.155 0.105 0.085 guide
+        for i in 0 .. 5 do screen (-0.30+0.12*float i) 0.285 0.020 0.010 (if i = 4 then red else gold)
+        b.Box(Vec3(0.,0.365,-2.40),Vec3(0.39,0.018,0.13),seam)
+        // Steuerknüppel zwischen den Knien
+        beam (Vec3(0.,-0.30,-1.78)) (Vec3(0.,0.06,-1.72)) 0.018 steel
+        b.Box(Vec3(0.,0.10,-1.715),Vec3(0.024,0.050,0.030),seam)
+        b.Box(Vec3(0.,0.152,-1.72),Vec3(0.014,0.006,0.014),red)
+
+    let private ocelotWith vacant : MeshData =
         let b = MeshBuilder()
         let body = rib 0.
-        hull b [| body -6.50 0.043 -0.12 -0.01; body -3.46 0.54 -0.35 0.28
-                  body -0.52 0.87 -0.57 0.54; body 2.23 1.14 -0.77 0.54
-                  body 4.78 0.74 -0.71 0.65 |] titanium plate seam steel
-        cockpit b [| body -4.69 0.10 0.06 0.23; body -2.53 0.45 0.24 0.92
-                     body -0.84 0.51 0.38 1.08; body 0.69 0.36 0.48 0.60 |] 0.032
+        if vacant then ocelotCockpit b
+        else
+            hull b (ocelotHull ()) titanium plate seam steel
+            cockpit b (ocelotGlass ()) 0.032
         hull b [|body -3.22 0.19 -0.49 -0.28;body -0.92 0.34 -0.78 -0.38
                  body 2.62 0.49 -0.88 -0.52|] seam steel red plate
         for s in sides do
@@ -186,6 +285,11 @@ module AetherWingMeshes =
         fin b (Vec3(0.,0.47,1.90)) 0. 0.74
         crest b (Vec3(0.,0.55,1.24)) 0.38
         finish b ocelotDrives ocelotLights 0.084
+
+    /// Schlanker Canardjäger mit einer Düse und zwei vorgezogenen Spitzenlanzen.
+    let ocelot () = ocelotWith false
+    /// Derselbe Jäger ohne Haube, der Sitz ist leer.
+    let ocelotOpen () = ocelotWith true
 
     /// Konzentrische, gewölbte Optik mit dunklem Blendenring und heller Pupille.
     let private lens (b: MeshBuilder) (p: Vec3) radius =

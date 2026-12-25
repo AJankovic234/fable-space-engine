@@ -299,6 +299,13 @@
     <Compile Include="Game/Training/CombatLab.fs" />
     <Compile Include="UI/CombatLabView.fs" />
     <Compile Include="Story/SilexRescue.fs" />
+    <Compile Include="Story/Silex/SuitForge.fs" />
+    <Compile Include="Story/Silex/SilexSuit.fs" />
+    <Compile Include="Story/Silex/SilexPortrait.fs" />
+    <Compile Include="Story/Silex/SilexFace.fs" />
+    <Compile Include="Story/Silex/SilexHead.fs" />
+    <Compile Include="Story/Silex/SilexFigure.fs" />
+    <Compile Include="Story/Silex/SilexFlight.fs" />
     <Compile Include="Story/RescueModels.fs" />
     <Compile Include="Story/RescueConsole.fs" />
     <Compile Include="Game/Flight/SceneState.fs" />
