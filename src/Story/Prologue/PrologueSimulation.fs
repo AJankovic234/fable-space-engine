@@ -786,7 +786,8 @@ module internal PrologueSimulation =
               Strike =
                 { Mode = StrikeMode.Calm; Prey = PrologueWing.firstWraith; Stage = 0; Since = 0.0; NextAt = 0.0
                   Axis = v 0.0 0.0 -1.0; Spin = 0.0; Battery = -1; FlareUntil = 0.0; Rescues = 0
-                  Note = ""; NoteText = ""; NoteGood = false; NoteUntil = 0.0; Lines = ResizeArray() }
+                  Veils = Array.init 2 (fun _ -> { Age = -1.0; Axis = v 0.0 0.0 -1.0; Charge = 0.0; Jumped = false; Beams = ResizeArray() })
+                  Note = ""; NoteText = ""; NoteKind = StrikeNote.Loss; NoteUntil = 0.0; Lines = ResizeArray() }
               CoverTarget = -1
               BreakUntil = 0.0
               InterceptAt = 18.0
@@ -1774,6 +1775,7 @@ module internal PrologueSimulation =
             s.Shake <- max s.Shake (if beam then 0.6 else 0.42)
             s.AudioCues.Add(EnemyExplode(ship.Position, true))
           Blast = fun pos duration size -> addBlast s pos duration size 0
+          Snap = fun pos -> addBlast s pos 1.5 62.0 1
           ClearLine = fun a b source -> clearLine s a b source -1 }
 
     let private updateEscalation (s: PrologueState) dt =
@@ -1896,15 +1898,14 @@ module internal PrologueSimulation =
                 | AllyKind.AllyNiob when not s.Wave3Spawned -> 1.0
                 // Am unteren Schwellwert fällt der Antrieb der Kranich aus.
                 | AllyKind.AllyIridium -> ally.MaxHull * (if staged s BeatTugDown then 0.12 else 0.3)
-                // Zwei und Drei fallen nicht nebenbei durch einen Streuschuss, siehe PrologueStrike.
-                | AllyKind.AllyWraith when not s.EscalationStarted -> ally.MaxHull * 0.24
+                // Zwei und Drei fallen nie nebenbei durch einen Streuschuss, siehe PrologueStrike.
+                | AllyKind.AllyWraith -> min ally.Hull (ally.MaxHull * 0.24)
                 | _ -> 0.0
             ally.Hull <- max floor (ally.Hull - damage)
             if ally.Kind = AllyKind.AllyWraith && ally.Hull > 0.0 && ally.Hull < 0.55 * ally.MaxHull then
                 PrologueWing.wounded s ally
             if ally.Hull <= 0.0 then
                 ally.Alive <- false
-                if ally.Kind = AllyKind.AllyWraith then PrologueWing.loss s ally.Callsign
                 let radius = allyRadius ally.Kind
                 let hull = if radius > 10.0 then ShipBreakup.Hull.Heavy else ShipBreakup.Hull.Fighter
                 let effect = if heavy then ShipBreakup.Cause.Battery else ShipBreakup.Cause.Hostile
@@ -2656,7 +2657,7 @@ module internal PrologueSimulation =
         if not s.EscalationStarted then
             flagship.Hull <- max 1.0 (flagship.Hull - flagshipStrain s * dt)
         // Ein laufender Schlag gegen Zwei oder Drei wird noch zu Ende erzählt.
-        let struck = s.Strike.Mode >= StrikeMode.Hunted || (s.Strike.Lines.Count > 0 && not s.Strike.NoteGood)
+        let struck = s.Strike.Mode >= StrikeMode.Hunted || (s.Strike.Lines.Count > 0 && s.Strike.NoteKind <> StrikeNote.Rescue)
         if s.EscalationStarted || (s.Wave3Spawned && flagship.Hull <= BreachThreshold && not struck) then updateEscalation s dt
         returnToFleet s dt
 
@@ -3338,6 +3339,10 @@ module internal PrologueSimulation =
                 // Das Gefecht läuft im Hintergrund weiter, trifft die Wraith aber nicht mehr.
                 for e in s.Enemies do
                     if e.Alive && not e.IsCapital then e.Position <- e.Position + e.Velocity * dt
+                // Der Funk gehört jetzt der eigenen Maschine, sonst bliebe das Drehbuch bis zum Schluss stumm.
+                let strike = strikeTools s
+                if s.Strike.Mode <> StrikeMode.Calm || s.Strike.Lines.Count > 0 then PrologueStrike.abort s strike
+                PrologueStrike.advanceVeils s strike dt
                 for i = s.Bolts.Count - 1 downto 0 do
                     let b = s.Bolts.[i]
                     b.PrevPosition <- b.Position

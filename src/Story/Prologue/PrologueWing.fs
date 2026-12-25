@@ -86,8 +86,11 @@ module internal PrologueWing =
     /// Während eines Schlags gegen Zwei oder Drei gehört der Funk ihnen. Kleine Rufe schweigen, das Drehbuch wartet.
     let gripped (s: PrologueState) = s.Strike.Mode <> StrikeMode.Calm || s.Strike.Lines.Count > 0
 
-    /// Diese Maschine flieht oder brennt gerade und fliegt nicht mehr in der Formation.
-    let stricken (s: PrologueState) idx = s.Strike.Mode >= StrikeMode.Hunted && s.Strike.Prey = idx
+    /// SCHLEIER-0 fliegt diese Maschine.
+    let veiled (s: PrologueState) idx = idx >= firstWraith && s.Allies.[idx].Alive && s.Strike.Veils.[idx - firstWraith].Age >= 0.0
+
+    /// Diese Maschine flieht, brennt oder springt gerade und fliegt nicht mehr in der Formation.
+    let stricken (s: PrologueState) idx = veiled s idx || (s.Strike.Mode >= StrikeMode.Hunted && s.Strike.Prey = idx)
 
     /// Spricht sofort. Der Aufrufer stellt sicher, dass das Netz frei ist.
     let speak (s: PrologueState) id =

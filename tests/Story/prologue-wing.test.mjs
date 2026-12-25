@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Vec3, QuatModule_rotateVec3 as rotate, QuatModule_forward as forward } from '../../build/Engine/Math/Math3D.js';
 import { CameraModule_create as createCamera } from '../../build/Engine/Rendering/Camera.js';
 import { create, skipOpening, step, emptyInput, flightLog, flagshipStrain,
-  BeatTankHit, BeatTugDown, onAir, updateCamera } from '../../build/Story/Prologue/Prologue.js';
+  BeatTankHit, BeatTugDown, onAir, updateCamera, triggerEmergencyTest, isDone } from '../../build/Story/Prologue/Prologue.js';
 import { KestrelWake_validOrigin as validOrigin } from '../../build/Story/KestrelWake.js';
 
 const start = () => { const s = create(); skipOpening(s); return s; };
@@ -17,7 +17,9 @@ function tick(s, input = emptyInput) {
   s.Wraith.Shield = s.Wraith.MaxShield;
   s.Wraith.Hull = s.Wraith.MaxHull;
   step(s, input, 0.05);
+  const cues = s.AudioCues.map(c => ({ name: c.cases()[c.tag], at: c.fields[0] }));
   s.AudioCues.length = 0;
+  return cues;
 }
 function until(s, predicate, limit) {
   while (s.Phase.tag === 1 && s.BattleTime < limit && !predicate(s)) tick(s);
@@ -143,7 +145,7 @@ const inPicture = (camera, p) => {
 };
 
 // StrikeMode
-const calm = 0, hunted = 2, locked = 3, burning = 4;
+const calm = 0, hunted = 2, locked = 3, burning = 4, veiled = 5;
 const stalkers = s => s.Enemies.filter(e => e.Alive && e.Role === 8);
 const shoot = (s, e, damage) => s.Bolts.push({ ...hostileShot(e.Position, damage), Team: 0 });
 
@@ -159,35 +161,49 @@ test('stray fire wounds the two Wraiths but never kills them, and nobody is hunt
   assert.ok(s.Marked);
 });
 
-test('without help Wraith 02 falls to the hunters and Wraith 03 to the main battery, both before the breach', () => {
-  const s = start(), camera = createCamera();
-  const falls = {}, heard = [], modes = [];
+test('without help SCHLEIER-0 takes over from both Wraiths before the breach: 02 jumps away, the beams tear 03 apart', () => {
+  const s = start(), camera = createCamera(), veils = s.Strike.Veils;
+  const falls = {}, heard = [], modes = [], charge = [0, 0];
   let last, mode = calm, chase = 0, chaseSeen = 0;
   while (s.Phase.tag === 1 && !s.EscalationStarted && s.BattleTime < 330) {
     const before = s.Allies.slice(10).map(a => a.Alive);
+    const idle = veils.map(v => v.Age < 0);
     const words = s.SquadCall?.Cue.Id;
-    tick(s);
+    const cues = tick(s);
     updateCamera(s, camera, 0.05);
     if (s.Strike.Mode >= hunted) { chase++; if (inPicture(camera, s.Allies[s.Strike.Prey].Position)) chaseSeen++; }
     if (s.Strike.Mode !== mode) modes.push(mode = s.Strike.Mode);
+    assert.ok(!cues.some(c => c.name.startsWith('PhaseJump')), 'their protocol makes no sound');
     s.Allies.slice(10).forEach((a, k) => {
-      if (before[k] && !a.Alive) {
-        falls[a.Callsign] = { at: s.BattleTime, words };
+      if (idle[k] && veils[k].Age >= 0) {
+        // The protocol cuts the radio while the ship still flies.
+        falls[a.Callsign] = { at: s.BattleTime, words, beams: veils[k].Beams.length + (s.Strike.Battery >= 0 ? 1 : 0) };
+        assert.ok(a.Alive);
         assert.ok(s.Messages.some(m => m.Sender === a.Callsign && m.Text === 'Signal verloren.'));
-        assert.ok(s.Blasts.some(x => gap(x.Position, a.Position) < 1 && x.Age < 0.1), 'an explosion where the ship was');
+      }
+      if (a.Alive) charge[k] = Math.max(charge[k], veils[k].Charge);
+      if (before[k] && !a.Alive) {
+        falls[a.Callsign].flown = s.BattleTime - falls[a.Callsign].at;
+        const here = p => gap(p, a.Position) < 1;
+        assert.ok(s.Blasts.some(x => here(x.Position) && x.Age < 0.1 && (k === 1 || x.Kind === 1)), 'a closing rift or an explosion');
+        assert.equal(cues.some(c => c.name === 'EnemyExplode' && here(c.at)), k === 1, 'only Wraith 03 explodes');
       }
     });
     if (onAir(s) && onAir(s).Cue !== last) { last = onAir(s).Cue; heard.push(last.Id); }
     if (s.Strike.Mode === burning || s.Strike.Mode === locked) assert.equal(s.ActiveRadio, undefined, 'nobody talks over the last words');
   }
   assert.ok(s.EscalationStarted);
-  // The explosion cuts the last call off.
+  assert.deepEqual(veils.map(v => v.Jumped), [true, false]);
+  assert.ok(charge[0] > 0.99 && charge[1] < 0.85, 'the field of Wraith 03 never holds: ' + charge);
+  assert.ok(falls['WRAITH 02'].flown > 2.9 && falls['WRAITH 03'].flown > 2.4, 'long enough to watch');
+  assert.ok(falls['WRAITH 02'].beams === 0 && falls['WRAITH 03'].beams >= 3, 'massive fire on Wraith 03 only');
+  assert.equal(s.Strike.Battery, -1, 'the main battery is free again');
   assert.equal(falls['WRAITH 02'].words, 'squad_two_falls');
   assert.equal(falls['WRAITH 03'].words, 'squad_three_beam');
   assert.ok(falls['WRAITH 03'].at > falls['WRAITH 02'].at + 10);
   const order = ['squad_two_hunted', 'squad_two_falls', 'prolog_shadow_loss2', 'squad_three_grief', 'squad_three_beam', 'prolog_shadow_loss3', 'squad_claire_alone'];
   assert.deepEqual(heard.filter(id => order.includes(id)), order);
-  assert.deepEqual(modes.filter(m => m !== 1), [hunted, burning, calm, locked, calm]);
+  assert.deepEqual(modes.filter(m => m !== 1), [hunted, burning, veiled, calm, locked, veiled, calm]);
   assert.ok(chaseSeen / chase > 0.85, `in the picture ${(100 * chaseSeen / chase).toFixed(0)} %`);
   assert.equal(stalkers(s).length, 0, 'the hunters rejoin the fleet');
 });
@@ -233,9 +249,50 @@ test('a destroyed beam turret saves Wraith 03, and whoever outlives the breach f
   tick(s);
   assert.ok(s.Allies[11].Alive && s.Strike.Mode === calm);
   while (!s.EscalationStarted && s.BattleTime < 330) { tick(s); for (const e of stalkers(s)) shoot(s, e, 500); }
-  assert.ok(s.Allies[10].Alive && s.Allies[11].Alive);
-  until(s, p => !p.Allies[10].Alive && !p.Allies[11].Alive, 360);
+  const wing = s.Allies.slice(10);
+  assert.ok(wing.every(a => a.Alive));
+  // Even now a stray shot only wounds them.
+  for (const ship of wing) s.Bolts.push(hostileShot(ship.Position, 500));
+  tick(s);
+  assert.ok(wing.every(a => a.Alive && a.Hull > 0) && s.Strike.Veils.every(v => v.Age < 0));
+  until(s, p => p.Strike.Veils.every(v => v.Age >= 0), 360);
+  assert.ok(wing.every(a => a.Alive), 'both protocols run at the same time');
+  until(s, () => wing.every(a => !a.Alive), 360);
   assert.ok(s.EscalationTime < 20);
+  assert.deepEqual(s.Strike.Veils.map(v => v.Jumped), [true, false]);
+});
+
+test('the beams find Wraith 03 even when the lead has left the fleet behind', () => {
+  const s = start(), veil = s.Strike.Veils[1];
+  while (s.Phase.tag === 1 && veil.Age < 0 && s.BattleTime < 330) tick(s, { ...emptyInput, Throttle: 0.7 });
+  assert.ok(veil.Age >= 0 && gap(s.Wraith.Position, s.Allies[0].Position) > 2500, 'far away from the Merian');
+  assert.ok(veil.Beams.length + (s.Strike.Battery >= 0 ? 1 : 0) >= 3, 'beams on Wraith 03: ' + veil.Beams.length);
+});
+
+test('an early death ends the strike on the wing: the own protocol gets the radio and the story reaches its end', () => {
+  const closing = reached => {
+    const s = start(), lines = [];
+    let last;
+    until(s, reached, 330);
+    triggerEmergencyTest(s);
+    for (let t = 0; t < 120 && !isDone(s); t += 0.05) {
+      tick(s);
+      const cue = onAir(s)?.Cue;
+      if (cue && cue !== last) lines.push(cue.Id);
+      last = cue;
+    }
+    assert.ok(isDone(s), 'the salvage waited forever for a silent radio');
+    return { s, lines };
+  };
+  const calmEnd = closing(p => p.BattleTime > 60).lines;
+  assert.ok(calmEnd.length >= 9 && calmEnd[0] === 'prolog_20_wraith_schleier', calmEnd.join());
+  const burned = closing(p => p.Strike.Mode === burning);
+  assert.deepEqual(burned.lines, calmEnd);
+  assert.equal(burned.s.Strike.Veils[0].Jumped, true, 'Wraith 02 still gets away');
+  assert.deepEqual(closing(p => p.Strike.Mode === locked).lines, calmEnd);
+  const torn = closing(p => p.Strike.Veils[1].Age > 1);
+  assert.deepEqual(torn.lines, calmEnd);
+  assert.ok(!torn.s.Allies[11].Alive && !torn.s.Strike.Veils[1].Jumped);
 });
 
 test('the squad flies in the picture of the chase camera, also through a roll and a long turn, and clears the sight', () => {

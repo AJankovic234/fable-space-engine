@@ -12,6 +12,10 @@ module internal PrologueBattleHud =
     /// Kurzname je Verbündetem am Marker, in der Reihenfolge von AllyKind.
     let private allyTags = [| "FTA MERIAN"; "FTA BOLLWERK"; "FTA KRANICH"; "BORA"; "SILEX (CLAIRE)"; "HAGEL" |]
 
+    /// Farbe des Bordsystems der Wraith, hier für SCHLEIER-0 von Zwei und Drei.
+    [<Literal>]
+    let private VeilTint = "#7fe9ff"
+
     let private claireRole (s: PrologueState) =
         let claire = s.Allies.[int AllyKind.AllyBeryllium]
         if claire.Hull < 0.2 * claire.MaxHull then "OHNE SCHUB"
@@ -25,7 +29,8 @@ module internal PrologueBattleHud =
 
     let private shadowRole (s: PrologueState) slot =
         let pilot = s.WingPairs.[4 + slot]
-        if PrologueWing.stricken s (PrologueWing.firstWraith + slot) then
+        if PrologueWing.veiled s (PrologueWing.firstWraith + slot) then "NOTPROTOKOLL"
+        elif PrologueWing.stricken s (PrologueWing.firstWraith + slot) then
             (match s.Strike.Mode with
              | StrikeMode.Hunted -> "VERFOLGT"
              | StrikeMode.Locked -> "IM VISIER"
@@ -55,7 +60,7 @@ module internal PrologueBattleHud =
             ctx.strokeRect (x + 0.5, y + 0.5, width - 1.0, height - 1.0)
             ctx.textBaseline <- "middle"
             ctx.font <- "600 12px ui-monospace, Consolas, monospace"
-            let row n name role (ally: AllyShip) =
+            let row n name role gone (ally: AllyShip) =
                 let line = y + 17.0 + 27.0 * float n
                 let hull = clamp 0.0 1.0 (ally.Hull / ally.MaxHull)
                 ctx.textAlign <- "left"
@@ -63,7 +68,7 @@ module internal PrologueBattleHud =
                 ctx.fillText (name, x + 12.0, line)
                 if ally.Alive then
                     let alarm = role = "VERFOLGT" || role = "IM VISIER" || role = "BRENNT"
-                    fill (if alarm then "#ff7963" elif role = "DEIN ZIEL" || role = "BOMBER" then HudContacts.TargetTint else "#b9d3de")
+                    fill (if alarm then "#ff7963" elif role = "NOTPROTOKOLL" then VeilTint elif role = "DEIN ZIEL" || role = "BOMBER" then HudContacts.TargetTint else "#b9d3de")
                     ctx.fillText (role, x + 74.0, line, width - 154.0)
                     ctx.textAlign <- "right"
                     fill "#8fb0be"
@@ -72,10 +77,10 @@ module internal PrologueBattleHud =
                     ctx.fillRect (x + 12.0, line + 9.0, width - 24.0, 2.0)
                     fill (if ally.HitFlash > 0.35 then "#fff2c9" elif hull < 0.35 then "#ff7963" else HudContacts.FriendTint)
                     ctx.fillRect (x + 12.0, line + 9.0, (width - 24.0) * hull, 2.0)
-                else ctx.fillText ("SIGNAL VERLOREN", x + 74.0, line)
-            row 0 "ZWEI" (shadowRole s 0) s.Allies.[PrologueWing.firstWraith]
-            row 1 "DREI" (shadowRole s 1) s.Allies.[PrologueWing.firstWraith + 1]
-            row 2 "SILEX" (claireRole s) s.Allies.[int AllyKind.AllyBeryllium]
+                else ctx.fillText (gone, x + 74.0, line)
+            row 0 "ZWEI" (shadowRole s 0) (if s.Strike.Veils.[0].Jumped then "GESPRUNGEN" else "SIGNAL VERLOREN") s.Allies.[PrologueWing.firstWraith]
+            row 1 "DREI" (shadowRole s 1) "SIGNAL VERLOREN" s.Allies.[PrologueWing.firstWraith + 1]
+            row 2 "SILEX" (claireRole s) "SIGNAL VERLOREN" s.Allies.[int AllyKind.AllyBeryllium]
             ctx.restore ()
 
     /// Gleiche Raumprojektion wie im regulären Flug. Die Halbdistanz
@@ -136,6 +141,7 @@ module internal PrologueBattleHud =
                     (if locked then "Verfolger abschießen" else "[T] Verfolger erfassen") (ceil (PrologueStrike.remaining s))
             elif s.Strike.Mode = StrikeMode.Locked then "Die Tilgung zielt auf " + PrologueStrike.shortName s
             elif s.Strike.Mode = StrikeMode.Burning then PrologueStrike.shortName s + " brennt"
+            elif s.Strike.Mode = StrikeMode.Veiled then PrologueStrike.shortName s + " · Notfallprotokoll läuft"
             elif s.Duel = 1 && s.AceMode = 3 then "VOLLZUG-01 sitzt im Heck · hart ausbrechen!"
             elif s.Duel = 1 && s.AceGuard > -2.0 then
                 (if s.AceStage >= 2 then "VOLLZUG-01 brennt · Notschild · letzter Gang" else "VOLLZUG-01 getroffen · Notschild · er setzt neu an")
@@ -222,7 +228,7 @@ module internal PrologueBattleHud =
             ctx.textBaseline <- "middle"
             ctx.fillStyle <- U3.Case1 "rgba(3, 12, 23, 0.72)"
             ctx.fillRect (centre - 260.0, y - 24.0, 520.0, 66.0)
-            ctx.fillStyle <- U3.Case1 (if s.Strike.NoteGood then "#8cf0a0" else "#ff7a68")
+            ctx.fillStyle <- U3.Case1 (match s.Strike.NoteKind with StrikeNote.Rescue -> "#8cf0a0" | StrikeNote.Veil -> VeilTint | _ -> "#ff7a68")
             ctx.fillRect (centre - 260.0, y - 24.0, 520.0, 2.0)
             ctx.font <- "600 22px ui-monospace, Consolas, monospace"
             ctx.fillText (s.Strike.Note, centre, y, 500.0)
@@ -266,10 +272,17 @@ module internal PrologueBattleHud =
                 let stricken = PrologueWing.stricken s i
                 let label =
                     if i < 6 then allyTags.[i]
-                    elif stricken then PrologueStrike.shortName s + " · " + shadowRole s (i - PrologueWing.firstWraith)
-                    elif shadow then (if i = PrologueWing.firstWraith then "ZWEI" else "DREI")
+                    elif shadow then
+                        let name = if i = PrologueWing.firstWraith then "ZWEI" else "DREI"
+                        if stricken then name + " · " + shadowRole s (i - PrologueWing.firstWraith) else name
                     elif joined then ally.Callsign + " · FLÜGEL"
                     else ally.Callsign
+                if PrologueWing.veiled s i then
+                    // Auf der springenden Maschine liegt kein Zeichen, ihr Schild weicht daneben aus.
+                    project ally.Position
+                    if Hud.onScreen hud then
+                        let clear = clamp 26.0 90.0 (height * 8.0 / Vec3.distance camera.Position ally.Position)
+                        hud.Reserved.Add(HudLayout.around hud.ScreenX hud.ScreenY clear)
                 Hud.drawFriend hud viewProj w.Position ally.Position label (ally.Hull / ally.MaxHull)
                     (if stricken then 95 elif claire then 90 elif shadow then 80 elif flagship then 70 elif joined then 60 else 35) (claire || flagship || stricken) false
 

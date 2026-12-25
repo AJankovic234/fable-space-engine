@@ -165,6 +165,26 @@ type StrikeMode =
     | Hunted = 2    // Jäger im Heck, der Spieler kann sie abschießen
     | Locked = 3    // die Hauptbatterie eines Kreuzers schaltet auf
     | Burning = 4   // getroffen, die letzten Worte laufen
+    | Veiled = 5    // SCHLEIER-0 hat übernommen, der Staffelkanal ist tot
+
+/// Worum es in der Einblendung zu Zwei oder Drei geht.
+type StrikeNote =
+    | Loss = 0
+    | Rescue = 1
+    | Veil = 2
+
+/// SCHLEIER-0 einer Begleitmaschine. Zu hören ist davon nichts.
+/// Zwei kommt damit weg. Drei bleibt in den Strahlen hängen.
+type WingVeil =
+    { /// Sekunden seit dem Auslösen, davor negativ.
+      mutable Age: float
+      /// Richtung, in die sich der Riss öffnet.
+      mutable Axis: Vec3
+      /// Ladung des Sprungfelds, 0 bis 1.
+      mutable Charge: float
+      mutable Jumped: bool
+      /// Schiffe, deren Strahlen neben der Hauptbatterie auf der Maschine stehen, als Index in Enemies.
+      Beams: ResizeArray<int> }
 
 type WingStrike =
     { mutable Mode: StrikeMode
@@ -181,10 +201,12 @@ type WingStrike =
       mutable Battery: int
       mutable FlareUntil: float
       mutable Rescues: int
-      /// Einblendung zu Jagd, Verlust und Rettung.
+      /// SCHLEIER-0 von Zwei und Drei. Nach dem Bruch kann es bei beiden zugleich laufen.
+      Veils: WingVeil[]
+      /// Einblendung zu Jagd, Rettung, Notfallprotokoll und Verlust.
       mutable Note: string
       mutable NoteText: string
-      mutable NoteGood: bool
+      mutable NoteKind: StrikeNote
       mutable NoteUntil: float
       /// Funkzeilen, die direkt auf den Schlag folgen. Solange hält das Drehbuch still.
       Lines: ResizeArray<string> }
