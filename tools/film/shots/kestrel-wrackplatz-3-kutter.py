@@ -1,6 +1,6 @@
 """The end of film D: along the cutter that could fly again one day. It has no engines and stands on trestles.
 
-Line 6 is still running for the first second. The engine fades to black from frame 122 on, so the end is calm.
+Voss is still talking for the first two seconds. The engine fades to black from frame 122 on, so the end is calm.
 """
 import math
 

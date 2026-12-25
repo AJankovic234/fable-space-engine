@@ -1,6 +1,6 @@
 """The plate Kestrel-04 and what it is good for: the locker it comes from, the post that counts the air, the pilot's own hand.
 
-Used by the shots kestrel-luft-* and kestrel-kennung-*. Coordinates are the game's, the set is dock_kit.py.
+Used by the shots kestrel-luft-* and kestrel-plakete-*. Coordinates are the game's, the set is dock_kit.py.
 """
 import math
 
@@ -766,7 +766,8 @@ def locker(film, frames, open_to, taken, stir=None, wall_until=None, clear=False
         film.attach(tag, base)
         hx, hy, hz = hook_at(k)
         long = 0.030 + 0.010 * math.sin(2.1 * k)
-        lean = 32 if mine else math.degrees(math.atan2(eye[0], eye[1])) * -0.8
+        # Its middle hangs under the eyelet, as far as the friction in the loop allows. The own one hangs as in dangling().
+        lean = -38 if mine else math.degrees(math.atan2(eye[0], eye[1])) * 0.8
         for f in range(0, frames + 1, 1 if stir else 6):
             swing = sum(s * math.exp(-(f - at - 1.5 * abs(k - MINE)) / 30) * math.sin((f - at - 1.5 * abs(k - MINE)) * 0.40 + 0.6 * k)
                         for at, s in stir.items() if f > at + 1.5 * abs(k - MINE))
@@ -778,8 +779,13 @@ def locker(film, frames, open_to, taken, stir=None, wall_until=None, clear=False
             ring = Vector((hx, hy - 0.008, hz + 0.004)) + m0 @ Vector((0, -long, 0))
             at_middle = ring - m @ Vector((eye[0], eye[1], 0))
             lay(tag, f, tuple(at_middle), tuple(m @ Vector((1, 0, 0))), tuple(m @ Vector((0, 1, 0))))
-        cord = Pile().pipe([(0, 0.002, 0), (0.004, -0.5 * long, 0.001), (0.0015, -long - 0.003, 0.0015), (-0.0015, -long - 0.003, -0.0015), (-0.004, -0.5 * long, -0.001), (0, 0.002, 0)], 0.0010, 6)
-        string = put(cord.build(film, rubber(0.03) if k % 3 else bare_steel(None, 3.0, (0.33, 0.30, 0.25))))
+        if mine:
+            # The same ball chain he holds afterwards.
+            loop = np.array([(0.0018 * s, -long * (1 - abs(s)), 0.0009 * s) for s in np.linspace(-1, 1, 23)])
+            string = put(beads(film, np.stack([loop, loop]), 0.0013))
+        else:
+            cord = Pile().pipe([(0, 0.002, 0), (0.004, -0.5 * long, 0.001), (0.0015, -long - 0.003, 0.0015), (-0.0015, -long - 0.003, -0.0015), (-0.004, -0.5 * long, -0.001), (0, 0.002, 0)], 0.0010, 6)
+            string = put(cord.build(film, rubber(0.03) if k % 3 else bare_steel(None, 3.0, (0.33, 0.30, 0.25))))
         film.place(string, 0, (hx, hy - 0.008, hz + 0.004))
         if mine:
             seen(film, tag, 0, taken - 1)
@@ -905,9 +911,51 @@ def voss_cloth():
 
 def voss_at_the_hatch():
     """Voss bent over the open capsule, both hands on its rim. Two shots share him, so he is dressed only once."""
+    g = voss.GRIPS
     return voss.actor("luft", dict(belly=(8, 0, 0), chest=(11, 0, 0), neck=(4, 0, 0), head=(0, 0, 0)),
-                      hands={"R": ((-0.16, -0.48, 1.45), (0.0, -0.9, 0.3), (0, -0.3, -0.9)), "L": ((0.28, -0.42, 1.02), (-0.2, -0.95, -0.2), (0, 0.2, -1))},
-                      grip={"R": (0.9, 0.85, 0.75, 0.4, 0.0), "L": (0.45, 0.4, 0.42, 0.3, 0.2)}, legs=True)
+                      hands={"R": ((-0.20, -0.42, 1.30), (0.10, -0.85, 0.35), (0.35, -0.35, -0.80)), "L": ((0.27, -0.38, 1.04), (-0.15, -0.80, -0.55), (0, 0.45, -0.85))},
+                      grip={"R": g["rest"], "L": g["rim"]}, legs=True)
+
+
+def voss_with_the_plate():
+    """Voss leaning in with something on a chain in his left hand, the right one on the rim."""
+    g = voss.GRIPS
+    return voss.actor("kette", dict(belly=(10, 0, 0), chest=(14, 0, 0), neck=(4, 0, 0), head=(0, 0, 0)),
+                      hands={"L": ((0.22, -0.52, 1.24), (-0.50, -0.80, 0.15), (-0.50, 0.25, -0.75)), "R": ((-0.24, -0.38, 1.02), (0.12, -0.80, -0.55), (0, 0.45, -0.85))},
+                      grip={"L": g["pinch"], "R": g["rim"]})
+
+
+def voss_at_the_locker():
+    """Voss reaching into his locker with the left hand, the right arm hanging."""
+    g = voss.GRIPS
+    return voss.actor("spind", dict(belly=(6, 0, 0), chest=(9, 0, 0), neck=(4, 0, 0), head=(2, 0, 0)),
+                      hands={"L": ((0.20, -0.40, 1.40), (-0.10, -0.90, 0.35), (-0.35, -0.25, -0.85)), "R": ((-0.262, -0.045, 0.862), (-0.02, -0.18, -1.0), (1.0, -0.25, 0.0))},
+                      grip={"L": g["rest"], "R": g["rest"]}, legs=True)
+
+
+def voss_standing():
+    """Voss upright, both arms hanging."""
+    g = voss.GRIPS
+    hang = {side: ((way * 0.262, -0.045, 0.862), (way * 0.02, -0.18, -1.0), (-way, -0.25, 0.0)) for side, way in (("R", -1), ("L", 1))}
+    return voss.actor("steht", dict(belly=(3, 0, 0), chest=(5, 0, 0), neck=(3, 0, 0), head=(0, 0, 0)), hands=hang, grip={"R": g["rest"], "L": g["rest"]}, legs=True)
+
+
+def on_the_rim(he, side, at, yaw, x, firm=0.45):
+    """A hand that leans on the lower edge of the hatch, `x` metres from its middle."""
+    way = lambda d: dock.in_his_eyes((0, 0, 0), yaw, d)
+    spot = dock.in_his_eyes(at, yaw, (x, 0.895, -1.500))
+    return he.touch(side, spot, way((-0.25 * x, -0.45, 0.88)), way((0, -0.89, -0.45)), voss.GRIPS["rim"], "palm", firm=firm)
+
+
+def lamp_beside(he, at, yaw, eye, f):
+    """The right hand holds a lamp (dock.torch with `over`) beside his head and searches the pilot's eyes with it."""
+    side, high = 0.030 * math.sin(0.085 * f), 0.008 * math.sin(0.13 * f)
+    fist = dock.in_his_eyes(at, yaw, (at[0] - 0.300 + 0.35 * side, 1.415 + high, at[2] + 0.455))
+    goal = dock.in_his_eyes(at, yaw, kit.add(eye, (side, 0, 0)))
+    beam = Vector(goal) - Vector(fist)
+    # The beam leaves the fist at the little finger, so the thumb points the other way.
+    fingers, palm = he.wield("R", -beam, (0.20, -0.25, 0.95))
+    return (*fist, 0.088, 0.034, 0.0, *fingers, *palm, -0.55, 0.10, -0.85, 1.4)
 
 
 # ---------------------------------------------------------------- the pilot's own hands
@@ -917,8 +965,117 @@ class Pilot(voss.Actor):
 
     def __init__(self, root, rig):
         self.root, self.rig, self.parts, self.eyes, self.turns = root, rig, [], [], {}
-        self.rest = {b.name: b.matrix_local.copy() for b in rig.data.bones}
-        self.hold = {side: voss.hand_axes(rig, side) for side in voss.SIDES}
+        self._limbs()
+
+
+CELL, EDGE = 0.002, (-0.040, -0.080)
+
+
+def relief(he, side, grip):
+    """The inside of the pilot's glove in this grip as a map: how far it comes out of the palm at (along the fingers, to the
+    thumb), in cells of CELL from EDGE, measured from the wrist. -1 where there is no hand."""
+    glove = next(p for p in he.parts if p.name.startswith(f"flight glove.{side}"))
+    basis = {}
+    he._grip(side, basis, grip)
+    points = np.concatenate([voss.points_of(glove.data), np.ones((len(glove.data.vertices), 1))], axis=1)
+    bones = {g.index: np.array(he._frame(g.name, basis) @ he.rest[g.name].inverted()) for g in glove.vertex_groups if g.name in he.rest}
+    moved, total = np.zeros((len(points), 3)), np.zeros(len(points))
+    pairs = [(v.index, g.group, g.weight) for v in glove.data.vertices for g in v.groups if g.group in bones]
+    where, which, much = (np.array(part) for part in zip(*pairs))
+    for group, matrix in bones.items():
+        mine = which == group
+        np.add.at(moved, where[mine], much[mine][:, None] * (points[where[mine]] @ matrix.T)[:, :3])
+        np.add.at(total, where[mine], much[mine])
+    along, palm, across = (np.array(axis) for axis in he.hold[side])
+    rel = moved / np.maximum(total, 1e-6)[:, None] - np.array(he.rest[f"hand.{side}"].translation)
+    floor = np.full((130, 90), -1.0)
+    i, j = (((rel @ axis - low) / CELL).astype(int) for axis, low in zip((along, across), EDGE))
+    good = (i >= 0) & (i < 130) & (j >= 0) & (j < 90) & (total > 0.5)
+    np.maximum.at(floor, (i[good], j[good]), (rel @ palm)[good])
+    # The skin has its points a little further apart than the cells in some places.
+    for _ in range(2):
+        near = np.stack([np.roll(floor, (a, b), (0, 1)) for a in (-1, 0, 1) for b in (-1, 0, 1)])
+        there = near > -0.5
+        fill = np.where(there, near, 0).sum(0) / np.maximum(there.sum(0), 1)
+        floor = np.where((floor < -0.5) & (there.sum(0) >= 4), fill, floor)
+    return floor
+
+
+def spots():
+    """(along, to the thumb) of every cell of a relief."""
+    return np.meshgrid(EDGE[0] + CELL * (np.arange(130) + 0.5), EDGE[1] + CELL * (np.arange(90) + 0.5), indexing="ij")
+
+
+def come_to_rest(floor, at, turn, face=1):
+    """How the plate lies on a hand: its middle, right and up as (along, to the thumb, out of the palm), and the relief with the
+    plate on it. `at` is where its middle is, `turn` how far its long side is turned from the thumb to the fingers.
+    It sinks until it lies on three points, so it neither floats nor sticks in the ball of the thumb."""
+    s, t = spots()
+    c, d = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    # Across the hand the long side points to the thumb, or away from it when the plate lies on its face.
+    x, y = ((t - at[1]) * c + (s - at[0]) * d) * face, (s - at[0]) * c - (t - at[1]) * d
+    under = (np.abs(x) < PLATE[0] + 0.001) & (np.abs(y) < PLATE[1] + 0.001)
+    # Fingers that stand up around the plate do not carry it.
+    has = under & (floor > -0.5) & (floor < 0.040)
+    ds, dt, high = s[has] - at[0], t[has] - at[1], floor[has]
+    tilt, step = np.zeros(2), 0.30
+    height = lambda a, b: (high - a * ds - b * dt).max()
+    for _ in range(9):
+        tries = [(tilt[0] + step * i, tilt[1] + step * j) for i in range(-3, 4) for j in range(-3, 4)]
+        tilt, step = np.array(min(tries, key=lambda ab: height(*ab) + 0.0015 * (ab[0] ** 2 + ab[1] ** 2))), step * 0.42
+    thick = PLATE[2] + 0.0004
+    middle = height(*tilt) + thick
+    lift = lambda v: np.array((v[0], v[1], tilt[0] * v[0] + tilt[1] * v[1])) / math.sqrt(1 + (tilt[0] * v[0] + tilt[1] * v[1]) ** 2)
+    right, up = lift((d * face, c * face)), lift((c, -d))
+    top = middle + tilt[0] * (s - at[0]) + tilt[1] * (t - at[1]) + thick
+    return (at[0], at[1], middle), right, up, np.where(under, np.maximum(floor, top), floor)
+
+
+def touching(floor, right, up, at):
+    """How far out of the palm the middle of the plate has to be, so that it just touches the hand with these directions."""
+    right, up = (np.asarray(v, float) for v in (right, up))
+    x, y = (a.ravel() for a in np.meshgrid(np.linspace(-PLATE[0], PLATE[0], 54), np.linspace(-PLATE[1], PLATE[1], 36)))
+    thick = np.cross(right, up) * (PLATE[2] + 0.0004)
+    over = -1.0
+    for side in (-1, 1):
+        p = x[:, None] * right + y[:, None] * up + side * thick
+        i, j = (((p[:, k] + at[k] - EDGE[k]) / CELL).astype(int) for k in (0, 1))
+        good = (i >= 0) & (i < floor.shape[0]) & (j >= 0) & (j < floor.shape[1])
+        high = np.where(good, floor[np.clip(i, 0, floor.shape[0] - 1), np.clip(j, 0, floor.shape[1] - 1)], -1.0)
+        over = max(over, float((high - p[:, 2]).max()))
+    return over
+
+
+def thumb_on(he, side, grip, lies, right, up):
+    """The same grip with the thumb on the plate, at the place it reaches most easily. The plate as come_to_rest() left it."""
+    lies, right, up = (np.array(part) for part in (lies, right, up))
+    out = np.cross(right, up)
+    out *= math.copysign(1, out[2])
+    calm, chosen = np.array(grip[16:21], dtype=float), None
+    # The glove is 3 mm thicker than the thumb in it.
+    for x in np.linspace(-0.045, 0.045, 10):
+        for y in (-0.024, -0.010, 0.006):
+            spot = lies + x * right + y * up + (PLATE[2] + 0.0036) * out
+            goal = Vector((spot[0], spot[2], spot[1]))
+            if spot[1] < lies[1] + 0.012:
+                continue
+            cost = lambda v: (he.fingertip(side, (*grip[:16], *v), "thumb") - goal).length * 1000 + 0.0010 * float(((v - calm) ** 2).sum())
+            best, step = calm.copy(), 16.0
+            worth = cost(best)
+            while step > 0.8:
+                found = False
+                for k in range(5):
+                    for way in (step, -step):
+                        new = best.copy()
+                        new[k] += way
+                        value = cost(new)
+                        if value < worth:
+                            best, worth, found = new, value, True
+                step = step if found else step * 0.5
+            if chosen is None or worth < chosen[0]:
+                chosen = worth, best, (he.fingertip(side, (*grip[:16], *best), "thumb") - goal).length, (x, y)
+    print(f"film: Daumen {side}: {1000 * chosen[2]:.1f} mm neben der Marke bei {1000 * chosen[3][0]:.0f}/{1000 * chosen[3][1]:.0f} mm, {np.round(chosen[1], 1).tolist()}")
+    return (*grip[:16], *chosen[1])
 
 
 @once
@@ -970,8 +1127,8 @@ def pilot(film):
         bones = rig.data.bones
         along, palm, across = (np.array(axis) for axis in voss.hand_axes(rig, side))
         every = {part for finger in voss.FINGERS for part in voss.finger_part(k, finger, 0, 1, 2, 3)}
-        arm = bones[f"lower.{side}"]
-        up, wrist = (arm.head_local - arm.tail_local).normalized(), arm.tail_local.copy()
+        elbow, wrist = bones[f"lower.{side}"].head_local.copy(), bones[f"hand.{side}"].head_local.copy()
+        up = (elbow - wrist).normalized()
         glove = voss.cut_out(body, {voss.HAND[k], voss.LOWER_ARM[k]} | every, 3, f"flight glove.{side}")
         voss.trim(glove, lambda c: (c - wrist).dot(up) > 0.075)
         mesh = glove.data
@@ -1061,7 +1218,7 @@ def pilot(film):
         points = voss.points_of(mesh)
         firm = voss.soft((points - np.array(wrist)) @ np.array(up), 0.004, 0.030)
         groups = {g.index: g for g in glove.vertex_groups}
-        fixed = glove.vertex_groups[f"lower.{side}"]
+        fixed = glove.vertex_groups[f"twist.{side}"]
         for v in mesh.vertices:
             u = float(firm[v.index])
             if u > 0:
@@ -1103,7 +1260,7 @@ def pilot(film):
         ring.data.set_sharp_from_angle(angle=math.radians(35))
         ring.data.materials.append(ring_steel)
         # The sleeve: bellows behind the ring, then plain cloth to the elbow and beyond.
-        rows, reach = [], (arm.head_local - arm.tail_local).length
+        rows, reach = [], (elbow - wrist).length
         base = around(0.058, 0.0)
         centre = wrist + up * 0.058
         rough = np.random.default_rng(3 + k)
@@ -1122,8 +1279,15 @@ def pilot(film):
             rows.append(row)
         sleeve = skin(rows)
         sleeve.data.materials.append(suit_cloth())
-        for piece in (ring, sleeve):
-            voss.follow(piece, rig, f"lower.{side}")
+        voss.follow(ring, rig, f"twist.{side}")
+        # The sleeve turns with the ring in front and with the elbow behind.
+        for name in ("twist", "lower"):
+            sleeve.vertex_groups.new(name=f"{name}.{side}")
+        for v in sleeve.data.vertices:
+            back = float(voss.soft((v.co - wrist).dot(up), 0.060, reach * 0.95))
+            sleeve.vertex_groups[f"twist.{side}"].add([v.index], 1 - back, "REPLACE")
+            sleeve.vertex_groups[f"lower.{side}"].add([v.index], back, "REPLACE")
+        voss.follow(sleeve, rig)
         parts += [glove, shells, ring, sleeve]
     bpy.data.objects.remove(body)
     he = Pilot(root, rig)

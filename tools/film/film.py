@@ -848,16 +848,19 @@ def cut(shot, name, folder, frames):
     if not shot.SOUND:
         return silent, None
     inputs, chains = [], []
-    for i, (frame, file, gain) in enumerate(shot.SOUND, 1):
+    for i, (frame, file, gain, *room) in enumerate(shot.SOUND, 1):
         # A sound that began before the film is already running.
         inputs += ["-ss", str(max(0, -frame) / FPS), "-i", str(ROOT / file)]
         delay = round(max(0, frame) / FPS * 1000)
-        chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,volume={gain}dB,"
+        # A voice on the other side of a hall comes back from its walls.
+        walls = "aecho=0.9:0.95:31|53|89|137:0.10|0.075|0.055|0.035," if room else ""
+        chains.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,{walls}volume={gain}dB,"
                       f"adelay={delay}|{delay}[a{i}]")
     mix = "".join(f"[a{i}]" for i in range(1, len(shot.SOUND) + 1))
     seconds = shot.FRAMES / FPS
     chains.append(f"{mix}amix=inputs={len(shot.SOUND)}:normalize=0,alimiter=limit=0.89:level=0,"
-                  f"apad,atrim=0:{seconds},afade=t=out:st={seconds - 0.5}:d=0.5[mix]")
+                  # Silence only up to the end of the film: with an endless apad ffmpeg 7.1 can hang.
+                  f"apad=whole_dur={seconds},atrim=0:{seconds},afade=t=out:st={seconds - 0.5}:d=0.5[mix]")
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(silent), *inputs, "-filter_complex",
                     ";".join(chains), "-map", "0:v", "-map", "[mix]", "-c:v", "copy", "-c:a", "aac",
                     "-b:a", "256k", "-movflags", "+faststart", str(loud)], check=True)
@@ -895,7 +898,7 @@ def main():
                                  errors="replace")
         if run.returncode:
             sys.exit(run.stdout[-3000:] + "\nfilm: Blender ist mit einem Fehler ausgestiegen.")
-        print("\n".join(line for line in run.stdout.splitlines() if line.startswith("film:"))[:400])
+        print("\n".join(line for line in run.stdout.splitlines() if line.startswith("film:"))[:4000])
     if hasattr(shot, "finish"):
         # Work on finished frames, e.g. a disturbed picture. The rendered ones stay as they are.
         done = frames.parent / (frames.name + "-fertig")

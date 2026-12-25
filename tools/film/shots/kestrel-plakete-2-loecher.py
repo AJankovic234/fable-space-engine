@@ -1,7 +1,7 @@
 """Close to the steel: no name, only four holes. Behind them the lamps of the air meter go out.
 
-"Damit kriegst du Luft, Sprit und 'nen Platz am Dock. Und AETHERs Drohnen lassen dich in Ruhe. Meistens."
-Starts on frame 4, about 7.2 seconds.
+"Er braucht sie nicht mehr. Du kriegst damit Luft, Sprit und 'nen Liegeplatz, und AETHERs Drohnen lassen dich durch."
+Starts on frame 2, about 7.5 seconds.
 """
 import math
 

@@ -8,9 +8,9 @@ unter artifacts/media-qa/.
 Beispiele:
   py tools/story-media-qa.py --audit-transition
   py tools/story-media-qa.py --audit-transition --no-sheets --json artifacts/media-qa/audit.json
-  py tools/story-media-qa.py --audio public/assets/sfx/kestrel_wake_01_voss.mp3 --role voice
+  py tools/story-media-qa.py --audio public/assets/sfx/kestrel_wake_a1_voss.mp3 --role voice
   py tools/story-media-qa.py --video public/assets/intro/kestrel-erwachen.mp4
-  py tools/story-media-qa.py --asr-check public/assets/sfx/kestrel_wake_04_voss.mp3 --expected "Ohne SIN ..."
+  py tools/story-media-qa.py --asr-check public/assets/sfx/kestrel_wake_c1_voss.mp3 --expected "Kestrel vier ..."
 """
 from __future__ import annotations
 
@@ -61,17 +61,29 @@ TRANSITION_AUDIOS: list[tuple[str, str, str]] = [
     ("public/assets/sfx/kestrel_sfx_klopfen.mp3", "foley", "T7 · Klopfen an der Luftanzeige"),
     ("public/assets/sfx/kestrel_sfx_kette.mp3", "foley", "T8 · Marke an der Kette"),
     ("public/assets/sfx/kestrel_sfx_luft.mp3", "foley", "T9 · Die Luft kommt zurück"),
-    ("public/assets/sfx/kestrel_wake_01_voss.mp3", "voice", "Voss Satz 1"),
-    ("public/assets/sfx/kestrel_wake_02_voss.mp3", "voice", "Voss Satz 2"),
-    ("public/assets/sfx/kestrel_wake_03_voss.mp3", "voice", "Voss Satz 3"),
-    ("public/assets/sfx/kestrel_wake_03b_voss.mp3", "voice", "Voss Satz 3b"),
-    ("public/assets/sfx/kestrel_wake_03c_voss.mp3", "voice", "Voss Satz 3c"),
-    ("public/assets/sfx/kestrel_wake_04_voss.mp3", "voice", "Voss Satz 4"),
-    ("public/assets/sfx/kestrel_wake_04b_voss.mp3", "voice", "Voss Satz 4b"),
-    ("public/assets/sfx/kestrel_wake_04c_voss.mp3", "voice", "Voss Satz 4c"),
-    ("public/assets/sfx/kestrel_wake_04d_voss.mp3", "voice", "Voss Satz 4d"),
-    ("public/assets/sfx/kestrel_wake_05_voss.mp3", "voice", "Voss Satz 5"),
-    ("public/assets/sfx/kestrel_wake_06_voss.mp3", "voice", "Voss Satz 6"),
+    ("public/assets/sfx/kestrel_wake_a1_voss.mp3", "voice", "Voss a1"),
+    ("public/assets/sfx/kestrel_wake_a2_vier.mp3", "voice", "Pilot a2"),
+    ("public/assets/sfx/kestrel_wake_a3_voss.mp3", "voice", "Voss a3"),
+    ("public/assets/sfx/kestrel_wake_b1_vier.mp3", "voice", "Pilot b1"),
+    ("public/assets/sfx/kestrel_wake_b2_voss.mp3", "voice", "Voss b2"),
+    ("public/assets/sfx/kestrel_wake_b3_vier.mp3", "voice", "Pilot b3"),
+    ("public/assets/sfx/kestrel_wake_b4_voss.mp3", "voice", "Voss b4"),
+    ("public/assets/sfx/kestrel_wake_b5_voss.mp3", "voice", "Voss b5"),
+    ("public/assets/sfx/kestrel_wake_b6_voss.mp3", "voice", "Voss b6"),
+    ("public/assets/sfx/kestrel_wake_c1_voss.mp3", "voice", "Voss c1"),
+    ("public/assets/sfx/kestrel_wake_c2_vier.mp3", "voice", "Pilot c2"),
+    ("public/assets/sfx/kestrel_wake_c3_voss.mp3", "voice", "Voss c3"),
+    ("public/assets/sfx/kestrel_wake_c4_vier.mp3", "voice", "Pilot c4"),
+    ("public/assets/sfx/kestrel_wake_c5_voss.mp3", "voice", "Voss c5"),
+    ("public/assets/sfx/kestrel_wake_c6_vier.mp3", "voice", "Pilot c6"),
+    ("public/assets/sfx/kestrel_wake_c7_voss.mp3", "voice", "Voss c7"),
+    ("public/assets/sfx/kestrel_wake_c8_voss.mp3", "voice", "Voss c8"),
+    ("public/assets/sfx/kestrel_wake_c9_vier.mp3", "voice", "Pilot c9"),
+    ("public/assets/sfx/kestrel_wake_c10_voss.mp3", "voice", "Voss c10"),
+    ("public/assets/sfx/kestrel_wake_d1_voss.mp3", "voice", "Voss d1"),
+    ("public/assets/sfx/kestrel_wake_d2_vier.mp3", "voice", "Pilot d2"),
+    ("public/assets/sfx/kestrel_wake_d3_voss.mp3", "voice", "Voss d3"),
+    ("public/assets/sfx/kestrel_wake_d4_voss.mp3", "voice", "Voss d4"),
 ]
 
 

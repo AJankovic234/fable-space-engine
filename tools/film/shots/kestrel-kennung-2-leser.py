@@ -1,7 +1,7 @@
 """Film frames 174 to 377: the plate of Kestrel four, wiped clean and pushed into the reader.
 
-Seen by the pilot over the edge of the hatch. Line 4 began six frames before the cut. The lamp lights on
-frame 155 (329 of the film), that is the stamp of the engine: KENNUNG ZUGEWIESEN.
+Seen by the pilot over the edge of the hatch. Voss began to speak six frames before the cut, that recording
+no longer exists. The lamp lights on frame 155 (329 of the film), that is the stamp of the engine: KENNUNG ZUGEWIESEN.
 """
 import math
 
@@ -12,7 +12,7 @@ import voss
 FRAMES = 204
 SAMPLES = 28
 LIT = 155
-SOUND = [(-6, "public/assets/sfx/kestrel_wake_04_voss.mp3", 0), (LIT, "public/assets/sfx/kestrel_sfx_stamp.mp3", 0)]
+SOUND = [(LIT, "public/assets/sfx/kestrel_sfx_stamp.mp3", 0)]
 AT, YAW = (0.07, 0, -2.00), 2.0
 
 

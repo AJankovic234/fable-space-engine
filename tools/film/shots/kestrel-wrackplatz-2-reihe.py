@@ -1,6 +1,6 @@
 """Along the lane: three of the four hulls a new pilot can start with, as they stand in Voss's yard.
 
-The fourth, the cutter, has the last shot for itself. Line 6 starts on frame 12.
+The fourth, the cutter, has the last shot for itself. Voss warns of AETHER from frame 14 on.
 """
 import math
 

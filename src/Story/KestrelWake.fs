@@ -14,10 +14,11 @@ open Fable.Core.JsInterop
 open Browser.Dom
 open Browser.Types
 
-/// `Voice`: Länge der Aufnahme in Sekunden (MP3 ohne Encoder-Polster), 0 ohne Aufnahme.
+/// `Who`: Name über dem Untertitel. Der Pilot hat keinen, bis Voss ihm einen gibt.
+/// `Voice`: Länge der Aufnahme in Sekunden (MP3 ohne Encoder-Polster).
 /// `At`: Nummer des Films und das Bild darin, auf dem der Satz beginnt.
 /// `Turns`: Sekunden im Satz, an denen der Untertitel zum nächsten der letzten Teilsätze wechselt.
-type WakeLine = { Id: string; Text: string; Recorded: bool; Voice: float; At: int * int; Turns: float[] }
+type WakeLine = { Id: string; Who: string; Text: string; Voice: float; At: int * int; Turns: float[] }
 
 type WakeState =
     { mutable Time: float
@@ -28,41 +29,70 @@ type WakeState =
 
 [<RequireQualifiedAccess>]
 module KestrelWake =
-    let Speaker = "VOSS"
+    let Voss = "VOSS"
+    /// Der Pilot, solange er keinen Namen hat, und danach.
+    let Nobody = "DU"
+    let Vier = "VIER"
     let Heading = "KESTREL · DOCK ZWEI"
     let Subheading = "31 STUNDEN SPÄTER"
 
     /// Filme A bis D mit ihrer Länge in Bildern. Sie laufen ohne Lücke hintereinander.
     let private films =
-        [| "kestrel-erwachen", 378
-           "kestrel-luft", 476
-           "kestrel-plakete", 674
-           "kestrel-wrackplatz", 474 |]
+        [| "kestrel-erwachen", 504
+           "kestrel-luft", 664
+           "kestrel-plakete", 1200
+           "kestrel-wrackplatz", 650 |]
 
     let lines : WakeLine[] =
-        [| { Id = "kestrel_wake_01_voss"; Recorded = true; Voice = 4.32; At = (0, 168); Turns = [| 2.70 |]
-             Text = "Hey, ganz ruhig. Ich bin Voss. Weißt du noch, wie du heißt?" }
-           { Id = "kestrel_wake_02_voss"; Recorded = true; Voice = 2.57; At = (0, 308); Turns = [||]
-             Text = "Schon gut. Dein Stack verrät mir auch nichts." }
-           { Id = "kestrel_wake_03_voss"; Recorded = true; Voice = 7.04; At = (1, 26); Turns = [| 1.01; 2.41; 5.55 |]
-             Text = "Hörst du das? Die drehen dir die Luft ab. Ohne Kennung bist du hier kein Mensch, nur Fracht. Und Fracht atmet nicht." }
-           { Id = "kestrel_wake_03b_voss"; Recorded = true; Voice = 1.90; At = (1, 241); Turns = [||]
+        [| { Id = "kestrel_wake_a1_voss"; Who = Voss; Voice = 4.58; At = (0, 128); Turns = [| 3.50 |]
+             Text = "Ganz ruhig, bleib liegen. Ich bin Voss. Weißt du, wie du heißt?" }
+           { Id = "kestrel_wake_a2_vier"; Who = Nobody; Voice = 1.78; At = (0, 256); Turns = [||]
+             Text = "Nein. Wo bin ich?" }
+           { Id = "kestrel_wake_a3_voss"; Who = Voss; Voice = 7.55; At = (0, 309); Turns = [| 5.06 |]
+             Text = "Auf Kestrel, Dock zwei. Ein Erzschlepper hat deine Kapsel aufgelesen. Und im Register stehst du auch nicht." }
+           // Die Station sperrt die Luft: Not vor der Kennung.
+           { Id = "kestrel_wake_b1_vier"; Who = Nobody; Voice = 0.55; At = (1, 28); Turns = [||]
+             Text = "Was war das?" }
+           { Id = "kestrel_wake_b2_voss"; Who = Voss; Voice = 6.05; At = (1, 56); Turns = [| 1.07; 4.69 |]
+             Text = "Die Lüftung. Die Station bucht jeden Atemzug auf eine Kennung, und du hast keine. Also dreht sie dir die Luft ab." }
+           { Id = "kestrel_wake_b3_vier"; Who = Nobody; Voice = 1.75; At = (1, 212); Turns = [||]
+             Text = "Dann dreh sie wieder auf." }
+           { Id = "kestrel_wake_b4_voss"; Who = Voss; Voice = 5.83; At = (1, 265); Turns = [| 2.93 |]
+             Text = "Kann ich nicht, die Luft gehört AETHER. Was hier noch steht, reicht vielleicht zwei Minuten." }
+           { Id = "kestrel_wake_b5_voss"; Who = Voss; Voice = 1.89; At = (1, 420); Turns = [||]
              Text = "Warte, ich hab da was." }
-           { Id = "kestrel_wake_03c_voss"; Recorded = true; Voice = 2.95; At = (1, 360); Turns = [||]
-             Text = "Die Leute dazu kommen nicht mehr zurück." }
-           { Id = "kestrel_wake_04_voss"; Recorded = true; Voice = 5.09; At = (2, 14); Turns = [| 3.57 |]
-             Text = "Kestrel vier. Die hat ’nem Kurier gehört. Bei dem war ich zu spät." }
-           { Id = "kestrel_wake_04b_voss"; Recorded = true; Voice = 6.38; At = (2, 144); Turns = [| 3.30; 5.88 |]
-             Text = "Damit kriegst du Luft, Sprit und ’nen Platz am Dock. Und AETHERs Drohnen lassen dich in Ruhe. Meistens." }
-           { Id = "kestrel_wake_04c_voss"; Recorded = true; Voice = 4.71; At = (2, 334); Turns = [| 3.14 |]
-             Text = "Geschenkt ist die nicht, die arbeitest du ab. Los, schieb sie rein." }
-           { Id = "kestrel_wake_04d_voss"; Recorded = true; Voice = 3.43; At = (2, 576); Turns = [| 1.08 |]
-             Text = "Na also. Und jetzt atme, Kestrel vier." }
-           { Id = "kestrel_wake_05_voss"; Recorded = true; Voice = 4.23; At = (3, 0); Turns = [| 1.48 |]
-             Text = "Siehst du die Wracks da hinten? Wenn du mit anpackst, kriegen wir eins davon wieder hoch." }
-           // Voss' eigene offene Rechnung mit AETHER: Haken für seine Rolle in Akt III.
-           { Id = "kestrel_wake_06_voss"; Recorded = true; Voice = 5.83; At = (3, 198); Turns = [| 4.12 |]
-             Text = "Und wenn dir da draußen AETHER über den Weg läuft, ruf mich. Mit denen hab ich noch was zu klären." } |]
+           { Id = "kestrel_wake_b6_voss"; Who = Voss; Voice = 6.24; At = (1, 500); Turns = [| 2.59 |]
+             Text = "Von denen ist keiner zurückgekommen. Ich hab sie nie abgemeldet, deshalb laufen ihre Nummern noch." }
+           // Die Kennung hat einen Preis, und der Pilot fragt danach.
+           { Id = "kestrel_wake_c1_voss"; Who = Voss; Voice = 5.42; At = (2, 14); Turns = [| 4.23 |]
+             Text = "Kestrel vier. Die hat Halden gehört, ’nem Kurier. Bei dem war ich zu spät." }
+           { Id = "kestrel_wake_c2_vier"; Who = Nobody; Voice = 2.61; At = (2, 158); Turns = [||]
+             Text = "Ich soll die Nummer von einem Toten nehmen?" }
+           { Id = "kestrel_wake_c3_voss"; Who = Voss; Voice = 7.51; At = (2, 230); Turns = [| 1.48 |]
+             Text = "Er braucht sie nicht mehr. Du kriegst damit Luft, Sprit und ’nen Liegeplatz, und AETHERs Drohnen lassen dich durch." }
+           { Id = "kestrel_wake_c4_vier"; Who = Nobody; Voice = 1.44; At = (2, 420); Turns = [||]
+             Text = "Und was willst du dafür?" }
+           { Id = "kestrel_wake_c5_voss"; Who = Voss; Voice = 4.78; At = (2, 464); Turns = [| 1.82 |]
+             Text = "Dass du sie abarbeitest. Ich hab Fracht hier stehen und zu wenig Piloten." }
+           { Id = "kestrel_wake_c6_vier"; Who = Nobody; Voice = 2.83; At = (2, 594); Turns = [||]
+             Text = "Ich weiß nicht mal, ob ich fliegen kann." }
+           { Id = "kestrel_wake_c7_voss"; Who = Voss; Voice = 5.98; At = (2, 672); Turns = [| 3.50 |]
+             Text = "Du hast in ’ner Pilotenkapsel gelegen, das reicht mir. Los, schieb sie rein, bevor dir schwarz wird." }
+           { Id = "kestrel_wake_c8_voss"; Who = Voss; Voice = 3.34; At = (2, 908); Turns = [||]
+             Text = "Na also. Jetzt atme erst mal durch." }
+           { Id = "kestrel_wake_c9_vier"; Who = Nobody; Voice = 2.41; At = (2, 1003); Turns = [||]
+             Text = "Und wie nennst du mich jetzt?" }
+           { Id = "kestrel_wake_c10_voss"; Who = Voss; Voice = 3.94; At = (2, 1070); Turns = [| 1.08 |]
+             Text = "Vier. Das steht drauf, und im Funk versteht’s jeder." }
+           { Id = "kestrel_wake_d1_voss"; Who = Voss; Voice = 5.03; At = (3, 0); Turns = [| 2.90 |]
+             Text = "Siehst du die Rümpfe da hinten? Such dir einen aus. Wenn du mit anpackst, kriegen wir ihn wieder hoch." }
+           { Id = "kestrel_wake_d2_vier"; Who = Vier; Voice = 1.48; At = (3, 150); Turns = [||]
+             Text = "Und wenn ich damit abhaue?" }
+           { Id = "kestrel_wake_d3_voss"; Who = Voss; Voice = 6.59; At = (3, 196); Turns = [| 4.39 |]
+             Text = "Dann melde ich die Nummer ab, und du stehst wieder ohne Luft da. Aber so schätz ich dich nicht ein." }
+           // Voss' eigene offene Rechnung mit AETHER: Haken für seine Rolle in Akt III. Vier zitiert den Satz beim ersten Abflug.
+           { Id = "kestrel_wake_d4_voss"; Who = Voss; Voice = 7.09; At = (3, 376); Turns = [| 5.56 |]
+             Text = "Und wenn du da draußen AETHER begegnest, ruf mich an, bevor du mit denen redest. Mit denen hab ich noch was zu klären." } |]
 
     /// Bernsteinfarbener Scan des alten Stationsscanners. Die markierte Zeile trägt
     /// den letzten Cyan-Rest der Wraith.
@@ -80,10 +110,10 @@ module KestrelWake =
     let pulses = [| 0.3; 2.1 |]
     let HatchAt = 3.4
     let HeadAt = 4.0
-    let ScanAt = 5.0
-    let ScanStep = 1.1
+    let ScanAt = 4.6
+    let ScanStep = 1.0
     /// Nach diesem Satz schiebt der Pilot die Marke in den Leser und der Kennungsstempel erscheint.
-    let StampLine = 7
+    let StampLine = 15
     let FadeTime = 1.4
 
     let private filmStarts =
@@ -91,18 +121,19 @@ module KestrelWake =
     /// Szenenzeit eines Filmbilds.
     let private frameAt (film, frame) = filmStarts.[film] + float (frame: int) / 24.0
 
-    /// Lesezeit eines Satzes, solange er nur als Untertitel läuft.
-    let readTime (text: string) = max 4.0 (1.5 + float text.Length * 0.052)
-
-    /// Wie lange ein Satz im Bild steht: die Aufnahme plus ein kurzer Nachklang, sonst die Lesezeit.
-    let lineLength (line: WakeLine) = if line.Recorded then line.Voice + 0.25 else readTime line.Text
-
     let lineStarts = lines |> Array.map (fun line -> frameAt line.At)
-    let lineEnd i = lineStarts.[i] + lineLength lines.[i]
-    /// Schnitt auf Voss, sobald die Luke offen ist.
+
+    /// Die kürzesten Sätze blieben sonst nicht lange genug im Bild.
+    let MinCaption = 1.4
+    /// Wie lange ein Satz im Bild steht: die Aufnahme plus ein Nachklang. Vor dem nächsten Satz ist der
+    /// Untertitel einen Wimpernschlag leer, sonst fällt der Wechsel der Sprecher nicht auf.
+    let lineEnd i =
+        let until = lineStarts.[i] + max MinCaption (lines.[i].Voice + 0.5)
+        if i + 1 < lines.Length then min until (lineStarts.[i + 1] - 0.08) else until
+    /// Voss' erster Satz. Kurz davor geben Überschrift und Scan den Blick auf ihn frei.
     let VoiceAt = lineStarts.[0]
     /// Die Lampe am Leser leuchtet auf.
-    let StampAt = frameAt (2, 516)
+    let StampAt = frameAt (2, 848)
     /// Die Luft ist wieder da und Voss spricht weiter: Der Stempel macht den Untertiteln Platz.
     let ClearAt = lineStarts.[StampLine + 1]
     let Duration = Array.last filmStarts
@@ -179,13 +210,14 @@ module KestrelWake =
                  // Die Station sperrt die Luft, Voss klopft an die Anzeige und geht zum Spind.
                  frameAt (1, 10), "louvre"
                  frameAt (1, 62), "knock"
-                 frameAt (1, 260), "locker"
-                 // Die Marke fällt in ihre Kette. Nach dem Stempel kommt die Luft zurück.
+                 frameAt (1, 440), "locker"
+                 // Die Marke fällt in ihre Kette. Nach dem Stempel kommt die Luft zurück, dann klopft Voss auf die Luke und geht.
                  frameAt (2, 1), "chain"
                  StampAt, "stamp"
-                 frameAt (2, 557), "air"
+                 frameAt (2, 889), "air"
+                 frameAt (2, 1172), "knock"
                  // Hinter dem Tor setzt der Kran einen Rumpf ab.
-                 frameAt (3, 107), "yard" |]
+                 frameAt (3, 124), "yard" |]
               lineStarts |> Array.mapi (fun i at -> at, "line:" + string i) ]
 
     let step (s: WakeState) (dt: float) =
@@ -231,11 +263,10 @@ module KestrelWake =
         let api = prologAudio ()
         if not (isNull api) then
             api?silence(sound.Muted)
-            // Voss' Aufnahmen und Tonpaket T1–T4 früh laden, damit auch ein Sprung per Leertaste sofort spielt.
+            // Die Aufnahmen und Tonpaket T1–T4 früh laden, damit auch ein Sprung per Leertaste sofort spielt.
             if s.Time < 1.0 then
                 api?preload()
-                for line in lines do
-                    if line.Recorded then api?warm(line.Id)
+                for line in lines do api?warm(line.Id)
             // Keine Percussion-/Melodie-Musik während Aufwachen & Scan (Dock-2-Atmo + Foley + Voss).
             // Erst beim letzten Satz (Voss' eigene Rechnung mit AETHER) schleicht sich ein tiefer, gedämpfter Unterton ein.
             // Kein Doppel-Ducking mehr — updateMusic duckt einmalig selbst.
@@ -261,7 +292,8 @@ module KestrelWake =
                     | c when c.StartsWith "line:" ->
                         let idx = int (c.Substring 5)
                         let line = lines.[idx]
-                        if line.Recorded then api?tryVoice(line.Id, 0.0, true, 4, idx = 0)
+                        // Voss steht in der Halle, die eigene Stimme sitzt im Kopf.
+                        api?tryVoice(line.Id, 0.0, true, (if line.Who = Voss then 4 else 0), idx = 0)
                     | _ -> ()
         s.Cues.Clear()
 
@@ -348,7 +380,13 @@ module KestrelWake =
                     if not (unbox<bool> video?seeking) && abs (cur - targetAt) > 0.12 then
                         video?currentTime <- targetAt
                     if dur > 0.1 && clipTime < dur - 0.05 then
-                        if unbox<bool> video?paused then video?play() |> ignore
+                        if unbox<bool> video?paused then
+                            // Ein Schnitt oder Überspringen kann den noch ausstehenden
+                            // Wiedergabestart abbrechen. Der Clip bleibt dann verwendbar.
+                            let playback = video?play()
+                            playback?catch (fun (error: obj) ->
+                                if unbox<string> error?name <> "AbortError" && unbox<string> video?dataset?file = file then
+                                    markVideoFailed file) |> ignore
                     else pauseFilm video
                     shown <- slotOf active
             let activeSlot = if active >= 0 then slotOf active else -1
@@ -374,7 +412,6 @@ module KestrelWake =
             root.hidden <- false
             setText (el "wake-heading") Heading
             setText (el "wake-sub") Subheading
-            setText (el "wake-speaker") Speaker
             setText (el "wake-stamp-title") StampTitle
             setText (el "wake-stamp-detail") StampDetail
             let scan = el "wake-scan"
@@ -424,6 +461,8 @@ module KestrelWake =
             if root.classList.contains "glitch" <> glitching then root.classList.toggle "glitch" |> ignore
             let i = activeLine t
             setHidden (el "wake-caption") (i < 0)
-            if i >= 0 then setText (el "wake-text") (captionAt i t)
+            if i >= 0 then
+                setText (el "wake-speaker") lines.[i].Who
+                setText (el "wake-text") (captionAt i t)
             setHidden (el "wake-stamp") (t < StampAt || t >= ClearAt)
             syncVideo root t

@@ -1,7 +1,7 @@
 """Film frames 0 to 173: Voss shoves the locker open and takes one of the plates nobody came back for.
 
-The locker sound lies on frame 16: click at once, the door hits its stop at 29. Line 3 runs from 0 to 100,
-"Wart mal, ich hab da was" from 63.
+The locker sound lies on frame 16: click at once, the door hits its stop at 29. Voss spoke from 0 to 100,
+"Wart mal, ich hab da was" from 63. That recording no longer exists.
 """
 import math
 
@@ -11,7 +11,7 @@ import voss
 
 FRAMES = 174
 SAMPLES = 28
-SOUND = [(0, "public/assets/sfx/kestrel_wake_03_voss.mp3", 0), (16, "public/assets/sfx/kestrel_sfx_locker.mp3", 0)]
+SOUND = [(16, "public/assets/sfx/kestrel_sfx_locker.mp3", 0)]
 
 LOCKER = (-2.55, 0, -2.6)
 TAKEN, TAKE = 2, 62

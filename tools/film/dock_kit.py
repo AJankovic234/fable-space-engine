@@ -9,7 +9,7 @@ import math
 import numpy as np
 
 import schleier_kit as kit
-from film import axes
+from film import FPS, ROOT, axes
 
 try:
     import bpy
@@ -764,6 +764,28 @@ def shell(film):
 
 # ---------------------------------------------------------------- Voss at work
 
+def line(name):
+    """Where the recording of a line lies: with the game once it is approved, until then beside the films."""
+    done = f"public/assets/sfx/kestrel_wake_{name}.mp3"
+    return done if (ROOT / done).is_file() else f".tmp/film/stimmen/kestrel_wake_{name}.mp3"
+
+
+def talk(he, lines, step=2):
+    """His mask moves with his voice: {name of the line: frame on which it starts}. A line may have begun before the shot."""
+    import aud
+    loud = {}
+    for name, start in lines.items():
+        sound = aud.Sound.file(str(ROOT / line(name)))
+        samples, each = np.asarray(sound.data(), dtype=float).reshape(-1, sound.specs[1])[:, 0], sound.specs[0] / FPS
+        level = np.array([np.sqrt(np.mean(samples[int(k * each):int((k + 1) * each) + 1] ** 2)) for k in range(int(len(samples) / each))])
+        level = np.clip(level / max(1e-6, np.percentile(level, 95)), 0, 1) ** 0.8
+        for k in range(0, len(level), step):
+            if start + k >= 0:
+                loud[start + k] = float(level[k:k + 3].mean())
+        loud[start + len(level) + 2] = 0.0
+    he.speak(loud)
+
+
 def steady(points):
     """Like kit.gliding, but it comes to rest at every point: a hand that arrives somewhere."""
     def at(f):
@@ -784,6 +806,7 @@ def alive(f, seed=0.0):
 
 def play(he, film, first, last, turns, hands=None, grip=None, gaze=None, at=None, yaw=None, step=2, seed=0.0):
     """Lets him act. Every value is a function of the frame, in his own coordinates except `at` (game) and `yaw`."""
+    scene = []
     for f in sorted({*range(first, last + 1, step), last}):
         breath, sway, nod = alive(f, seed)
         now = {name: tuple(path(f)) for name, path in turns.items()}
@@ -791,9 +814,13 @@ def play(he, film, first, last, turns, hands=None, grip=None, gaze=None, at=None
                                 ("head", (0.7 * nod, 0.5 * sway, 0.7 * sway))):
             if name in now:
                 now[name] = kit.add(now[name], (x, y, z))
-        reach = {side: tuple(path(f)) for side, path in (hands or {}).items()}
-        he.pose(f, {side: tuple(v[i:i + 3] for i in range(0, len(v), 3)) for side, v in reach.items()},
-                {side: tuple(path(f)) for side, path in (grip or {}).items()}, gaze(f) if gaze else None, **now)
+        scene.append((f, now, {side: tuple(path(f)) for side, path in (hands or {}).items()}))
+    # The arms look at the whole scene first, so they never have to change their mind in the middle of a movement.
+    ways = he.rehearse([(now, reach) for _, now, reach in scene]) if hands else [None] * len(scene)
+    he.faces = {}
+    for (f, now, reach), way in zip(scene, ways):
+        basis = he.pose(f, reach, {side: tuple(path(f)) for side, path in (grip or {}).items()}, gaze(f) if gaze else None, way, **now)
+        he.faces[f] = from_his_eyes(at(f) if at else (0, 0, 0), yaw(f)[0] if yaw else 0.0, he.face(basis))
         if at or yaw:
             film.place(he.root, f, at(f) if at else None, (yaw(f)[0], 0, 0) if yaw else None)
 
@@ -810,51 +837,63 @@ def from_his_eyes(at, yaw, point):
     return at[0] + x, at[1] + z, at[2] - y
 
 
-def torch(film, he, side):
-    """His hand lamp. Returns (light, lens) to switch it."""
-    body = Pile()
-    way = (1, 0, 0)
-    body.turned((-0.085, 0, 0), way, [(0, 0.015), (0.004, 0.0185), (0.030, 0.0185), (0.031, 0.0170), (0.120, 0.0170), (0.121, 0.0190), (0.132, 0.0190),
+def torch(film, he, side, over=False):
+    """His hand lamp. Returns (light, lens) to switch it. With `over` the beam leaves the fist at the little finger, as one
+    holds a lamp beside the head to look into something; otherwise at the thumb."""
+    body, s = Pile(), -1 if over else 1
+    way = (s, 0, 0)
+    body.turned((-0.085 * s, 0, 0), way, [(0, 0.015), (0.004, 0.0185), (0.030, 0.0185), (0.031, 0.0170), (0.120, 0.0170), (0.121, 0.0190), (0.132, 0.0190),
                                       (0.150, 0.0290), (0.176, 0.0300), (0.178, 0.0290), (0.178, 0.0260), (0.168, 0.0240)])
     for k in range(7):
-        body.turned((-0.045 + 0.011 * k, 0, 0), way, [(0, 0.0170), (0.001, 0.0184), (0.005, 0.0184), (0.006, 0.0170)])
+        body.turned(((-0.045 + 0.011 * k) * s, 0, 0), way, [(0, 0.0170), (0.001, 0.0184), (0.005, 0.0184), (0.006, 0.0170)])
     he.carry(body.build(film, steel((0.10, 0.09, 0.075), 0.3, 0.6, 0.8, 0.12)), side)
-    lens = Pile().turned((0.084, 0, 0), way, [(0, 0.0245), (0.002, 0.0245), (0.0035, 0.018), (0.004, 0.008)]).build(film, glow(WARM, 13))
+    lens = Pile().turned((0.084 * s, 0, 0), way, [(0, 0.0245), (0.002, 0.0245), (0.0035, 0.018), (0.004, 0.008)]).build(film, glow(WARM, 13))
     he.carry(lens, side)
     light = bpy.data.lights.new("torch", "SPOT")
     light.color, light.spot_size, light.spot_blend, light.shadow_soft_size, light.energy = WARM, math.radians(46), 0.7, 0.02, 0
     beam = bpy.data.objects.new("torch", light)
     film.scene.collection.objects.link(beam)
-    he.carry(beam, side, (0.10, 0, 0), aim=(1, 0, 0))
+    he.carry(beam, side, (0.10 * s, 0, 0), aim=way)
     return beam, lens
 
 
-def scanner(film, he, side):
-    """The old amber reader of the station. Its screen lights whoever looks at it. The palm carries it from behind."""
+def scanner(film, he, side, turn=0.0):
+    """The old amber reader of the station: it lies on his fingers like a slate, long side to the thumb. `turn` is how far it
+    is turned on the hand, in degrees. Its screen lights whoever looks at it, the pilot sees the hand and the back of it."""
     # In one of the two hands the third axis runs into the palm, so everything is built the other way round.
     way = he.facing(side)
-    out = -0.055
-    at = lambda x, z, y: (x, 0.022 * way + z * way, out + y)
-    body = Pile()
-    body.box(at(0.012, 0, 0), (0.066, 0.013, 0.105)).box(at(0.012, 0.016, -0.088), (0.052, 0.010, 0.012))
-    for side_x in (-1, 1):
-        body.box(at(0.012 + side_x * 0.068, 0, 0), (0.006, 0.018, 0.112))
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    # x to the thumb, y to the fingertips, z out of the palm. The back lies on the pads of glove and fingers.
+    middle, lift = (0.012, -0.004), -0.010
+
+    def put(pile, x, y, z, a, b, high):
+        """A box with its middle at (x, y), `z` above the back of the thing; half sizes along x, y and z."""
+        pile.box((middle[0] + x * c - y * s, (lift + z) * way, -(middle[1] + x * s + y * c)), (a, high, b), (turn, 0, 0))
+
+    body, dark = Pile(), Pile()
+    put(body, 0, 0, 0.0095, 0.104, 0.060, 0.0075)
+    for k in (-1, 1):
+        put(dark, 0, k * 0.0625, 0.0095, 0.110, 0.0050, 0.0105)
+        put(dark, k * 0.1065, 0, 0.0095, 0.0050, 0.060, 0.0105)
+    # The pilot sees its back: ribs, the lid of the battery, a rating plate.
+    for k in range(6):
+        put(body, 0.090 - 0.011 * k, 0, 0.0012, 0.0028, 0.040, 0.0022)
+    put(body, -0.045, 0, 0.0010, 0.036, 0.040, 0.0020)
+    put(dark, -0.084, 0, 0.0008, 0.004, 0.012, 0.0022)
     for k in range(4):
-        body.box(at(-0.024 + 0.024 * k, 0.015, 0.086), (0.009, 0.005, 0.007))
-    # Its back is what the pilot sees: ribs, a battery lid, a rating plate.
-    for k in range(5):
-        body.box(at(0.012, -0.014, -0.078 + 0.012 * k), (0.046, 0.003, 0.003))
-    body.box(at(0.012, -0.013, 0.050), (0.040, 0.004, 0.034)).box(at(0.012, -0.018, 0.078), (0.012, 0.003, 0.005))
-    body.pipe([at(0.060, 0, -0.10), at(0.060, 0.001, -0.125)], 0.0060, 10)
-    he.carry(body.build(film, steel((0.060, 0.056, 0.045), 0.35, 0.5, 0.4, 0.15), 0.003), side)
-    screen = Pile().box(at(0.012, 0.0135, 0), (0.052, 0.0012, 0.070)).build(film, glow(AMBER, 2.2))
+        put(dark, -0.093, -0.030 + 0.020 * k, 0.0180, 0.005, 0.0075, 0.0025)
+    he.carry(body.build(film, steel((0.105, 0.092, 0.060), 0.40, 0.5, 0.3, 0.12), 0.0022), side)
+    he.carry(dark.build(film, rubber(0.020), 0.0022), side)
+    glass = Pile()
+    put(glass, 0.008, 0, 0.0174, 0.082, 0.049, 0.0008)
+    screen = glass.build(film, glow(AMBER, 2.2))
     he.carry(screen, side)
     light = bpy.data.lights.new("screen", "AREA")
-    light.shape, light.size, light.size_y, light.color, light.energy = "RECTANGLE", 0.10, 0.12, AMBER, 0
+    light.shape, light.size, light.size_y, light.color, light.energy = "RECTANGLE", 0.16, 0.10, AMBER, 0
     shine = bpy.data.objects.new("screen", light)
     film.scene.collection.objects.link(shine)
     shine.visible_camera = False
-    he.carry(shine, side, (0.012, -out, 0.046), aim=(0, 0, 1))
+    he.carry(shine, side, (middle[0], middle[1], lift + 0.022), aim=(0, 0, 1))
     return shine, screen
 
 
@@ -880,6 +919,11 @@ def through_lids(source, target, shut):
     # The dark edge would band without a trace of noise.
     picture += np.random.default_rng(7).random(picture.shape) - 0.5
     Image.fromarray(picture.clip(0, 255).astype(np.uint8)).save(target)
+
+
+def to_face(he, sight):
+    """How far his eyes are from the camera, for pull(): a function of the frame."""
+    return lambda f: math.dist(sight(f)[0], he.faces[min(he.faces, key=lambda k: abs(k - f))])
 
 
 def pull(film, camera, distances, stops):

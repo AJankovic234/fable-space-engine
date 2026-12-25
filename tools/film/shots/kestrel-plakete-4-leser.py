@@ -1,6 +1,7 @@
 """The pilot pushes the plate into the reader. On frame LIT the lamp comes on: the stamp of the engine.
 
-Seen from between his own eyes, close.
+Seen from between his own eyes, close. Voss' last words run on over the first second. The thumb is in front of the plate and
+two fingers behind it, close to its upper edge: only so the glove clears the housing until the plate is in.
 """
 import math
 
@@ -9,6 +10,7 @@ import numpy as np
 import dock_kit as dock
 import schleier_kit as kit
 import tag_kit as tags
+import voss
 
 FRAMES = 92
 SAMPLES = 32
@@ -40,9 +42,9 @@ def build(film):
     dock.motes(film, tuple(place(0, 0.12, 0.10)), (0.28, 0.14, 0.14), 40, FRAMES, size=(0.0002, 0.0005))
 
     # The plate leads: turned into the slot, pushed down, a click.
-    spot = kit.gliding(((0, (0.050, 0.150, 0.075)), (14, (0.016, 0.128, 0.022)), (26, (0.002, 0.112, -0.0025)), (34, (0.0, 0.106, -0.0035)), (50, (0.0, 0.050, -0.0035)),
+    spot = kit.gliding(((0, (0.066, 0.118, 0.150)), (15, (0.022, 0.122, 0.045)), (25, (0.003, 0.108, 0.002)), (31, (0.0, 0.094, -0.0035)), (41, (0.0, 0.066, -0.0035)), (49, (0.0, 0.0610, -0.0035)),
                         (LIT - 2, (0.0, 0.0345, -0.0035)), (LIT + 2, (0.0, 0.0355, -0.0035)), (FRAMES, (0.0, 0.0355, -0.0035))))
-    tilt = kit.gliding(((0, (-0.26, 0.42)), (14, (-0.10, 0.14)), (30, (0.0, 0.0)), (FRAMES, (0.0, 0.0))))
+    tilt = kit.gliding(((0, (-0.24, 0.55)), (15, (-0.09, 0.20)), (27, (0.0, 0.0)), (FRAMES, (0.0, 0.0))))
     _, right, up, out = dock.reader_frame()
 
     def lying(f):
@@ -77,26 +79,36 @@ def build(film):
     line = tags.rope(count, 0.29, FRAMES, lambda f: {0: eyelet(f), count - 1: kit.add(eyelet(f), (0.0018, 0.0006, 0.0010))}, wind=forward, solid=body, damp=0.96)
     tags.beads(film, line)
 
-    you = tags.pilot(film)
-    eye0 = (0.055, 1.275, -0.720)
-    feet = (eye0[0], eye0[1] - 1.57, eye0[2] - 0.14)
-    film.place(you.root, 0, feet, (180, 0, 0))
-    mine = lambda p: dock.in_his_eyes(feet, 180, tuple(p))
-    my_way = lambda d: dock.in_his_eyes((0, 0, 0), 180, tuple(d))
-    pinch, free = (0.44, 0.78, 0.50, 0.45, 0.15), (0.26, 0.40, 0.24, 0.2, 0.3)
+    you, g = tags.pilot(film), voss.GRIPS
+    feet = kit.gliding(((0, (0.050, -0.352, -0.890)), (30, (0.050, -0.352, -0.925)), (LIT, (0.050, -0.358, -0.935)), (FRAMES, (0.050, -0.352, -0.900))))
+    steps = []
     for f in range(0, FRAMES + 1):
+        film.place(you.root, f, feet(f), (180, 0, 0))
+        mine = lambda p: dock.in_his_eyes(feet(f), 180, tuple(p))
+        my_way = lambda d: dock.in_his_eyes((0, 0, 0), 180, tuple(d))
         c, r, u, n = lying(min(f, LIT + 1))
-        let = kit.smooth((f - LIT - 5) / 6)
-        edge = c + r * 0.034 + u * 0.024
-        hold = you.touch("R", mine(edge), my_way(-u * 0.35 - r * 0.52 - n * 0.75), my_way(-r * 0.70 + u * 0.55 - n * 0.10), pinch, "pinch")
-        away = kit.smooth((f - LIT - 8) / 26)
-        wrist = kit.add(hold[:3], my_way(u * 0.05 + r * 0.10 + n * 0.09), away)
-        you.pose(f, {"R": (wrist, hold[3:6], hold[6:9], (-0.6, 0.25, -0.75)), "L": ((0.45, 0.1, 0.8), (0, 0, -1), (0, 1, 0))}, {"R": kit.mix(pinch, free, let), "L": (0.4, 0.3)})
+        # Later the hand opens, lifts off and sinks back to the right.
+        away = kit.smooth((f - LIT - 8) / 24)
+        held = c + r * 0.034 + u * (0.030 + 0.030 * away) + n * 0.075 * away + r * 0.070 * away
+        above = u * math.cos(math.radians(12)) + r * math.sin(math.radians(12))
+        ways = you.around("R", g["card"], my_way(-n * 0.88 + above * 0.47), my_way(above))
+        relaxed = my_way((-0.35, 0.05, -0.93)), my_way((-0.35, -0.90, 0.10))
+        fingers, palm = (kit.mix(a, b, 0.7 * away) for a, b in zip(ways, relaxed))
+        steps.append((f, {"R": you.touch("R", mine(held), fingers, palm, g["card"], "three", firm=2 - 1.4 * away), "L": you.loose("L")}))
+    ways = you.rehearse([({}, reach) for _, reach in steps])
+    for (f, reach), way in zip(steps, ways):
+        let = kit.smooth((f - LIT - 5) / 9)
+        you.pose(f, reach, {"R": kit.mix(g["card"], g["rest"], let), "L": g["rest"]}, None, way)
 
     def sight(f):
         u = kit.smooth(f / FRAMES)
-        eye = kit.add(kit.mix((0.010, 1.235, -0.775), (0.000, 1.205, -0.815), u), (0, 0.0025 * math.sin(f / 24 * math.tau / 2.5), 0))
-        aim = place(*kit.gliding(((0, (0.012, 0.085, 0.03)), (50, (0.004, 0.052, 0.01)), (FRAMES, (-0.010, 0.040, 0.01))))(f))
+        eye = kit.add(kit.mix((-0.010, 1.245, -0.770), (-0.020, 1.215, -0.810), u), (0, 0.0025 * math.sin(f / 24 * math.tau / 2.5), 0))
+        aim = place(*kit.gliding(((0, (0.030, 0.082, 0.05)), (30, (0.018, 0.064, 0.02)), (LIT, (0.006, 0.050, 0.01)), (FRAMES, (-0.004, 0.044, 0.01))))(f))
         return eye, tuple(aim), 0.6 * math.sin(f * 0.03)
 
-    film.camera(sight, lens=52, fstop=4.0, focus=plate)
+    film.camera(sight, lens=47, fstop=4.0, focus=plate)
+
+
+def finish(f, source, target):
+    # His sight narrows until the lamp is on and the air comes back.
+    dock.through_lids(source, target, 0.05 + 0.13 * kit.smooth(f / LIT))

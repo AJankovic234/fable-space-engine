@@ -1,21 +1,22 @@
 """Film frames 0 to 185: the hall gate goes up and Voss points at the wrecks behind it.
 
-Seen from the open capsule. Line 5 starts on frame 0. On frame 107 the yard rumbles (kestrel_sfx_yard.mp3):
-the yard crane sets a hull down, dust rises, the lamps shake.
+Seen from the open capsule. "Siehst du die Rümpfe da hinten? ..." starts on frame 0, "Und wenn ich damit abhaue?" on 150.
+On frame 124 the yard rumbles (kestrel_sfx_yard.mp3): the yard crane sets a hull down, dust rises, the lamps shake.
 """
 import math
 
 import dock_kit as dock
 import schleier_kit as kit
+import tag_kit as tags
 import voss
 
 FRAMES = 186
 SAMPLES = 28
-DOWN = 107
-SOUND = [(0, "public/assets/sfx/kestrel_wake_05_voss.mp3", 0), (DOWN, "public/assets/sfx/kestrel_sfx_yard.mp3", 0)]
-AT = kit.gliding(((0, (1.22, 0, -4.25)), (60, (1.20, 0, -4.26)), (120, (1.24, 0, -4.24)), (185, (1.20, 0, -4.26))))
-YAW = kit.gliding(((0, (186,)), (34, (190,)), (60, (182,)), (110, (187,)), (185, (189,))))
-GATE = {0: 0.75, 8: 1.1, 40: 3.9, 62: 5.55, 66: 5.75, 70: 5.70}
+DOWN = 124
+SOUND = [(0, dock.line("d1_voss"), 0, "hall"), (DOWN, "public/assets/sfx/kestrel_sfx_yard.mp3", 0), (150, dock.line("d2_vier"), 0)]
+AT = kit.gliding(((0, (1.22, 0, -4.25)), (60, (1.20, 0, -4.26)), (120, (1.24, 0, -4.24)), (185, (1.20, 0, -4.22))))
+YAW = kit.gliding(((0, (194,)), (34, (190,)), (62, (184,)), (112, (186,)), (166, (188,)), (185, (212,))))
+GATE = {0: 1.7, 8: 2.4, 34: 4.7, 50: 5.60, 54: 5.75, 58: 5.70}
 
 
 def sight(f):
@@ -48,7 +49,7 @@ def build(film):
         ropes.pipe([(x, 0.25, z), (0, 2.1, 0)], 0.014, 6)
     ropes.pipe([(0, 2.1, 0), (0, 9.0, 0)], 0.028, 8).box((0, 2.25, 0), (0.14, 0.22, 0.14))
     film.attach(ropes.build(film, dock.steel((0.055, 0.050, 0.045), 0.35, 0.6, 0.6)), hull)
-    height = kit.gliding(((0, (4.7,)), (70, (2.35,)), (100, (1.34,)), (DOWN, (1.02,)), (DOWN + 3, (1.05,)), (DOWN + 6, (1.02,)), (DOWN + 40, (1.02,))))
+    height = kit.gliding(((0, (4.7,)), (74, (2.55,)), (112, (1.36,)), (DOWN, (1.02,)), (DOWN + 3, (1.05,)), (DOWN + 6, (1.02,)), (DOWN + 40, (1.02,))))
     for f in range(0, FRAMES + 1):
         loose = 1 if f < DOWN else math.exp(-(f - DOWN) / 5)
         film.place(hull, f, (-1.7 + 0.10 * loose * math.sin(f * 0.07), height(f)[0], -30.5),
@@ -67,25 +68,32 @@ def build(film):
         film.show(dust, DOWN, FRAMES)
     dock.welding(film, (6.6, 2.1, -37.2), (0, FRAMES - 1), watts=900, towards=(-0.5, 0.2, 0.9), seed=3, rate=2.0)
 
-    he = voss.actor("zeigen", dict(belly=(2, 0, 0), chest=(3, 0, 0), neck=(2, 0, 0), head=(2, 0, 0)),
-                    hands={"L": ((0.36, -0.44, 1.34), (0.05, -1, 0.02), (-0.5, 0, -0.85)), "R": ((-0.28, -0.12, 0.92), (0, -0.25, -1), (0.9, 0, 0))},
-                    grip={"L": (0.75, 0.6, 0.06), "R": (0.35, 0.3)}, legs=True)
-    down = (0.285, -0.05, 0.845, 0, -0.25, -1, -0.9, 0, 0, 0.4, 0.4, -0.6)
-    raised = (0.27, -0.50, 1.40, 0.02, -1, 0.05, -0.55, 0, -0.83, 0.75, 0.2, -0.55)
-    along = (0.44, -0.40, 1.36, 0.30, -1, 0.03, -0.50, 0, -0.85, 0.80, 0.2, -0.5)
-    left = kit.gliding(((0, kit.mix(down, raised, 0.12)), (8, kit.mix(down, raised, 0.45)), (18, raised), (32, along), (40, kit.mix(along, down, 0.12)),
-                        (56, kit.mix(along, down, 0.85)), (64, down), (185, down)))
-    rest = (-0.285, -0.05, 0.845, 0, -0.25, -1, 0.9, 0, 0, -0.4, 0.4, -0.6)
+    he, g = voss.actor("zeigen", dict(belly=(2, 0, 0), chest=(3, 0, 0), neck=(2, 0, 0), head=(2, 0, 0)),
+                       hands={"L": ((0.34, -0.44, 1.42), (0.35, -0.93, 0.05), (-0.60, -0.25, -0.75)), "R": ((-0.262, -0.045, 0.862), (-0.02, -0.18, -1.0), (1.0, -0.25, 0.0))},
+                       grip={"L": voss.GRIPS["point"], "R": voss.GRIPS["rest"]}, legs=True), voss.GRIPS
     there = lambda f, p: dock.in_his_eyes(AT(f), YAW(f)[0], p)
-    dock.play(he, film, 0, 185, {
-        "belly": kit.gliding(((0, (2, 0, 0)), (60, (1, 0, 3)), (110, (2, 0, 0)), (185, (2, 0, 0)))),
-        "chest": kit.gliding(((0, (3, 0, -5)), (20, (3, 0, -9)), (50, (3, 0, 6)), (64, (3, 0, 14)), (92, (3, 0, 13)), (112, (3, 0, 0)), (185, (4, 0, 0)))),
-        "neck": kit.gliding(((0, (2, 0, 10)), (24, (2, 0, 2)), (44, (2, 0, 10)), (60, (3, 0, 32)), (94, (3, 0, 30)), (108, (2, 0, 6)), (185, (3, 0, 0)))),
-        "head": kit.gliding(((0, (0, 0, 14)), (24, (0, 0, 2)), (44, (0, 0, 12)), (60, (3, 3, 40)), (76, (1, 5, 42)), (94, (4, 2, 38)), (107, (0, 0, 4)), (111, (-2, 0, -2)), (150, (3, 0, 0)), (185, (4, 0, 0))))},
-        hands={"L": left, "R": lambda f: rest}, grip={"L": lambda f: kit.mix((0.78, 0.62, 0.05), (0.35, 0.3, 0.32), kit.smooth((f - 40) / 18)), "R": lambda f: (0.35, 0.3)},
-        gaze=lambda f: kit.mix(there(f, (-2, 1.6, -30)), there(f, sight(f)[0]), kit.smooth((f - 48) / 10) * (1 - kit.smooth((f - 94) / 8))), at=AT, yaw=YAW, seed=3.3)
-    for f in (30, 58, 100, 140):
+
+    def left(f):
+        """The arm goes with the look: out to the wrecks on the left, along the row, down again when he turns to the pilot."""
+        away = kit.gliding(((0, (24,)), (24, (25,)), (40, (20,)), (58, (3,)), (80, (0,))))(f)[0]
+        high = kit.gliding(((0, (0.03,)), (30, (0.05,)), (58, (0.0,))))(f)[0]
+        a = math.radians(away)
+        ahead = (math.sin(a), -math.cos(a), high)
+        tip = kit.add((0.17, -0.02, 1.445), ahead, 0.665)
+        show = he.touch("L", tip, ahead, (-0.72, -0.30, -0.62), g["point"], "index tip", (0.6, 0.1, -0.75), 0.9)
+        return he.between(he.between(he.loose("L"), show, 0.72 + 0.28 * kit.smooth((f + 6) / 14)), he.loose("L"), kit.smooth((f - 57) / 22))
+
+    back = lambda f: kit.smooth((f - 60) / 14) * (1 - kit.smooth((f - 116) / 9)) + kit.smooth((f - 170) / 14)
+    dock.play(he, film, 0, FRAMES - 1, {
+        "belly": kit.gliding(((0, (2, 0, 2)), (60, (1, 0, 3)), (120, (2, 0, 0)), (166, (2, 0, 0)), (185, (2, 0, 5)))),
+        "chest": kit.gliding(((0, (3, 0, 3)), (30, (3, 0, 0)), (60, (3, 0, 9)), (78, (3, 0, 14)), (108, (3, 0, 13)), (126, (3, 0, 0)), (166, (4, 0, 0)), (185, (3, 0, 12)))),
+        "neck": kit.gliding(((0, (2, 0, 8)), (24, (2, 0, 6)), (50, (2, 0, 4)), (72, (3, 0, 32)), (110, (3, 0, 30)), (124, (2, 0, 6)), (166, (3, 0, 0)), (185, (2, 0, 30)))),
+        "head": kit.gliding(((0, (0, 0, 10)), (24, (0, 0, 8)), (50, (0, 0, 6)), (72, (3, 3, 40)), (88, (1, 5, 42)), (108, (4, 2, 38)), (122, (0, 0, 4)), (128, (-2, 0, -2)), (152, (2, 0, 0)), (166, (3, 0, 2)), (185, (2, 0, 36))))},
+        hands={"L": left, "R": lambda f: he.loose("R")}, grip={"L": lambda f: kit.mix(g["point"], g["rest"], kit.smooth((f - 56) / 16)), "R": lambda f: g["rest"]},
+        gaze=lambda f: kit.mix(there(f, (-2, 1.6, -30)), there(f, sight(f)[0]), back(f)), at=AT, yaw=YAW, step=1, seed=3.3)
+    for f in (30, 66, 118, 144, 172):
         he.blink(f)
+    dock.talk(he, {"d1_voss": 0})
 
     eye = film.camera(sight, lens=27)
-    dock.pull(film, eye, {0: 4.0, 60: 4.0, 100: 4.4, 116: 14.0, 185: 16.0}, {0: 2.8, 100: 2.8, 116: 2.2, 185: 2.2})
+    dock.pull(film, eye, {0: 4.0, 60: 3.4, 112: 3.4, 130: 14.0, 158: 15.0, 172: 3.4, 185: 3.3}, {0: 2.8, 112: 2.8, 130: 2.2, 158: 2.2, 172: 2.8})

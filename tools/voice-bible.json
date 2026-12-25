@@ -487,105 +487,214 @@
   ],
   "reference_clips": [
     {
-      "id": "kestrel_wake_01_voss",
+      "id": "kestrel_wake_a1_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Hey, ganz ruhig. Ich bin Voss. Weißt du noch, wie du heißt?",
-      "voxtral_input": "[emotion=warm][pace=moderate] Hey, ganz ruhig. Ich bin Voss. Weißt du noch, wie du heißt?",
-      "expressiveness": 2.45,
-      "notes": "Den Piloten beruhigen und dann auf seine Antwort warten."
+      "text": "Ganz ruhig, bleib liegen. Ich bin Voss. Weißt du, wie du heißt?",
+      "voxtral_input": "[emotion=friendly][pace=moderate] Ganz ruhig, bleib liegen. Ich bin Voss. Weißt du, wie du heißt?",
+      "expressiveness": 2.4,
+      "notes": "Den Aufgewachten beruhigen, dann auf seine Antwort warten."
     },
     {
-      "id": "kestrel_wake_02_voss",
+      "id": "kestrel_wake_a2_vier",
+      "character": "banshee",
+      "scene": "KestrelWake",
+      "text": "Nein. Wo bin ich?",
+      "voxtral_input": "[emotion=questioning][pace=moderate] Nein. Wo bin ich?",
+      "expressiveness": 1.7,
+      "notes": "Benommen, trockener Hals."
+    },
+    {
+      "id": "kestrel_wake_a3_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Schon gut. Dein Stack verrät mir auch nichts.",
-      "voxtral_input": "[emotion=concerned][pace=moderate] Schon gut. Dein Stack verrät mir auch nichts.",
-      "expressiveness": 2.45,
-      "notes": "Er reagiert auf das Schweigen und sieht zum Scanner."
+      "text": "Auf Kestrel, Dock zwei. Ein Erzschlepper hat deine Kapsel aufgelesen. Und im Register stehst du auch nicht.",
+      "voxtral_input": "[emotion=serious][pace=moderate] Auf Kestrel, Dock zwei. Ein Erzschlepper hat deine Kapsel aufgelesen. Und im Register stehst du auch nicht.",
+      "expressiveness": 2.2,
+      "notes": "Er liest vom Lesegerät ab, am Ende etwas besorgt."
     },
     {
-      "id": "kestrel_wake_03_voss",
+      "id": "kestrel_wake_b1_vier",
+      "character": "banshee",
+      "scene": "KestrelWake",
+      "text": "Was war das?",
+      "voxtral_input": "[emotion=questioning][pace=fast] Was war das?",
+      "expressiveness": 1.8,
+      "notes": "Die Lamellen sind gerade zugefallen, er erschrickt."
+    },
+    {
+      "id": "kestrel_wake_b2_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Hörst du das? Die drehen dir die Luft ab. Ohne Kennung bist du hier kein Mensch, nur Fracht. Und Fracht atmet nicht.",
-      "voxtral_input": "[emotion=serious][pace=fast] Hörst du das? Die drehen dir die Luft ab. Ohne Kennung bist du hier kein Mensch, nur Fracht. Und Fracht atmet nicht.",
-      "expressiveness": 2.45,
-      "notes": "Die Lamellen sind gerade zugefallen. Er erklärt es knapp und ohne Mitleid."
+      "text": "Die Lüftung. Die Station bucht jeden Atemzug auf eine Kennung, und du hast keine. Also dreht sie dir die Luft ab.",
+      "voxtral_input": "[emotion=serious][pace=fast] Die Lüftung. Die Station bucht jeden Atemzug auf eine Kennung, und du hast keine. Also dreht sie dir die Luft ab.",
+      "expressiveness": 2.3,
+      "notes": "Sachlich und unter Zeitdruck. Verärgert über die Station, nicht über den Piloten."
     },
     {
-      "id": "kestrel_wake_03b_voss",
+      "id": "kestrel_wake_b3_vier",
+      "character": "banshee",
+      "scene": "KestrelWake",
+      "text": "Dann dreh sie wieder auf.",
+      "voxtral_input": "[emotion=skeptical][pace=moderate] Dann dreh sie wieder auf.",
+      "expressiveness": 1.7,
+      "notes": "Trocken, die Lösung scheint ihm einfach."
+    },
+    {
+      "id": "kestrel_wake_b4_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Kann ich nicht, die Luft gehört AETHER. Was hier noch steht, reicht vielleicht zwei Minuten.",
+      "phonetic_text": "Kann ich nicht, die Luft gehört Äther. Was hier noch steht, reicht vielleicht zwei Minuten.",
+      "voxtral_input": "[emotion=somber][pace=moderate] Kann ich nicht, die Luft gehört Äther. Was hier noch steht, reicht vielleicht zwei Minuten.",
+      "expressiveness": 2.4,
+      "notes": "Knapp und ehrlich, er kann die Luft nicht selbst einschalten. AETHER als Äther sprechen."
+    },
+    {
+      "id": "kestrel_wake_b5_voss",
       "character": "voss",
       "scene": "KestrelWake",
       "text": "Warte, ich hab da was.",
-      "voxtral_input": "[emotion=calm][pace=moderate] Warte, ich hab da was.",
-      "expressiveness": 2.45,
-      "notes": "Auf dem Weg zum Spind, halb zu sich selbst."
+      "voxtral_input": "[emotion=determined][pace=moderate] Warte, ich hab da was.",
+      "expressiveness": 2.3,
+      "notes": "Auf dem Weg zum Spind."
     },
     {
-      "id": "kestrel_wake_03c_voss",
+      "id": "kestrel_wake_b6_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Die Leute dazu kommen nicht mehr zurück.",
-      "voxtral_input": "[emotion=somber][pace=moderate] Die Leute dazu kommen nicht mehr zurück.",
-      "expressiveness": 2.45,
-      "notes": "Vor der Reihe mit den Marken der Toten."
+      "text": "Von denen ist keiner zurückgekommen. Ich hab sie nie abgemeldet, deshalb laufen ihre Nummern noch.",
+      "voxtral_input": "[emotion=calm][pace=moderate] Von denen ist keiner zurückgekommen. Ich hab sie nie abgemeldet, deshalb laufen ihre Nummern noch.",
+      "expressiveness": 2.2,
+      "notes": "Vor den Marken der Toten. Bedrückt, aber gefasst."
     },
     {
-      "id": "kestrel_wake_04_voss",
+      "id": "kestrel_wake_c1_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Kestrel vier. Die hat ’nem Kurier gehört. Bei dem war ich zu spät.",
-      "voxtral_input": "[emotion=calm][pace=moderate] Kestrel vier. Die hat ’nem Kurier gehört. Bei dem war ich zu spät.",
-      "expressiveness": 2.1,
-      "notes": "Die Kennung zeigen. Vor dem letzten Satz stockt er kurz."
+      "text": "Kestrel vier. Die hat Halden gehört, ’nem Kurier. Bei dem war ich zu spät.",
+      "voxtral_input": "[emotion=calm][pace=moderate] Kestrel vier. Die hat Halden gehört, ’nem Kurier. Bei dem war ich zu spät.",
+      "expressiveness": 2.4,
+      "notes": "Er hält die Marke hoch. Der letzte Satz fällt ihm schwer."
     },
     {
-      "id": "kestrel_wake_04b_voss",
-      "character": "voss",
+      "id": "kestrel_wake_c2_vier",
+      "character": "banshee",
       "scene": "KestrelWake",
-      "text": "Damit kriegst du Luft, Sprit und ’nen Platz am Dock. Und AETHERs Drohnen lassen dich in Ruhe. Meistens.",
-      "phonetic_text": "Damit kriegst du Luft, Sprit und ’nen Platz am Dock. Und Äthers Drohnen lassen dich in Ruhe. Meistens.",
-      "voxtral_input": "[emotion=calm][pace=fast] Damit kriegst du Luft, Sprit und ’nen Platz am Dock. Und Äthers Drohnen lassen dich in Ruhe. Meistens.",
-      "expressiveness": 2.45,
-      "notes": "Er zählt auf, was die Marke wert ist. AETHER als Äther sprechen."
+      "text": "Ich soll die Nummer von einem Toten nehmen?",
+      "voxtral_input": "[emotion=questioning][pace=moderate] Ich soll die Nummer von einem Toten nehmen?",
+      "expressiveness": 1.8,
+      "notes": "Unangenehm berührt, ungläubig."
     },
     {
-      "id": "kestrel_wake_04c_voss",
+      "id": "kestrel_wake_c3_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Geschenkt ist die nicht, die arbeitest du ab. Los, schieb sie rein.",
-      "voxtral_input": "[emotion=determined][pace=moderate] Geschenkt ist die nicht, die arbeitest du ab. Los, schieb sie rein.",
-      "expressiveness": 2.45,
-      "notes": "Er hält die Kette fest, bis der Preis klar ist."
+      "text": "Er braucht sie nicht mehr. Du kriegst damit Luft, Sprit und ’nen Liegeplatz, und AETHERs Drohnen lassen dich durch.",
+      "phonetic_text": "Er braucht sie nicht mehr. Du kriegst damit Luft, Sprit und ’nen Liegeplatz, und Äthers Drohnen lassen dich durch.",
+      "voxtral_input": "[emotion=determined][pace=moderate] Er braucht sie nicht mehr. Du kriegst damit Luft, Sprit und ’nen Liegeplatz, und Äthers Drohnen lassen dich durch.",
+      "expressiveness": 2.4,
+      "notes": "Praktisch: was die Kennung bringt. AETHER als Äther sprechen."
     },
     {
-      "id": "kestrel_wake_04d_voss",
-      "character": "voss",
+      "id": "kestrel_wake_c4_vier",
+      "character": "banshee",
       "scene": "KestrelWake",
-      "text": "Na also. Und jetzt atme, Kestrel vier.",
-      "voxtral_input": "[emotion=relieved][pace=fast] Na also. Und jetzt atme, Kestrel vier.",
-      "expressiveness": 2.45,
-      "notes": "Die Luft ist zurück. Er nennt den Piloten zum ersten Mal bei der Kennung."
+      "text": "Und was willst du dafür?",
+      "voxtral_input": "[emotion=serious][pace=moderate] Und was willst du dafür?",
+      "expressiveness": 1.7,
+      "notes": "Misstrauisch, trocken."
     },
     {
-      "id": "kestrel_wake_05_voss",
+      "id": "kestrel_wake_c5_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Siehst du die Wracks da hinten? Wenn du mit anpackst, kriegen wir eins davon wieder hoch.",
-      "voxtral_input": "[emotion=serious][pace=moderate] Siehst du die Wracks da hinten? Wenn du mit anpackst, kriegen wir eins davon wieder hoch.",
-      "expressiveness": 2.45,
-      "notes": "Er bietet dem Piloten Arbeit an."
+      "text": "Dass du sie abarbeitest. Ich hab Fracht hier stehen und zu wenig Piloten.",
+      "voxtral_input": "[emotion=determined][pace=moderate] Dass du sie abarbeitest. Ich hab Fracht hier stehen und zu wenig Piloten.",
+      "expressiveness": 2.3,
+      "notes": "Geradeheraus."
     },
     {
-      "id": "kestrel_wake_06_voss",
+      "id": "kestrel_wake_c6_vier",
+      "character": "banshee",
+      "scene": "KestrelWake",
+      "text": "Ich weiß nicht mal, ob ich fliegen kann.",
+      "voxtral_input": "[emotion=somber][pace=moderate] Ich weiß nicht mal, ob ich fliegen kann.",
+      "expressiveness": 1.7,
+      "notes": "Leise und ehrlich."
+    },
+    {
+      "id": "kestrel_wake_c7_voss",
       "character": "voss",
       "scene": "KestrelWake",
-      "text": "Und wenn dir da draußen AETHER über den Weg läuft, ruf mich. Mit denen hab ich noch was zu klären.",
-      "phonetic_text": "Und wenn dir da draußen Äther über den Weg läuft, ruf mich. Mit denen hab ich noch was zu klären.",
-      "voxtral_input": "[emotion=somber][pace=moderate] Und wenn dir da draußen Äther über den Weg läuft, ruf mich. Mit denen hab ich noch was zu klären.",
-      "expressiveness": 2.45,
-      "notes": "Vertraulich. AETHER als Äther sprechen."
+      "text": "Du hast in ’ner Pilotenkapsel gelegen, das reicht mir. Los, schieb sie rein, bevor dir schwarz wird.",
+      "voxtral_input": "[emotion=warm][pace=fast] Du hast in ’ner Pilotenkapsel gelegen, das reicht mir. Los, schieb sie rein, bevor dir schwarz wird.",
+      "expressiveness": 2.3,
+      "notes": "Zuversichtlich, dann drängt er."
+    },
+    {
+      "id": "kestrel_wake_c8_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Na also. Jetzt atme erst mal durch.",
+      "voxtral_input": "[emotion=relieved][pace=moderate] Na also. Jetzt atme erst mal durch.",
+      "expressiveness": 2.5,
+      "notes": "Die Luft strömt wieder."
+    },
+    {
+      "id": "kestrel_wake_c9_vier",
+      "character": "banshee",
+      "scene": "KestrelWake",
+      "text": "Und wie nennst du mich jetzt?",
+      "voxtral_input": "[emotion=questioning][pace=moderate] Und wie nennst du mich jetzt?",
+      "expressiveness": 1.8,
+      "notes": "Er holt Luft, eine Spur Humor."
+    },
+    {
+      "id": "kestrel_wake_c10_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Vier. Das steht drauf, und im Funk versteht’s jeder.",
+      "voxtral_input": "[emotion=warm][pace=moderate] Vier. Das steht drauf, und im Funk versteht’s jeder.",
+      "expressiveness": 2.4,
+      "notes": "Trocken und freundlich. Hier bekommt der Pilot seinen Namen."
+    },
+    {
+      "id": "kestrel_wake_d1_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Siehst du die Rümpfe da hinten? Such dir einen aus. Wenn du mit anpackst, kriegen wir ihn wieder hoch.",
+      "voxtral_input": "[emotion=determined][pace=moderate] Siehst du die Rümpfe da hinten? Such dir einen aus. Wenn du mit anpackst, kriegen wir ihn wieder hoch.",
+      "expressiveness": 2.3,
+      "notes": "Ein Angebot unter Arbeitern."
+    },
+    {
+      "id": "kestrel_wake_d2_vier",
+      "character": "banshee",
+      "scene": "KestrelWake",
+      "text": "Und wenn ich damit abhaue?",
+      "voxtral_input": "[emotion=questioning][pace=moderate] Und wenn ich damit abhaue?",
+      "expressiveness": 1.7,
+      "notes": "Er testet Voss, halb im Scherz."
+    },
+    {
+      "id": "kestrel_wake_d3_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Dann melde ich die Nummer ab, und du stehst wieder ohne Luft da. Aber so schätz ich dich nicht ein.",
+      "voxtral_input": "[emotion=serious][pace=moderate] Dann melde ich die Nummer ab, und du stehst wieder ohne Luft da. Aber so schätz ich dich nicht ein.",
+      "expressiveness": 2.3,
+      "notes": "Bestimmt, danach freundlicher."
+    },
+    {
+      "id": "kestrel_wake_d4_voss",
+      "character": "voss",
+      "scene": "KestrelWake",
+      "text": "Und wenn du da draußen AETHER begegnest, ruf mich an, bevor du mit denen redest. Mit denen hab ich noch was zu klären.",
+      "phonetic_text": "Und wenn du da draußen Äther begegnest, ruf mich an, bevor du mit denen redest. Mit denen hab ich noch was zu klären.",
+      "voxtral_input": "[emotion=calm][pace=moderate] Und wenn du da draußen Äther begegnest, ruf mich an, bevor du mit denen redest. Mit denen hab ich noch was zu klären.",
+      "expressiveness": 2.4,
+      "notes": "Ernst und leiser. Die alte Rechnung erklärt er nicht. AETHER als Äther sprechen."
     }
   ]
 }

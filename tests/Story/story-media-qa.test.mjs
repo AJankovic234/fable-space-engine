@@ -41,7 +41,7 @@ test("voice-bible.json has valid schema and exact KestrelWake texts", () => {
   }
 
   const wakeIds = [...wakeSource.matchAll(/Id = "(kestrel_wake_\w+)"/g)].map((m) => m[1]);
-  assert.equal(wakeIds.length, 11);
+  assert.equal(wakeIds.length, 23);
   for (const id of wakeIds) {
     const clip = bible.reference_clips.find((c) => c.id === id);
     assert.ok(clip, `Missing reference clip: ${id}`);
@@ -60,7 +60,7 @@ test("story-media-qa detects known transition audio and video issues", () => {
       "--json", jsonOut, "--html", path.join(tmpDir, "report.html")]);
     const report = JSON.parse(fs.readFileSync(jsonOut, "utf8"));
     assert.equal(report.videos.length, 5);
-    assert.equal(report.audios.length, 20);
+    assert.equal(report.audios.length, 32);
 
     const byName = new Map();
     for (const item of [...report.videos, ...report.audios]) {
@@ -77,7 +77,7 @@ test("story-media-qa detects known transition audio and video issues", () => {
     for (const name of byName.keys()) {
       assert.deepEqual([...codes(name)].sort(), approved[name] ?? [], name);
     }
-    assert.equal(report.summary.pass, 23, "every other transition asset must pass QA gates");
+    assert.equal(report.summary.pass, 35, "every other transition asset must pass QA gates");
     assert.equal(report.summary.fail, 0, "no transition asset may fail hard QA gates");
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -87,8 +87,8 @@ test("story-media-qa detects known transition audio and video issues", () => {
 test("stage-voices --list and --dry-run work offline without API keys", () => {
   const listOut = runPy(["tools/stage-voices.py", "--list"]);
   assert.match(listOut, /Voice Bible:/);
-  assert.match(listOut, /kestrel_wake_01_voss/);
-  assert.match(listOut, /kestrel_wake_06_voss/);
+  assert.match(listOut, /kestrel_wake_a1_voss/);
+  assert.match(listOut, /kestrel_wake_d4_voss/);
 
   const dryOut = runPy(["tools/stage-voices.py", "--dry-run", "--engine", "compare"]);
   assert.match(dryOut, /DRY-RUN/);

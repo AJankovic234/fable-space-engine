@@ -22,6 +22,8 @@ except ImportError:
     # film.py also loads the shots outside Blender.
     bpy = None
 
+import arms
+
 STORE = Path(__file__).resolve().parents[2] / ".tmp" / "film" / "material"
 BUNDLE = "human-base-meshes-bundle-v1.4.1"
 ADDRESS = f"https://download.blender.org/demo/asset-bundles/human-base-meshes/{BUNDLE}.zip"
@@ -220,7 +222,7 @@ def centre(mesh, ids, part):
 
 
 def bones_for(body):
-    mesh, ids = body.data, part_ids(body.data)
+    mesh, ids, pads = body.data, part_ids(body.data), {}
     joints = {"hips": ((0, 0.01, 0.90), (0, 0.005, 1.00), None),
               "belly": ((0, 0.005, 1.00), (0, 0.01, 1.14), "hips"),
               "chest": ((0, 0.01, 1.14), (0, 0.03, 1.40), "belly"),
@@ -232,19 +234,38 @@ def bones_for(body):
         elbow, wrist = seam(mesh, ids, UPPER_ARM[k], LOWER_ARM[k]), seam(mesh, ids, LOWER_ARM[k], HAND[k])
         palm = centre(mesh, ids, FINGERS["middle"][k][0])
         joints[f"collar.{side}"] = ((way * 0.025, -0.01, 1.385), shoulder, "chest")
-        joints[f"upper.{side}"] = (shoulder, elbow, f"collar.{side}")
-        joints[f"lower.{side}"] = (elbow, wrist, f"upper.{side}")
-        joints[f"hand.{side}"] = (wrist, wrist.lerp(palm, 0.8), f"lower.{side}")
+        # An arm turns along its whole length: one half of each part follows the joint above it, one the joint below.
+        joints[f"upper.{side}"] = (shoulder, shoulder.lerp(elbow, 0.48), f"collar.{side}")
+        joints[f"bicep.{side}"] = (shoulder.lerp(elbow, 0.48), elbow, f"upper.{side}")
+        joints[f"lower.{side}"] = (elbow, elbow.lerp(wrist, 0.50), f"bicep.{side}")
+        joints[f"twist.{side}"] = (elbow.lerp(wrist, 0.50), wrist, f"lower.{side}")
+        joints[f"hand.{side}"] = (wrist, wrist.lerp(palm, 0.8), f"twist.{side}")
         for finger, sets in FINGERS.items():
             a, b, c = sets[k]
             root, mid, tip = (seam(mesh, ids, HAND[k], a), seam(mesh, ids, a, b), seam(mesh, ids, b, c))
-            if finger != "thumb":
+            if finger == "thumb":
+                # The thumb swings from the wrist, with the ball of the hand on it.
+                along = (palm - wrist).normalized()
+                aside = mid - wrist - along * (mid - wrist).dot(along)
+                root = wrist + along * 0.014 + aside * 0.46
+            else:
                 # A finger bends at its knuckle, not where it leaves the hand.
                 root = root - (mid - root).normalized() * 0.017
-            end = tip + (tip - mid).normalized() * 0.024
+            # The last link runs through the middle of the fingertip. Its nail tells which way the finger closes.
+            flesh, nail = centre(mesh, ids, c), centre(mesh, ids, c + 1)
+            last = {i for p in mesh.polygons if ids[p.index] in (c, c + 1) for i in p.vertices}
+            ahead = (flesh.lerp(nail, 0.3) - tip).normalized()
+            end = tip + ahead * max((mesh.vertices[i].co - tip).dot(ahead) for i in last)
+            pads[k, finger] = flesh - nail
             joints[f"{finger}1.{side}"] = (root, mid, f"hand.{side}")
             joints[f"{finger}2.{side}"] = (mid, tip, f"{finger}1.{side}")
             joints[f"{finger}3.{side}"] = (tip, end, f"{finger}2.{side}")
+        # The four fingers close towards the palm, the sculpted nails sit a little askew.
+        along, across = (joints[f"{one}1.{side}"][0] - other for one, other in (("middle", wrist), ("index", joints[f"little1.{side}"][0])))
+        inner = along.cross(across).normalized() * way
+        for finger in FINGERS:
+            if finger != "thumb":
+                pads[k, finger] = inner * 0.75 + pads[k, finger].normalized() * 0.25
         hip = Vector((way * 0.092, 0.0, 0.87))
         knee, ankle = seam(mesh, ids, THIGH[k], SHIN[k]), seam(mesh, ids, SHIN[k], FOOT[k])
         joints[f"thigh.{side}"] = (hip, knee, "hips")
@@ -259,6 +280,10 @@ def bones_for(body):
         bone.head, bone.tail = start, end
         if parent:
             bone.parent = frame.edit_bones[parent]
+    # The Z axis of a finger bone comes out of its pad, so every joint closes about its own X axis.
+    for (k, finger), pad in pads.items():
+        for n in (1, 2, 3):
+            frame.edit_bones[f"{finger}{n}.{SIDES[k]}"].align_roll(pad)
     bpy.ops.object.mode_set(mode="OBJECT")
     only(rig)
     body.select_set(True)
@@ -384,10 +409,13 @@ def age(head):
         half = (0.043, 0.047, 0.044, 0.036)[k]
         wave = [(x * half, z + 0.0035 * abs(x) - 0.0022 * (1 - abs(x)) + dice.normal(0, 0.0007))
                 for x in (-1, -0.62, -0.25, 0.12, 0.5, 1)]
-        fold(wave, (0.0006, 0.0008, 0.0007, 0.0004)[k], 0.0014)
+        fold(wave, (0.0011, 0.0014, 0.0012, 0.0007)[k], 0.0015, lip=0.55)
+        # Between the long folds lie short ones, some only on one side.
+        for x0, x1 in ((-0.041, -0.016), (0.008, 0.036)) if k % 2 else ((-0.020, 0.012),):
+            fold([(x, z + 0.0046 + 0.05 * abs(x) + dice.normal(0, 0.0005)) for x in np.linspace(x0, x1, 4)], 0.0005, 0.0010, fade=0.4)
     for way in (-1, 1):
         s = lambda *marks: [(way * x, z) for x, z in marks]
-        fold(s((0.0060, 1.583), (0.0085, 1.594), (0.0070, 1.609)), 0.0007, 0.0016, lip=0.15)
+        fold(s((0.0055, 1.581), (0.0088, 1.593), (0.0072, 1.608)), (0.0009, 0.0014)[way > 0], 0.0017, lip=0.3)
         # Crow's feet.
         for tilt, reach, depth in ((-0.62, 0.017, 0.0007), (-0.28, 0.021, 0.0009), (0.04, 0.020, 0.0009),
                                    (0.36, 0.016, 0.0007)):
@@ -396,18 +424,24 @@ def age(head):
                  depth, 0.0011, fade=0.35)
         # Bags under the eyes and the crease below them.
         bag = s((0.0185, 1.5665), (0.0260, 1.5585), (0.0365, 1.5560), (0.0490, 1.5610))
-        fold(bag, 0.0015, 0.0018)
+        fold(bag, 0.0019, 0.0018)
         for x, z in ((0.026, 1.5625), (0.034, 1.5605), (0.042, 1.5622)):
-            swell(on_face(tree, way * x, z), 0.0048, 0.0009)
+            swell(on_face(tree, way * x, z), 0.0048, 0.0013)
         fold(s((0.0170, 1.5600), (0.0290, 1.5490), (0.0480, 1.5440)), 0.0010, 0.0022)
         # Heavy lids: the brow has come down over the outer corner.
         for x, z, h in ((0.030, 1.5895, 0.0016), (0.042, 1.5875, 0.0026), (0.050, 1.5835, 0.0022)):
             swell(on_face(tree, way * x, z), 0.0062, h)
-        swell(on_face(tree, way * 0.020, 1.5965), 0.010, 0.0016)
+        # The brow stands out over the eyes and pulls down to the nose.
+        for x, z, h in ((0.014, 1.5905, 0.0022), (0.024, 1.5935, 0.0030), (0.036, 1.5945, 0.0026), (0.048, 1.5915, 0.0018)):
+            swell(on_face(tree, way * x, z), 0.0085, h)
+        # A net of fine lines under the eye and on the cheekbone.
+        for n in range(7):
+            x, z = 0.026 + 0.0052 * n, 1.5530 - 0.0004 * (n - 3) ** 2 + dice.normal(0, 0.0006)
+            fold(s((x, z), (x + 0.0045, z - 0.0040), (x + 0.0070, z - 0.0095)), 0.0004, 0.0009, fade=0.45)
         # Folds from the nose to the mouth, creases in the cheeks.
         fold(s((0.0175, 1.5480), (0.0265, 1.5350), (0.0330, 1.5160), (0.0345, 1.4960)), 0.0028, 0.0030)
         fold(s((0.0500, 1.5450), (0.0500, 1.5250), (0.0460, 1.5000)), 0.0012, 0.0024)
-        swell((way * 0.070, -0.062, 1.606), 0.020, -0.0040)
+        swell((way * 0.070, -0.062, 1.606), 0.020, -0.0052)
         swell((way * 0.058, -0.088, 1.527), 0.017, -0.0034)
         swell((way * 0.055, -0.085, 1.553), 0.011, 0.0014)
     fold([(-0.011, 1.5775), (0, 1.5790), (0.011, 1.5775)], 0.0009, 0.0012)
@@ -417,7 +451,7 @@ def age(head):
 
     # What the skin shader needs to know: red places, dark sockets.
     red = np.zeros(len(points))
-    for at, r, amount in (((0, -0.160, 1.541), 0.017, 0.9), ((0.052, -0.095, 1.545), 0.020, 0.55),
+    for at, r, amount in (((0, -0.160, 1.541), 0.017, 0.55), ((0.052, -0.095, 1.545), 0.020, 0.55),
                           ((-0.052, -0.095, 1.545), 0.020, 0.55), ((0.082, -0.035, 1.553), 0.026, 0.8),
                           ((-0.082, -0.035, 1.553), 0.026, 0.8), ((0, -0.13, 1.60), 0.02, 0.25)):
         red += amount * np.exp(-(np.linalg.norm(points - np.asarray(at), axis=1) / r) ** 2)
@@ -429,24 +463,32 @@ def age(head):
 
 
 def skin():
-    mat = material("skin", (0.40, 0.23, 0.16), 0.48, Subsurface_Weight=0.16, Subsurface_Scale=0.006)
+    mat = material("skin", (0.40, 0.23, 0.16), 0.48, Subsurface_Weight=0.11, Subsurface_Scale=0.004)
     mat.node_tree.nodes["Principled BSDF"].inputs["Subsurface Radius"].default_value = (1.0, 0.32, 0.18)
     w = Wiring(mat)
     where = w.where("Rest")
     blotch = w.ramp(w.noise(where, 38, 6), 0.35, 0.70)
-    tone = w.blend(blotch, (0.33, 0.185, 0.125), (0.47, 0.285, 0.205))
-    tone = w.blend(w.calc("MULTIPLY", w.attribute("red"), 0.55), tone, (0.46, 0.150, 0.105))
-    tone = w.blend(w.calc("MULTIPLY", w.attribute("dark"), 0.62), tone, (0.150, 0.070, 0.055))
+    tone = w.blend(blotch, (0.215, 0.105, 0.066), (0.330, 0.178, 0.118))
+    # Burst veins on nose and cheeks, a flush under the tan.
+    veins = w.calc("MULTIPLY", w.ramp(w.noise(where, 210, 8, 0.75), 0.50, 0.66), w.attribute("red"))
+    tone = w.blend(w.calc("MULTIPLY", w.attribute("red"), 0.45), tone, (0.360, 0.110, 0.072))
+    tone = w.blend(w.calc("MULTIPLY", veins, 0.55), tone, (0.300, 0.050, 0.040))
+    tone = w.blend(w.calc("MULTIPLY", w.attribute("dark"), 0.58), tone, (0.100, 0.042, 0.032))
     # Age spots and dock dirt in the pores.
-    spots = w.calc("MULTIPLY", w.ramp(w.noise(where, 130, 3), 0.64, 0.72), 0.35)
-    tone = w.blend(spots, tone, (0.20, 0.10, 0.065))
+    spots = w.calc("MULTIPLY", w.ramp(w.noise(where, 130, 3), 0.62, 0.70), 0.50)
+    tone = w.blend(spots, tone, (0.125, 0.056, 0.034))
     grime = w.calc("MULTIPLY", w.ramp(w.noise(where, 17, 9, 0.68), 0.50, 0.74), 0.50)
-    tone = w.blend(grime, tone, (0.075, 0.052, 0.040))
+    tone = w.blend(grime, tone, (0.060, 0.040, 0.030))
+    # Under the stubble the skin is grey, under the brows dark.
+    tone = w.blend(w.calc("MULTIPLY", w.attribute("beard"), 0.42), tone, (0.130, 0.110, 0.098))
+    tone = w.blend(w.calc("MULTIPLY", w.attribute("brow"), 0.70), tone, (0.075, 0.060, 0.050))
     tone = w.blend(w.calc("MULTIPLY", w.attribute("scalp"), 0.80), tone, (0.135, 0.126, 0.116))
     w.put(w.shader.inputs["Base Color"], tone)
-    w.put(w.shader.inputs["Roughness"], w.ramp(w.noise(where, 60, 5), 0.3, 0.7, 0.36, 0.62))
-    pores = w.bump(w.cells(where, 900), 0.30, 0.0004)
-    lines = w.bump(w.noise(where, 420, 5, 0.6, (1, 1, 2.6)), 0.45, 0.0007, pores)
+    w.put(w.shader.inputs["Roughness"], w.ramp(w.noise(where, 60, 5), 0.3, 0.7, 0.34, 0.56))
+    # Weathered: pores, fine lines that run across the face, and the uneven hide below them.
+    pores = w.bump(w.cells(where, 1150), 0.55, 0.0004)
+    hide = w.bump(w.noise(where, 150, 7, 0.62), 0.55, 0.0011, pores)
+    lines = w.bump(w.noise(where, 330, 6, 0.66, (1, 1, 3.4)), 0.75, 0.0009, hide)
     w.put(w.shader.inputs["Normal"], lines)
     return mat
 
@@ -506,46 +548,61 @@ def grow_hair(head, tree):
     around = np.degrees(np.abs(np.arctan2(out[:, 0], -out[:, 1])))
     # The hairline by angle from the nose: receding above the temples, down to the neck behind.
     line = np.interp(around, (0, 18, 34, 47, 57, 65, 71, 77, 88, 104, 130, 180),
-                     (41, 43, 50, 43, 25, 3, -13, -4, 5, 4, -22, -30))
+                     (42, 46, 57, 49, 28, 4, -13, -4, 5, 4, -22, -30))
+    line = line + 2.6 * np.sin(0.21 * around + 1.0 + 0.6 * np.sign(out[:, 0])) + 1.7 * np.sin(0.63 * around + 2.0 * np.sign(out[:, 0]))
     scalp = soft(height - line, -2.0, 7.0) * (out[:, 1] > -0.09)
     ears = np.exp(-(np.linalg.norm((np.abs(points) - (0.083, 0.035, 1.553)) * (1, 0.8, 0.8), axis=1) / 0.019) ** 2)
-    scalp = scalp * (1 - soft(ears, 0.25, 0.6))
+    scalp = scalp * (1 - soft(ears, 0.10, 0.36))
     thin = 1 - 0.55 * np.exp(-((out[:, 1] - 0.045) / 0.035) ** 2) * soft(height, 55, 75)
+    # At the front it has grown thin.
+    thin = thin * (1 - 0.62 * soft(-out[:, 1], 0.030, 0.085) * (1 - soft(height - line, 4.0, 20.0)))
     # From some metres away the hair is finer than a pixel. The skin under it carries the grey.
     under = soft(height - line, -5.0, 8.0 + 14.0 * soft(around, 95, 140)) * (out[:, 1] > -0.09) * (1 - soft(ears, 0.25, 0.6))
     mesh.attributes.new("scalp", "FLOAT", "POINT").data.foreach_set("value", np.clip(under * thin, 0, 1))
     objects = []
-    grey = hair_material((0.030, 0.030, 0.032), (0.27, 0.27, 0.28))
-    at, up = scatter(mesh, scalp * thin, 26000, dice)
+    grey = hair_material((0.040, 0.034, 0.028), (0.33, 0.31, 0.285))
+    at, up = scatter(mesh, scalp * thin, 30000, dice)
     rel = at - np.asarray(SKULL)
     top = soft(rel[:, 2], 0.045, 0.085)[:, None]
     comb = np.stack([0.35 * np.sign(rel[:, 0]) * (1 - top[:, 0]) + 0.35 * top[:, 0], 0.75 + 0 * rel[:, 0],
                      -0.75 * (1 - top[:, 0])], axis=1)
     comb = comb - up * np.sum(comb * up, axis=1, keepdims=True)
-    way = up * (0.30 - 0.06 * top) + comb + dice.normal(0, 0.12, at.shape)
-    length = (0.010 + 0.013 * top[:, 0]) * dice.uniform(0.7, 1.25, len(at))
-    objects.append(strands("hair", at, way, length, 0.000080, grey, comb * 0.45, dice))
+    way = up * 0.09 + comb + dice.normal(0, 0.06, at.shape)
+    length = (0.009 + 0.021 * top[:, 0]) * dice.uniform(0.65, 1.25, len(at))
+    # Hair that has not been washed for days hangs together: every strand leans to its nearest tuft and lies down at the tip.
+    tufts = at[dice.choice(len(at), 900, replace=False)]
+    near = KDTree(len(tufts))
+    for n, place in enumerate(tufts):
+        near.insert(place, n)
+    near.balance()
+    home = np.array([near.find(place)[1] for place in at])
+    lean = dice.normal(0, 0.16, tufts.shape)
+    pull = np.clip((tufts[home] - at) / length[:, None], -0.45, 0.45)
+    objects.append(strands("hair", at, way, length, 0.000075, grey, comb * 0.30 - up * 0.10 + 0.75 * pull + lean[home] * (0.6, 1.0, 0.45), dice))
     # Brows: bushy, combed outwards.
     brow = np.zeros(len(points))
     for w in (-1, 1):
-        marks = curve_through([(w * 0.0125, 1.5885), (w * 0.027, 1.5940), (w * 0.042, 1.5938), (w * 0.0565, 1.5860)])
+        marks = curve_through([(w * 0.0125, 1.5846), (w * 0.026, 1.5893), (w * 0.041, 1.5922), (w * 0.0545, 1.5893)])
         d, u = near_line(points, [on_face(tree, x, z) for x, z in marks])
-        brow = np.maximum(brow, np.exp(-(d / (0.0034 - 0.0014 * u)) ** 2) * (points[:, 1] < -0.06))
-    at, up = scatter(mesh, brow ** 1.2, 1100, dice)
+        brow = np.maximum(brow, np.exp(-(d / (0.0036 - 0.0016 * u)) ** 2) * (points[:, 1] < -0.06))
+    mesh.attributes.new("brow", "FLOAT", "POINT").data.foreach_set("value", np.clip(brow, 0, 1))
+    at, up = scatter(mesh, brow ** 1.3, 1500, dice)
     side = np.sign(at[:, 0])
-    way = up * 0.45 + np.stack([side * 0.9, 0.25 + 0 * side, 0.55 - 14 * (np.abs(at[:, 0]) - 0.014)], axis=1)
-    objects.append(strands("brows", at, way + dice.normal(0, 0.30, at.shape), dice.uniform(0.005, 0.009, len(at)),
-                           0.00005, hair_material((0.075, 0.070, 0.066), (0.36, 0.35, 0.34)),
+    way = up * 0.36 + np.stack([side * 0.9, 0.25 + 0 * side, 0.42 - 13 * (np.abs(at[:, 0]) - 0.014)], axis=1)
+    objects.append(strands("brows", at, way + dice.normal(0, 0.30, at.shape), dice.uniform(0.0045, 0.0085, len(at)),
+                           0.000062, hair_material((0.045, 0.036, 0.028), (0.27, 0.245, 0.215)),
                            np.stack([side * 0.5, 0.3 + 0 * side, -0.35 + 0 * side], axis=1), dice))
     # Stubble on jaw, chin and in front of the ears.
-    jaw = soft(1.552 - points[:, 2] + 0.32 * soft(np.abs(points[:, 0]), 0.055, 0.075) * 0.09, 0, 0.012)
+    edge = 1.528 + 0.034 * soft(points[:, 1], -0.085, -0.035) + 0.012 * np.exp(-(points[:, 0] / 0.030) ** 2)
+    jaw = soft(edge - points[:, 2], 0, 0.016) * (1 - soft(ears, 0.12, 0.40))
     jaw = jaw * soft(points[:, 2], 1.432, 1.455) * soft(-points[:, 1], -0.012, 0.012)
     lips = np.exp(-(np.linalg.norm((points - (0, -0.148, 1.508)) * (0.62, 1, 2.1), axis=1) / 0.017) ** 4)
     nose = np.exp(-(np.linalg.norm((points - (0, -0.150, 1.543)) * (1, 0.6, 1), axis=1) / 0.021) ** 4)
     beard = np.clip(jaw * (1 - lips) * (1 - nose), 0, 1)
-    at, up = scatter(mesh, beard, 9000, dice)
+    mesh.attributes.new("beard", "FLOAT", "POINT").data.foreach_set("value", beard)
+    at, up = scatter(mesh, beard, 15000, dice)
     way = up * 0.6 + np.array([0, 0.15, -0.8]) + dice.normal(0, 0.25, at.shape)
-    objects.append(strands("stubble", at, way, dice.uniform(0.0016, 0.0042, len(at)), 0.00006,
+    objects.append(strands("stubble", at, way, dice.uniform(0.0020, 0.0052, len(at)), 0.000062,
                            hair_material((0.12, 0.10, 0.085), (0.60, 0.57, 0.53))))
     # Lashes along the upper lids.
     roots, ways = [], []
@@ -612,6 +669,11 @@ def eyes(rig):
     veins = w.calc("MULTIPLY", w.ramp(w.noise(where, 260, 8, 0.75), 0.54, 0.66), w.ramp(away, 0.65, 1.25, 0, 0.6))
     white = w.blend(veins, (0.52, 0.47, 0.41), (0.38, 0.09, 0.06))
     w.put(w.shader.inputs["Base Color"], w.blend(w.ramp(away, 0.505, 0.55), iris, white))
+    flesh = material("corner", (0.42, 0.24, 0.19), 0.20, Coat_Weight=1.0, Coat_Roughness=0.03, Subsurface_Weight=0.2, Subsurface_Scale=0.002)
+    f = Wiring(flesh)
+    sides = f.nodes.new("ShaderNodeSeparateXYZ")
+    f.links.new(f.where(), sides.inputs[0])
+    f.put(f.shader.inputs["Base Color"], f.blend(f.ramp(f.calc("ABSOLUTE", sides.outputs[0]), 0.0085, 0.0112), (0.50, 0.42, 0.36), (0.40, 0.135, 0.100)))
     pair = []
     for way in (-1, 1):
         bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=32, radius=0.01175)
@@ -630,6 +692,14 @@ def eyes(rig):
         hang(holder, rig, "head")
         ball.parent = holder
         pair.append(ball)
+        # The corners: a wider, still shell just behind the ball, white in the middle and flesh to the sides.
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=40, ring_count=24, radius=0.01)
+        shell = bpy.context.object
+        write_points(shell.data, points_of(shell.data) * (1.62, 1.145, 1.24))
+        shell.data.polygons.foreach_set("use_smooth", [True] * len(shell.data.polygons))
+        shell.data.materials.append(flesh)
+        shell.name = "corner." + ("R" if way < 0 else "L")
+        shell.location, shell.parent = ball.location, holder
     return pair
 
 
@@ -902,9 +972,29 @@ def garment(body, parts, level, drop, ease, name):
     trim(cloth, drop)
     relax(cloth, 14 * 4 ** (level - 1), rim(cloth.data))
     points, normals = points_of(cloth.data), normals_of(cloth.data)
-    give = ease(points) if callable(ease) else np.full(len(points), ease)
+    give = ease(points, on_arm(cloth.data)) if callable(ease) else np.full(len(points), ease)
     write_points(cloth.data, points + normals * give[:, None])
     return cloth
+
+
+def on_arm(mesh, rounds=10):
+    """1 where cloth covers an arm, 0 on the body, soft in between."""
+    ids, count, hits = part_ids(mesh), np.zeros(len(mesh.vertices)), np.zeros(len(mesh.vertices))
+    for polygon in mesh.polygons:
+        for i in polygon.vertices:
+            count[i] += 1
+            hits[i] += ids[polygon.index] in (*UPPER_ARM, *LOWER_ARM)
+    share = hits / np.maximum(count, 1)
+    edges = np.empty(len(mesh.edges) * 2, dtype=np.int64)
+    mesh.edges.foreach_get("vertices", edges)
+    a, b = edges.reshape(-1, 2).T
+    near = np.maximum(np.bincount(np.concatenate([a, b]), minlength=len(share)), 1)
+    for _ in range(rounds):
+        total = np.zeros(len(share))
+        np.add.at(total, a, share[b])
+        np.add.at(total, b, share[a])
+        share = 0.5 * share + 0.5 * total / near
+    return share
 
 
 def skin_matrices(obj, rig):
@@ -1060,6 +1150,73 @@ def collar(rig, cloth_mat, trim_mat):
         follow(part, rig)
         part.modifiers.move(len(part.modifiers) - 1, 0)
     return band, piping
+
+
+# From where to where the cuff goes, in metres from the wrist up the arm. Below it the strap of the glove shows.
+CUFF = (0.026, 0.066)
+
+
+def cuffs(jacket, rig, cloth_mat, trim_mat):
+    """Bands that gather the sleeves above the gloves, closed with a tab. The sleeve disappears into them."""
+    mesh = jacket.data
+    points = points_of(mesh)
+    steel = material("cuff button", (0.34, 0.31, 0.26), 0.36, 0.95)
+    for side in SIDES:
+        wrist, elbow = (np.array(rig.data.bones[f"{name}.{side}"].head_local) for name in ("hand", "lower"))
+        up = (elbow - wrist) / np.linalg.norm(elbow - wrist)
+        _, palm, across = (np.array(axis) for axis in hand_axes(rig, side))
+        across = across - up * (across @ up)
+        across /= np.linalg.norm(across)
+        front = np.cross(up, across) * math.copysign(1, np.cross(up, across) @ palm)
+        # Room for the arm, the glove on it and the cloth. The bones run a little closer to the thumb.
+        half = lambda h: (0.0358 + 0.08 * (h - CUFF[0]), 0.0336 + 0.10 * (h - CUFF[0]))
+        wrist = wrist - across * 0.0042
+        ring = lambda h, a, more=0.0: wrist + up * h + across * math.cos(a) * (half(h)[0] + more) + front * math.sin(a) * (half(h)[1] + more)
+        rel = points - wrist
+        height = rel @ up
+        x, y = rel @ across, rel @ front
+        wide, thick = half(np.clip(height, *CUFF))
+        far = np.sqrt((x / wide) ** 2 + (y / thick) ** 2)
+        near = (np.linalg.norm(rel, axis=1) < 0.13) & (height > -0.03)
+        # Inside the band the cloth lies flat, above it it swells out in small folds.
+        a = np.arctan2(y, x)
+        gather = 1.0 + 0.05 * np.sin(9 * a + 1.3) * np.sin(5 * a)
+        limit = 0.945 + 0.60 * soft(height, CUFF[1] - 0.004, CUFF[1] + 0.036) * gather
+        squeeze = np.where(near & (far > limit), limit / np.maximum(far, 1e-6), 1.0)
+        points += (across * (x * (squeeze - 1))[:, None] + front * (y * (squeeze - 1))[:, None])
+        verts, faces, count = [], [], 72
+        low, high = CUFF
+        rows = ((low + 0.0016, -0.0022), (low, 0.0002), (low + 0.0014, 0.0020), (low + 0.0060, 0.0026), ((low + high) / 2, 0.0024), (high - 0.0060, 0.0026),
+                (high - 0.0014, 0.0020), (high, 0.0002), (high - 0.0016, -0.0024))
+        for h, more in rows:
+            for k in range(count):
+                turn = math.tau * k / count
+                verts.append(ring(h, turn, more + 0.0005 * math.sin(3 * turn + 40 * h) + 0.0003 * math.sin(11 * turn)))
+        for i in range(len(rows) - 1):
+            for k in range(count):
+                m = (k + 1) % count
+                faces.append((i * count + k, i * count + m, (i + 1) * count + m, (i + 1) * count + k))
+        band = bpy.data.meshes.new("cuff")
+        band.from_pydata(verts, [], faces)
+        band.polygons.foreach_set("use_smooth", [True] * len(faces))
+        band.materials.append(cloth_mat)
+        parts = [link(bpy.data.objects.new("cuff", band))]
+        for h in (low + 0.0052, high - 0.0052):
+            seam_line = [ring(h, math.tau * k / 48, 0.0027) for k in range(49)]
+            parts.append(cord(seam_line, 0.0007, cloth_mat, "seam"))
+        # The tab lies over the back of the wrist, in the colour of the collar's edge.
+        middle = (low + high) / 2
+        arc = np.linspace(math.radians(-128), math.radians(-62), 14)
+        strip = [ring(middle, a, 0.0036) for a in arc]
+        outs = [Vector(across * math.cos(a) + front * math.sin(a)).normalized() for a in arc]
+        parts.append(ribbon([Vector(p) for p in strip], outs, 0.017, 0.0022, cloth_mat, "tab"))
+        parts.append(cord([ring(middle + 0.0085 * math.copysign(1, k), a, 0.0052) for k in (1,) for a in arc], 0.0008, trim_mat, "tab edge"))
+        spot = math.radians(-70)
+        parts.append(disc(ring(middle, spot, 0.0060), Vector(across * math.cos(spot) + front * math.sin(spot)).normalized(),
+                          [(0, 0.0058), (0.0012, 0.0058), (0.0018, 0.0046), (0.0012, 0.0030)], steel, name="button"))
+        for part in parts:
+            follow(part, rig, f"twist.{side}")
+    write_points(mesh, points)
 
 
 def cord(path, radius, mat, name="cord", sides=8):
@@ -1351,9 +1508,8 @@ def gloves(body, rig):
         parts = {HAND[k], LOWER_ARM[k]} | {part for finger in FINGERS for part in finger_part(k, finger, 0, 1 if finger == "thumb" else 0)}
         glove = cut_out(body, parts, 3, f"glove.{side}")
         beyond = glove_reach(rig, k, side)
-        arm = rig.data.bones[f"lower.{side}"]
-        up = (arm.head_local - arm.tail_local).normalized()
-        start = arm.tail_local.copy()
+        start = rig.data.bones[f"hand.{side}"].head_local.copy()
+        up = (rig.data.bones[f"lower.{side}"].head_local - start).normalized()
         trim(glove, lambda c: (c - start).dot(up) > 0.075 or beyond(np.array(c)) > 0)
         mesh, bones = glove.data, rig.data.bones
         edge = rim(mesh)
@@ -1399,7 +1555,7 @@ def gloves(body, rig):
         top = [i for i in range(61) if 11 <= i <= 19]
         clasp = ribbon([ring[i] + outs[i] * 0.0016 for i in top], [outs[i] for i in top], 0.027, 0.0026, steel, "clasp")
         for piece in (strap, clasp):
-            follow(piece, rig, f"lower.{side}")
+            follow(piece, rig, f"twist.{side}")
         pair += [glove, strap, clasp]
     return pair
 
@@ -1419,19 +1575,30 @@ def hands(body, rig):
 def dress(body, rig, pose, level=2, legs=False):
     """Jacket, collar, gloves and, for wide shots, trousers and boots, draped for one pose."""
     olive, ochre = canvas("jacket", (0.040, 0.041, 0.032)), canvas("trim", (0.34, 0.180, 0.040))
-    ease = lambda p: 0.017 + 0.013 * soft(1.30 - p[:, 2], 0, 0.25)
+    ends = [(wrist, (elbow - wrist).normalized(), (elbow - wrist).length)
+            for wrist, elbow in ((rig.data.bones[f"hand.{side}"].head_local, rig.data.bones[f"lower.{side}"].head_local) for side in SIDES)]
+
+    def ease(points, arm):
+        """Wide at the body, a hand's breadth at the elbow, close at the wrist."""
+        up = np.min([np.where(np.linalg.norm(points - np.array(wrist), axis=1) < long + 0.05, (points - np.array(wrist)) @ np.array(way) / long, 9)
+                     for wrist, way, long in ends], axis=0)
+        sleeve = np.interp(up, (CUFF[0] / 0.23, 0.35, 0.8, 1.3), (0.0105, 0.0150, 0.0165, 0.0165))
+        return (0.017 + 0.013 * soft(1.30 - points[:, 2], 0, 0.25)) * (1 - arm) + sleeve * arm
+
     jacket = garment(body, {TORSO, BELLY, HIPS, *UPPER_ARM, *LOWER_ARM}, level,
                      lambda c: (c.z > 1.36 and (c.x / 0.088) ** 2 + ((c.y - 0.016) / 0.096) ** 2 < 1)
-                     or (c.z < 0.845 and abs(c.x) < 0.24), ease, "jacket")
+                     or (c.z < 0.845 and abs(c.x) < 0.24)
+                     or any((c - wrist).length < 0.09 and (c - wrist).dot(way) < CUFF[0] + 0.004 for wrist, way, _ in ends), ease, "jacket")
     tailor(jacket)
     jacket.data.materials.append(olive)
     cloths = [(jacket, 1.5)]
     if legs:
         trousers = garment(body, {BELLY, HIPS, *THIGH, *SHIN}, level, lambda c: c.z > 0.985 or c.z < 0.13,
-                           lambda p: 0.022 + 0.010 * soft(0.80 - p[:, 2], 0, 0.3), "trousers")
+                           lambda p, _: 0.022 + 0.010 * soft(0.80 - p[:, 2], 0, 0.3), "trousers")
         trousers.data.materials.append(canvas("trousers", (0.022, 0.022, 0.020)))
         cloths.append((trousers, 1.2))
     drape(cloths, body, rig, pose)
+    cuffs(jacket, rig, olive, ochre)
     for cloth, _ in cloths:
         thicken(cloth, 0.0028)
     collar(rig, olive, ochre)
@@ -1480,6 +1647,36 @@ def build_head(body, rig):
 
 # ---------------------------------------------------------------- acting
 
+# Hands as joint angles in degrees: index, middle, ring and little finger with (knuckle, middle joint, last joint,
+# aside to the thumb), then the thumb with (across the palm, out of it, turned to the fingers, knuckle, last joint).
+# Fitted on the body, so what should touch does: `pinch` has the pads of thumb and index finger 2.6 mm apart, `three`
+# adds the middle finger, `key` lays the thumb on the side of the bent index finger, `lamp` closes around a 34 mm tube.
+# `card` is `three` for the pilot: gloves of 3 mm and a plate of 4.6 mm between them. `knock` has the middle joints in front.
+GRIPS = {
+    "rest": (26, 32, 16, 5,  34, 40, 19, -1,  40, 44, 20, -8,  44, 42, 20, -20,  6, 6, 0, 14, 8),
+    "flat": (8, 14, 6, 8,  8, 15, 7, -1,  10, 18, 8, -9,  12, 18, 8, -24,  -4, 2, 0, 10, 6),
+    "pinch": (42.9, 57.9, 15.2, 5.2,  44, 50, 26, 0,  46, 50, 27, -7,  46, 46, 26, -17,  7.8, 44.1, 32.4, -7, -9.4),
+    "three": (48.1, 50.3, 19, 0.8,  44.9, 60, 20.2, 1.3,  56, 56, 28, -7,  56, 54, 28, -16,  17, 45.3, 48.5, -7.4, -9.3),
+    "card": (46.7, 43, 9.2, -1.6,  42.2, 56.7, 10.8, 2.3,  44, 62, 34, -7,  48, 62, 34, -16,  16.9, 46, 50.6, -8.7, -11.5),
+    "key": (53.6, 80, 36.9, 3.1,  58, 76, 38, -1,  64, 78, 40, -7,  68, 76, 38, -15,  2.7, 20, -14, 6.5, 11.6),
+    "fist": (80, 96, 52, 4,  84, 100, 54, 0,  86, 100, 54, -5,  86, 96, 52, -13,  0, 23.9, -46.4, 26.2, 72.9),
+    "point": (10, 10, 5, 5,  78, 92, 48, 0,  82, 94, 50, -6,  82, 90, 48, -14,  26.9, 46.4, 48.4, -11.4, 57.6),
+    "lamp": (58.5, 90.6, 45.6, 5.2,  57.1, 86.1, 46.1, 2.3,  55.5, 84.7, 45.6, -5.1,  48, 80.3, 45, -10.9,  30.1, 40.8, 23.1, 10.9, 24.1),
+    "knock": (46, 98, 54, 4,  50, 102, 56, 0,  53, 102, 56, -6,  56, 98, 54, -13,  12, 30, -10, 22, 42),
+    "rim": (38, 46, 22, 6,  42, 50, 24, 0,  44, 52, 26, -7,  46, 48, 24, -18,  0, 8, 0, 12, 10),
+}
+FOUR = ("index", "middle", "ring", "little")
+# Where the pad of a fingertip touches: share of the last bone, and how far out of it.
+PADS = {"thumb": (0.55, 0.0101), "index": (0.55, 0.0085), "middle": (0.55, 0.0084), "ring": (0.55, 0.0086), "little": (0.55, 0.0072)}
+
+
+def grasp(close, thumb=None, index=None, *_):
+    """A hand between open and fist, for gestures that need no exact grip."""
+    share = lambda u, k: GRIPS["flat"][k] + (GRIPS["fist"][k] - GRIPS["flat"][k]) * u
+    thumb, index = close if thumb is None else thumb, close if index is None else index
+    return tuple(share(index if k < 4 else close if k < 16 else 0.55 * thumb, k) for k in range(21))
+
+
 class Actor:
     """Voss on set. Positions in here are his own: he stands at the origin and looks along -Y."""
 
@@ -1490,8 +1687,23 @@ class Actor:
         self.lashes = next(p for p in parts if p.name.startswith("lashes"))
         self.mask = next(p for p in parts if p.name.startswith("mask"))
         self.turns, self.lid = {}, {}
-        self.rest = {b.name: b.matrix_local.copy() for b in rig.data.bones}
-        self.hold = {side: hand_axes(rig, side) for side in SIDES}
+        self._limbs()
+
+    def _limbs(self):
+        """What the arms and hands have to know about the sculpted body."""
+        self.rest = {b.name: b.matrix_local.copy() for b in self.rig.data.bones}
+        self.hold = {side: hand_axes(self.rig, side) for side in SIDES}
+        self.arm = {side: arms.Arm(side, *(self.rest[f"{name}.{side}"].translation for name in ("upper", "lower", "hand")), *self.hold[side])
+                    for side in SIDES}
+        self.joints = {}
+        for side in SIDES:
+            along, palm, across = self.hold[side]
+            for finger in FINGERS:
+                a, b, c = (self.rest[f"{finger}{k}.{side}"].to_3x3() for k in (1, 2, 3))
+                between = lambda one, two: math.degrees(math.atan2(one.col[1].cross(two.col[1]).dot(two.col[0]), one.col[1].dot(two.col[1])))
+                way = a.col[1]
+                self.joints[side, finger] = (math.degrees(math.atan2(way.dot(palm), way.dot(along))), between(a, b), between(b, c),
+                                             math.degrees(math.atan2(way.dot(across), way.dot(along))))
 
     def inside(self, point):
         """A place on set (Blender coordinates) as he sees it."""
@@ -1507,16 +1719,20 @@ class Actor:
         parent = self.rig.data.bones[name].parent.name
         return self._frame(parent, basis) @ self.rest[parent].inverted() @ self.rest[name]
 
-    def pose(self, frame, hands=None, grip=None, gaze=None, **turns):
-        """Keys a pose. `turns` as in bend(), they stay until changed. `hands` puts a wrist somewhere:
-        side: (wrist, direction of the fingers, direction of the palm, elbow hint). `grip` closes the
-        fingers, side: 0 to 1, (fingers, thumb) or (fingers, thumb, index). `gaze` is the point he looks at."""
+    def pose(self, frame, hands=None, grip=None, gaze=None, ways=None, **turns):
+        """Keys a pose. `turns` as in bend(), they stay until changed. `hands` puts hands somewhere, side: what touch()
+        or still() returned; the arm finds its own way there unless `ways` from rehearse() names one. `grip` shapes
+        the fingers, side: one of GRIPS or a mixture. `gaze` is the point he looks at."""
         self.turns.update({name.replace("_", "."): turn for name, turn in turns.items()})
         basis = {name: turn_of(self.rig, name, turn) for name, turn in self.turns.items()}
         for side, wish in (hands or {}).items():
-            self._reach(side, basis, *wish)
-        for side, close in (grip or {}).items():
-            self._grip(side, basis, *(close if isinstance(close, tuple) else (close, close)))
+            goal, arm = self._goal(side, basis, wish), self.arm[side]
+            x = ways[side] if ways else arm.options(goal)[0][0]
+            for part, world in zip(("upper", "bicep", "lower", "twist", "hand"), arm.turns(x, goal)):
+                name = f"{part}.{side}"
+                basis[name] = (self._before(name, basis).to_3x3().inverted() @ Matrix(world.tolist()) @ self.rest[name].to_3x3()).to_quaternion()
+        for side, shape in (grip or {}).items():
+            self._grip(side, basis, shape)
         for name, turn in basis.items():
             bone = self.rig.pose.bones[name]
             bone.rotation_mode = "QUATERNION"
@@ -1535,9 +1751,20 @@ class Actor:
                 ball.keyframe_insert("rotation_quaternion", frame=frame)
             # The upper lid follows the eye down, or white would show above it.
             down = math.degrees(math.asin(max(-1.0, min(1.0, -(target - Vector((0, EYE[1], EYE[2]))).normalized().z))))
-            self.lid[frame] = float(0.46 * soft(down, 3.0, 30.0))
+            self.lid[frame] = float(0.15 + 0.27 * soft(down, 4.0, 32.0))
             self._lids(frame, self.lid[frame])
         return basis
+
+    def face(self, basis):
+        """The place between his eyes in a pose, as pose() returned it."""
+        return tuple(self._frame("head", basis) @ self.rest["head"].inverted() @ Vector((0, EYE[1], EYE[2])))
+
+    def hand(self, basis, side):
+        """Where a hand really is in a pose, as pose() returned it: the wrist, then the directions along the fingers,
+        to the thumb and out of the palm. The arm may have turned it away from what was wished for."""
+        moved = self._frame(f"hand.{side}", basis) @ self.rest[f"hand.{side}"].inverted()
+        along, palm, across = (moved.to_3x3() @ axis for axis in self.hold[side])
+        return moved @ self.rest[f"hand.{side}"].translation, along, across, palm
 
     def _lids(self, frame, shut):
         key = self.head.data.shape_keys.key_blocks["blink"]
@@ -1546,36 +1773,43 @@ class Actor:
         self.lashes.location = (0, 0.0015 * shut, -0.0085 * shut)
         self.lashes.keyframe_insert("location", frame=frame)
 
-    def _reach(self, side, basis, wrist, fingers, palm, elbow=None):
-        way = -1 if side == "R" else 1
-        upper, lower, hand = f"upper.{side}", f"lower.{side}", f"hand.{side}"
-        wrist = Vector(wrist)
-        before = self._before(upper, basis)
-        shoulder = before.translation
-        a = (self.rest[lower].translation - self.rest[upper].translation).length
-        b = (self.rest[hand].translation - self.rest[lower].translation).length
-        line = wrist - shoulder
-        far = min(line.length, (a + b) * 0.995)
-        line.normalize()
-        wrist = shoulder + line * far
-        hint = Vector(elbow) if elbow else Vector((way * 0.45, 0.25, -0.75))
-        out = (hint - line * hint.dot(line)).normalized()
-        along = (a * a - b * b + far * far) / (2 * far)
-        bend_at = shoulder + line * along + out * math.sqrt(max(0.0, a * a - along * along))
-        basis[upper] = self._point(before, bend_at - shoulder)
-        before = self._before(lower, basis)
-        basis[lower] = self._point(before, wrist - before.translation)
-        # The wanted hand, then half of its twist goes into the forearm.
-        rest_along, rest_palm, _ = self.hold[side]
-        want = self._axes(Vector(fingers), Vector(palm)) @ self._axes(rest_along, rest_palm).transposed()
-        want = want @ self.rest[hand].to_3x3()
-        for share in (0.62, 0.0):
-            before = self._before(hand, basis).to_3x3()
-            basis[hand] = (before.inverted() @ want).to_quaternion()
-            if share:
-                twist = 2 * math.atan2(basis[hand].y, basis[hand].w)
-                twist = (twist + math.pi) % math.tau - math.pi
-                basis[lower] = basis[lower] @ Quaternion((0, 1, 0), twist * share)
+    def _goal(self, side, basis, wish):
+        """What an arm has to do, seen from its shoulder. The shoulder itself comes along when a hand goes high or far."""
+        flat = [float(c) for part in wish for c in (part if hasattr(part, "__len__") else (part,))]
+        if len(flat) < 16:
+            flat = [*flat[:3], 0, 0, 0, *flat[3:9], *(flat[9:12] or (0, 0, 0)), 1]
+        point, tip, fingers, palm, elbow, firm = *(flat[k:k + 3] for k in range(0, 15, 3)), flat[15]
+        chest = self.rest["chest"] @ self._frame("chest", basis).inverted()
+        collar, way = f"collar.{side}", -1 if side == "R" else 1
+        if collar not in self.turns:
+            basis.pop(collar, None)
+            line = chest.to_3x3() @ (Vector(point) - self._before(f"upper.{side}", basis).translation)
+            lift = 13 * soft(line.z, -0.12, 0.40)
+            ahead = 12 * soft(line.length, 0.38, 0.66) * soft(-line.y, 0.15, 0.50)
+            basis[collar] = turn_of(self.rig, collar, (0, -way * float(lift), -way * float(ahead)))
+        return arms.Goal(self._before(f"upper.{side}", basis).translation, np.array(chest), point, tip, fingers, palm, elbow, firm)
+
+    def rehearse(self, steps):
+        """Finds one smooth way for the arms through a scene: [(turns, {side: hand})] in, [{side: way}] out."""
+        goals, known = {}, dict(self.turns)
+        for turns, hands in steps:
+            known.update({name.replace("_", "."): turn for name, turn in turns.items()})
+            basis = {name: turn_of(self.rig, name, turn) for name, turn in known.items()}
+            for side, wish in hands.items():
+                goals.setdefault(side, []).append(self._goal(side, basis, wish))
+        ways = {side: self.arm[side].rehearse(wanted) for side, wanted in goals.items()}
+        for side, wanted in goals.items():
+            told = [self.arm[side].report(x, goal) for x, goal in zip(ways[side], wanted)]
+            span = lambda name: f"{min(t[name] for t in told):.0f}..{max(t[name] for t in told):.0f}"
+            jump = float(np.degrees(np.abs(np.diff(ways[side], axis=0)).max())) if len(told) > 1 else 0.0
+            print(f"film: Arm {side}: Handgelenk {span('flex')} seitlich {span('aside')}, Unterarm {span('roll')}, Schulter {span('out')}, Ellbogen {span('bent')}, "
+                  f"Hand anders als gewollt {span('off')}, größter Schritt {jump:.0f} Grad, zu kurz {1000 * max(t['short'] for t in told):.0f} mm")
+            # Where to look if one of these numbers is bad.
+            worst = lambda values: int(np.argmax(np.abs(values)))
+            print("film:   schlimmste Schritte: " + ", ".join(f"{word} {worst([t[name] for t in told])}" for word, name in
+                  (("Beugung", "flex"), ("seitlich", "aside"), ("Drehung", "roll"), ("Schulter", "out"), ("anders", "off"), ("zu kurz", "short")))
+                  + (f", Sprung {worst(np.abs(np.diff(ways[side], axis=0)).max(axis=1))}" if len(told) > 1 else ""))
+        return [{side: ways[side][k] for side in ways} for k in range(len(steps))]
 
     def wield(self, side, beam, fingers):
         """Hand directions so that something held in the fist points along `beam`, thumb first."""
@@ -1613,56 +1847,93 @@ class Actor:
         palm = (palm - along * palm.dot(along)).normalized()
         return Matrix((along, palm, along.cross(palm))).transposed()
 
-    @staticmethod
-    def _point(before, way):
-        """The smallest turn that lets a bone point along `way`."""
-        space = before.to_3x3()
-        return Vector((0, 1, 0)).rotation_difference((space.inverted() @ way).normalized())
-
     def fingertip(self, side, grip, finger="pinch"):
-        """Where a fingertip is with this grip, seen from the wrist: (along, palm, across). `pinch` is the
-        middle between thumb and index finger."""
+        """Where a finger touches with this grip, seen from the wrist: (along the fingers, out of the palm, to the thumb).
+        `pinch` is between the pads of thumb and index finger, `three` also uses the middle finger, `key` is on the
+        side of the index finger under the thumb, `palm` the middle of the hand, `knuckle` knocks. A name with " tip" is its very end."""
+        mean = lambda *names: sum((self.fingertip(side, grip, name) for name in names), Vector()) / len(names)
         if finger == "pinch":
-            return (self.fingertip(side, grip, "index") + self.fingertip(side, grip, "thumb")) / 2
+            return mean("thumb", "index")
+        if finger == "three":
+            return (mean("index", "middle") + mean("thumb")) / 2
+        if finger == "palm":
+            return Vector((0.070, 0.012, 0.0))
         basis = {}
-        self._grip(side, basis, *grip)
-        bone = self.rig.data.bones[f"{finger}3.{side}"]
-        tip = self._frame(bone.name, basis) @ Vector((0, bone.length, 0)) - self.rest[f"hand.{side}"].translation
+        self._grip(side, basis, grip)
+        if finger == "knuckle":
+            # What knocks at a door: the middle joints of the two middle fingers, on the outside.
+            spots = [self._frame(f"{name}2.{side}", basis) @ Vector((0, 0, -0.0095)) - self.rest[f"hand.{side}"].translation for name in ("index", "middle")]
+            return Vector([((spots[0] + spots[1]) / 2).dot(axis) for axis in self.hold[side]])
+        name = "thumb" if finger == "key" else finger.split()[0]
+        bone = self.rig.data.bones[f"{name}3.{side}"]
+        share, out = (1.0, 0.0) if finger.endswith(" tip") else PADS[name]
+        tip = self._frame(bone.name, basis) @ Vector((0, bone.length * share, out)) - self.rest[f"hand.{side}"].translation
         return Vector([tip.dot(axis) for axis in self.hold[side]])
 
-    def touch(self, side, point, fingers, palm, grip, finger="pinch"):
-        """Wrist, fingers and palm (nine numbers) for a hand whose fingertip has to be at `point`."""
-        fingers, palm = Vector(fingers).normalized(), Vector(palm)
-        palm = (palm - fingers * palm.dot(fingers)).normalized()
-        along, inner, across = self.hold[side]
-        third = fingers.cross(palm) if along.cross(inner).dot(across) > 0 else palm.cross(fingers)
-        a, b, c = self.fingertip(side, grip, finger)
-        return (*(Vector(point) - fingers * a - palm * b - third * c), *fingers, *palm)
+    def touch(self, side, point, fingers, palm, grip, finger="pinch", elbow=(0, 0, 0), firm=1.0):
+        """A hand (sixteen numbers) that has a finger or grip exactly at `point`. Fingers and palm are only wished for:
+        the arm turns the hand as far as it has to; `firm` 0 leaves that to the arm, 3 insists. `elbow` is a direction."""
+        unit = lambda v: tuple(Vector(v).normalized())
+        return (*point, *self.fingertip(side, grip, finger), *unit(fingers), *unit(palm), *elbow, firm)
 
-    def _grip(self, side, basis, close, thumb, index=None, over=0.0, spread=None):
-        """`over` lays the thumb across the palm, `spread` is 1 for the open hand as it was sculpted, 0 for closed ranks."""
+    def around(self, side, grip, through, back):
+        """Directions (fingers, palm) for a hand that holds something flat between the thumb and the next two fingers.
+        `through` leads from the thumb through it to the fingers, the back of the hand is turned to `back`."""
+        along, palm, _ = self.hold[side]
+        basis = {}
+        self._grip(side, basis, grip)
+        thumb, index, middle = ((self._frame(f"{finger}3.{side}", basis).to_3x3() @ Vector((0, 0, 1))).normalized() for finger in ("thumb", "index", "middle"))
+        axis = (thumb - (index + middle).normalized()).normalized()
+
+        def frame(first, second):
+            first = Vector(first).normalized()
+            second = (Vector(second) - first * first.dot(Vector(second))).normalized()
+            return Matrix((first, second, first.cross(second))).transposed()
+
+        turn = frame(through, back) @ frame(axis, -palm).transposed()
+        return tuple(turn @ along), tuple(turn @ palm)
+
+    def still(self, side, wrist, fingers, palm, elbow=(0, 0, 0), firm=1.0):
+        """The same for a hand that touches nothing: its wrist is at a place."""
+        unit = lambda v: tuple(Vector(v).normalized())
+        return (*wrist, 0.0, 0.0, 0.0, *unit(fingers), *unit(palm), *elbow, firm)
+
+    @staticmethod
+    def between(one, other, u):
+        """On the way from one of these to another, `u` from 0 to 1. Halfway the arm turns the hand as it likes, or it would
+        pass through every twist that lies between two different grips."""
+        both = [float(a) + (float(b) - float(a)) * u for a, b in zip(one, other)]
+        both[15] *= 1 - 0.85 * 4 * u * (1 - u)
+        return tuple(both)
+
+    def loose(self, side, ahead=0.0):
+        """An arm that just hangs."""
+        way = -1 if side == "R" else 1
+        return self.still(side, (way * 0.262, -0.045 - ahead, 0.862), (way * 0.02, -0.18 - ahead, -1), (-way, -0.25, 0))
+
+    def _grip(self, side, basis, shape):
+        """Bends the fingers to the joint angles of GRIPS."""
+        shape = tuple(shape) if hasattr(shape, "__len__") else (shape,)
+        if len(shape) < 21:
+            shape = grasp(*shape)
         along, palm, across = self.hold[side]
-        axis = across if across.cross(along).dot(palm) > 0 else -across
-        bone = self.rig.data.bones
-        fan = 1 - 0.85 * min(1.0, 1.6 * close) if spread is None else spread
-        flat = lambda way: (way - palm * way.dot(palm)).normalized()
-        lead = flat(bone[f"middle1.{side}"].tail_local - bone[f"middle1.{side}"].head_local)
-        for finger, more in (("index", 0.92), ("middle", 1.0), ("ring", 1.04), ("little", 1.08)):
-            bent = index if finger == "index" and index is not None else close
-            for k, reach in ((1, 66), (2, 84), (3, 46)):
-                basis[f"{finger}{k}.{side}"] = self._about(f"{finger}{k}.{side}", axis, reach * bent * more)
-            # Closing fingers move together: before it bends, the finger turns towards the middle one.
-            way = flat(bone[f"{finger}1.{side}"].tail_local - bone[f"{finger}1.{side}"].head_local)
-            aside = math.degrees(math.atan2(way.cross(lead).dot(palm), way.dot(lead))) * (1 - fan) * 0.8
-            basis[f"{finger}1.{side}"] = basis[f"{finger}1.{side}"] @ self._about(f"{finger}1.{side}", palm, aside)
-        way = (bone[f"thumb2.{side}"].head_local - bone[f"thumb1.{side}"].head_local).normalized()
-        toward = bone[f"middle1.{side}"].head_local + palm * 0.035 - bone[f"thumb1.{side}"].head_local
-        axis = way.cross(toward).normalized()
-        for k, reach in ((1, 34), (2, 30), (3, 38)):
-            basis[f"thumb{k}.{side}"] = self._about(f"thumb{k}.{side}", axis, reach * thumb)
-        if over:
-            turn = along if across.cross(along).dot(palm) > 0 else -along
-            basis[f"thumb1.{side}"] = self._about(f"thumb1.{side}", turn, 42 * over) @ basis[f"thumb1.{side}"]
+        # Turning about this axis brings a finger to the thumb, about the other one the thumb out of the palm.
+        to_thumb = palm if palm.cross(along).dot(across) > 0 else -palm
+        outward = along if along.cross(across).dot(palm) > 0 else -along
+        rest = lambda name: self.rest[f"{name}.{side}"].to_3x3()
+        for n, finger in enumerate(FOUR):
+            knuckle, middle, last, aside = shape[4 * n:4 * n + 4]
+            knuckle0, middle0, last0, aside0 = self.joints[side, finger]
+            basis[f"{finger}1.{side}"] = (self._about(f"{finger}1.{side}", to_thumb, aside - aside0)
+                                          @ self._about(f"{finger}1.{side}", rest(f"{finger}1").col[0], knuckle - knuckle0))
+            basis[f"{finger}2.{side}"] = self._about(f"{finger}2.{side}", rest(f"{finger}2").col[0], middle - middle0)
+            basis[f"{finger}3.{side}"] = self._about(f"{finger}3.{side}", rest(f"{finger}3").col[0], last - last0)
+        over, out, turned, knuckle, last = shape[16:21]
+        name = f"thumb1.{side}"
+        basis[name] = (self._about(name, to_thumb, -over) @ self._about(name, outward, out)
+                       @ self._about(name, rest("thumb1").col[1], turned if side == "L" else -turned))
+        basis[f"thumb2.{side}"] = self._about(f"thumb2.{side}", rest("thumb2").col[0], knuckle - self.joints[side, "thumb"][1])
+        basis[f"thumb3.{side}"] = self._about(f"thumb3.{side}", rest("thumb3").col[0], last - self.joints[side, "thumb"][2])
 
     def _about(self, name, axis, degrees):
         rest = self.rest[name].to_3x3()

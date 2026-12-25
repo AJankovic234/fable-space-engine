@@ -9,11 +9,11 @@ Beispiele:
   py tools/stage-voices.py --list
   py tools/stage-voices.py --dry-run --engine compare
   py tools/stage-voices.py --init-refs
-  py tools/stage-voices.py --takes 3 --only kestrel_wake_01_voss kestrel_wake_06_voss
+  py tools/stage-voices.py --takes 3 --only kestrel_wake_a1_voss kestrel_wake_d4_voss
   py tools/stage-voices.py --qa [--asr]
   py tools/stage-voices.py --html-preview
-  py tools/stage-voices.py --select kestrel_wake_06_voss:voxtral_take_02
-  py tools/stage-voices.py --promote --only kestrel_wake_06_voss
+  py tools/stage-voices.py --select kestrel_wake_d4_voss:voxtral_take_02
+  py tools/stage-voices.py --promote --only kestrel_wake_d4_voss
 """
 from __future__ import annotations
 
